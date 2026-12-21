@@ -1,0 +1,52 @@
+# oversight in Kubernetes as a pod (a Deployment, one replica: one oversight per scenario). Until the kubernetes
+# platform (stage A9) it supervises what its scenario's platforms reach: a docker engine by TCP, or the fake platform.
+# The kubernetes platform will read the cluster with the ServiceAccount below (its Role is filled then).
+#   kubectl create namespace oversight
+#   kubectl -n oversight create configmap oversight-scenario --from-file=scenario.yaml
+#   kubectl -n oversight apply -f oversight.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: oversight }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oversight
+  labels: { app.kubernetes.io/name: oversight }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app.kubernetes.io/name: oversight } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: oversight } }
+    spec:
+      serviceAccountName: oversight
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: oversight
+          image: flaviorita/oversight:0.2.0
+          args: [serve]
+          env:
+            - { name: OVERSIGHT_CONFIG, value: /etc/oversight/scenario/scenario.yaml }
+            - { name: OVERSIGHT_LISTEN, value: "0.0.0.0:9480" }
+            - { name: OVERSIGHT_STATE, value: /var/lib/oversight }
+          # secrets the scenario names (${VAR}): envFrom a Secret
+          envFrom: [{ secretRef: { name: oversight-env, optional: true } }]
+          ports: [{ name: http, containerPort: 9480 }]
+          readinessProbe: { httpGet: { path: /health/ready, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 30 }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: scenario, mountPath: /etc/oversight/scenario, readOnly: true }
+            - { name: state, mountPath: /var/lib/oversight }
+      volumes:
+        - { name: scenario, configMap: { name: oversight-scenario } }
+        - { name: state, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: oversight }
+spec:
+  selector: { app.kubernetes.io/name: oversight }
+  ports: [{ name: http, port: 9480, targetPort: http }]

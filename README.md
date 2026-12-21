@@ -9,7 +9,7 @@ configuration.
 
 | Package | Published as | What it is |
 | --- | --- | --- |
-| [`packages/oversight`](packages/oversight/README.md) | image [`flaviorita/oversight`](https://hub.docker.com/r/flaviorita/oversight) | The daemon and its CLI (Rust): the scenario, the platforms, the use cases, the HTTP API |
+| [`packages/oversight`](packages/oversight/README.md) | image [`flaviorita/oversight`](https://hub.docker.com/r/flaviorita/oversight), Linux binaries in GitHub releases `oversight-v<version>` | The daemon and its CLI (Rust): the scenario, the platforms, the use cases, the HTTP API; runs as a Linux daemon, a container, a Kubernetes pod or a daemon per node ([deploy/](packages/oversight/deploy/README.md)) |
 | [`packages/ui`](packages/ui/README.md) | npm `@lambdaorm/oversight-ui` | The UI as standard custom elements (Lit): drop them into any portal |
 | [`packages/ide`](packages/ide/README.md) | image [`flaviorita/oversight-ide`](https://hub.docker.com/r/flaviorita/oversight-ide) | The IDE: connects to several oversights and shows them with the UI elements; its backend is its proxy to them |
 | [`packages/ide-desktop`](packages/ide-desktop/README.md) | GitHub releases `ide-v<version>` | The IDE as a desktop app (Electron) for Linux, Windows and macOS |

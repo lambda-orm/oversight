@@ -11,6 +11,35 @@ export interface Dependency {
 	state: State
 }
 
+export interface NetworkAddress {
+	name: string
+	zone?: string | null
+	address?: string | null
+}
+
+export interface Instance {
+	id: string
+	name: string
+	state: string
+	health?: string | null
+	restarts: number
+	host?: string | null
+	networks: NetworkAddress[]
+}
+
+export interface Port {
+	port: number
+	name?: string
+	protocol?: string
+}
+
+export interface LogLine {
+	instance: string
+	stream: 'stdout' | 'stderr' | string
+	time?: string | null
+	text: string
+}
+
 export interface ServiceStatus {
 	id: string
 	name: string
@@ -20,6 +49,11 @@ export interface ServiceStatus {
 	group?: string | null
 	criticality?: string | null
 	tags: string[]
+	attributes?: Record<string, unknown>
+	instances?: Instance[]
+	ports?: Port[]
+	links?: Record<string, string>
+	platform?: { name: string, adapter: string } | null
 	supervised: boolean
 	optional: boolean
 	protected: boolean
@@ -28,6 +62,7 @@ export interface ServiceStatus {
 		state: State
 		replicas: { current: number, ready: number, min?: number, max?: number }
 		health?: string | null
+		kind?: string | null
 	}
 	dependencies: Dependency[]
 	capabilities: string[]

@@ -1,0 +1,39 @@
+# oversight in Kubernetes as a daemon: one pod per node (a DaemonSet), each supervising its own node's Docker engine
+# through the node's socket — for nodes that run containers with Docker outside the cluster (an edge box per site).
+# Its scenario's platform: docker, endpoint unix:///var/run/docker.sock. Each pod answers on its node's port 9480
+# (hostPort, loopback of the node is not reachable: keep it behind the node's firewall or a NetworkPolicy).
+#   kubectl -n oversight create configmap oversight-scenario --from-file=scenario.yaml
+#   kubectl -n oversight apply -f oversight-daemonset.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: oversight-node
+  labels: { app.kubernetes.io/name: oversight-node }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: oversight-node } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: oversight-node } }
+    spec:
+      # the node's docker group (getent group docker on the node)
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, supplementalGroups: [999], seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: oversight
+          image: flaviorita/oversight:0.2.0
+          args: [serve]
+          env:
+            - { name: OVERSIGHT_CONFIG, value: /etc/oversight/scenario/scenario.yaml }
+            - { name: OVERSIGHT_LISTEN, value: "0.0.0.0:9480" }
+            - { name: OVERSIGHT_STATE, value: /var/lib/oversight }
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+          ports: [{ name: http, containerPort: 9480, hostPort: 9480 }]
+          readinessProbe: { httpGet: { path: /health/ready, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: scenario, mountPath: /etc/oversight/scenario, readOnly: true }
+            - { name: state, mountPath: /var/lib/oversight }
+            - { name: docker, mountPath: /var/run/docker.sock }
+      volumes:
+        - { name: scenario, configMap: { name: oversight-scenario } }
+        - { name: state, hostPath: { path: /var/lib/oversight, type: DirectoryOrCreate } }
+        - { name: docker, hostPath: { path: /var/run/docker.sock, type: Socket } }

@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use oversight_application::{
-    AppError, AppResult, Host, HostReader, Instance, Platform, PlatformFactory, PlatformSnapshot,
-    Scaler, ServiceRef, Workload, WorkloadControl, WorkloadReader,
+    AppError, AppResult, Host, HostReader, Instance, LogLine, LogReader, Platform, PlatformFactory,
+    PlatformSnapshot, Scaler, ServiceRef, Workload, WorkloadControl, WorkloadReader,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -146,7 +146,8 @@ impl PlatformFactory for FakeFactory {
             reader: Box::new(Fake(shared.clone())),
             control: Some(Box::new(Fake(shared.clone()))),
             scaler: Some(Box::new(Fake(shared.clone()))),
-            hosts: Some(Box::new(Fake(shared))),
+            hosts: Some(Box::new(Fake(shared.clone()))),
+            logs: Some(Box::new(Fake(shared))),
         })
     }
 }
@@ -240,5 +241,26 @@ impl Scaler for Fake {
 impl HostReader for Fake {
     fn hosts(&self) -> AppResult<Vec<Host>> {
         Ok(self.world()?.hosts.clone())
+    }
+}
+
+impl LogReader for Fake {
+    fn logs(&self, s: &ServiceRef, tail: u32) -> AppResult<Vec<LogLine>> {
+        let world = self.world()?;
+        let lines: Vec<LogLine> = world
+            .log
+            .iter()
+            .filter(|l| {
+                l.ends_with(&format!(" {}", s.workload)) || l.contains(&format!(" {} ", s.workload))
+            })
+            .map(|l| LogLine {
+                instance: format!("{}-1", s.workload),
+                stream: "stdout".into(),
+                time: None,
+                text: l.clone(),
+            })
+            .collect();
+        let skip = lines.len().saturating_sub(tail as usize);
+        Ok(lines.into_iter().skip(skip).collect())
     }
 }

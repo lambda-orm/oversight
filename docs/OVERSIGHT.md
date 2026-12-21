@@ -708,15 +708,26 @@ in `packages/oversight`, a Cargo workspace:
   state file. The tests drive its world: outages, read failures and undeclared workloads.
 - `packages/oversight/crates/oversight`: the `oversight` binary with `config check [--show] [--json]` and `status` (for now
   only on `fake`).
-- A minimal `oversight serve` (read-only HTTP: `/health/live`, `/health/ready`, `/v1/status`) exists so the image and the IDE
-  have something to talk to; the rest of A2 is pending.
+- `oversight serve` (0.2.0): `/health/live`, `/health/ready`, `/v1/whoami`, `/v1/status`, `/v1/hosts`, `/v1/services/{id}`,
+  `/v1/services/{id}/logs?tail=N` and `POST /v1/services/{id}/{start|stop|restart}` (each audited on stderr); a node's id
+  travels percent-encoded or as is. `auth` (§11.2) with the `token` (constant-time), `jwt` (JWKS over `http://`, cached,
+  `jwksHost: issuer` for an issuer reached on an internal address, rules `when: {claim: value}`) and `none` adapters; no
+  `access` over HTTP; with no credentials, read-only; a credential that can't be verified is 401 (fail closed). Pending of
+  A2: OpenAPI, layouts, `/v1/events`, its own metrics.
+- `packages/oversight/crates/platform-docker` (`oversight-platform-docker`, 0.2.0, the start of A1): the Engine API over the
+  unix socket or TCP with a small HTTP/1.1 client (the API version asked of the engine, never below 1.44); the containers of
+  one compose project become workloads (by `com.docker.compose.service`, health from their status, restarts), start/stop/
+  restart of every container of a service, hosts from `/info`, logs (`LogReader`). Pending of A1: events, stats, scale.
+- `packages/oversight/deploy/`: a systemd unit (Linux daemon), a compose example (container), and Kubernetes manifests for a
+  pod (Deployment) and a daemon per node (DaemonSet). The release `oversight-v<version>` carries the Linux binaries.
 - `packages/oversight/fragments/`: platforms `docker-compose`, `kubernetes` and `fake`; stacks `victoria`, `lgtm`, `elk`,
   `opensearch`, `tig`, `sentry` and `glitchtip`, with OpenTelemetry `fields` and presets (PromQL, ES|QL, PPL, SQL). Its
   `README.md` lists the `vars` and the secrets of each one.
 - `packages/oversight/examples/`: `shop` (one site) and `plant` (two sites, three stages, hardware nodes and a service pinned
   by stage), with example scenarios.
 - The IDE (web image and desktop) shows the status of the services of each connected oversight with `<ov-status>` from
-  `@lambdaorm/oversight-ui`.
+  `@lambdaorm/oversight-ui`. The UI (0.2.0) adds `<ov-node>` (a service's detail: instances, dependencies, ports, logs with
+  follow, controls offered by its capabilities, each confirmed) and `<ov-services>` (list + detail, for a portal).
 - Tests:
   - the 105 platform × stack × catalog combinations (five site/stage cases) load with no errors or warnings;
   - use cases on `fake`.

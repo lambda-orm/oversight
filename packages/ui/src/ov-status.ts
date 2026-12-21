@@ -8,6 +8,7 @@ import { createClient, OversightError, type TokenSource } from './client.ts'
 import { byLayer, countByState, matches, missingDependencies, textOf } from './text.ts'
 import { t } from './texts.ts'
 import type { ServiceStatus, State, Status } from './types.ts'
+import { COLORS } from './colors.ts'
 
 const STATES: State[] = ['running', 'starting', 'degraded', 'blocked', 'stopped', 'missing', 'unknown']
 
@@ -17,6 +18,7 @@ export class OvStatus extends LitElement {
 		lang: { type: String },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
+		selected: { type: String },
 		status: { state: true },
 		error: { state: true },
 		search: { state: true },
@@ -27,6 +29,8 @@ export class OvStatus extends LitElement {
 	lang = 'en'
 	pollInterval = 10000
 	getToken?: TokenSource
+	/** The id of the service shown as picked */
+	selected?: string
 	status?: Status
 	error?: string
 	search = ''
@@ -50,6 +54,7 @@ export class OvStatus extends LitElement {
 		td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--ov-border, #d9dee4); vertical-align: top; }
 		th { font-weight: 500; font-size: 12px; color: var(--ov-muted, #6b7785); }
 		tr.row { cursor: pointer; }
+		tr.picked td { background: color-mix(in srgb, var(--ov-accent, #2f6fde) 12%, transparent); }
 		tr.row:hover td { background: color-mix(in srgb, var(--ov-accent, #2f6fde) 6%, transparent); }
 		.id { font-family: ui-monospace, monospace; font-size: 13px; }
 		.error { padding: 8px 10px; border: 1px solid var(--ov-blocked, #d64545); border-radius: 6px; color: var(--ov-blocked, #d64545); margin-bottom: 12px; }
@@ -99,7 +104,7 @@ export class OvStatus extends LitElement {
 	private row (s: ServiceStatus) {
 		const needs = missingDependencies(s)
 		const select = () => this.dispatchEvent(new CustomEvent('ov-select', { detail: s }))
-		return html`<tr class="row" @click=${select}>
+		return html`<tr class="row ${s.id === this.selected ? 'picked' : ''}" @click=${select}>
 			<td><div class="id">${s.id}</div><div class="muted">${textOf(s.description, this.lang)}</div></td>
 			<td><span class="chip">${this.dot(s.workload.state)}${t(this.lang, s.workload.state)}</span>
 				${s.supervised ? nothing : html` <span class="muted">(${t(this.lang, 'remote')})</span>`}</td>
@@ -135,10 +140,6 @@ export class OvStatus extends LitElement {
 			${st ? Object.entries(st.platformErrors).map(([p, e]) => html`<div class="error">${t(lang, 'platform')} ${p}: ${e}</div>`) : nothing}
 		`
 	}
-}
-
-const COLORS: Record<State, string> = {
-	running: '#2e9b5e', starting: '#2f6fde', degraded: '#d99a1e', blocked: '#d64545', stopped: '#8a96a3', missing: '#a35bd6', unknown: '#b8c0c9'
 }
 
 if (!customElements.get('ov-status')) customElements.define('ov-status', OvStatus)

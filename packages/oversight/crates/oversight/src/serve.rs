@@ -1,29 +1,43 @@
-//! `oversight serve`: the read-only HTTP API (docs/OVERSIGHT.md §11), the start
-//! of stage A2 — enough for the image and the IDE to have something to read.
+//! `oversight serve`: the HTTP API (docs/OVERSIGHT.md §11), stage A2 in
+//! progress.
 //!
-//! - `GET /health/live`: the process answers.
-//! - `GET /health/ready`: the scenario is loaded (this server only starts then).
-//! - `GET /v1/status`: the status of the catalog (§5.2, §6.7), with the
-//!   capabilities of a remote caller that may only `read` — HTTP never grants
-//!   control until A2 brings `auth`.
+//! - `GET /health/live`, `GET /health/ready`: open.
+//! - `GET /v1/whoami`: the caller's permissions.
+//! - `GET /v1/status`, `GET /v1/services/{id}`: the status (§5.2, §6.7), each
+//!   node with what this caller can do with it.
+//! - `POST /v1/services/{id}/{start|stop|restart}`: control (permission
+//!   `control`; a protected service is never stopped over HTTP).
+//! - `GET /v1/services/{id}/logs?tail=N`: the platform's logs (`logs`).
+//! - `GET /v1/hosts`: the platforms' hosts or nodes (§6.6, `read`).
 //!
-//! No async runtime (§13): one thread answers, requests are short. It listens
-//! on loopback by default; publishing it is the environment's gateway's job
-//! (§11.3). SIGTERM/SIGINT stop it between requests.
+//! Every request but health carries its credential (`auth`, src/auth.rs).
+//! No async runtime (§13): a few threads answer, requests are short. It
+//! listens on loopback by default; publishing it is the environment's
+//! gateway's job (§11.3). SIGTERM/SIGINT stop it between requests. Each
+//! action is written to stderr (the audit trail until §11.4's).
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{Caller, Oversight};
+use oversight_application::{AppError, Oversight};
+use serde_json::{Value, json};
+
+use crate::auth::Auth;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9480";
+const THREADS: usize = 4;
 
 pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
     let mut listen =
         std::env::var("OVERSIGHT_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
+    let mut read_only = false;
+    let mut state = std::env::var("OVERSIGHT_STATE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -35,14 +49,26 @@ pub fn run(args: &[String]) -> ExitCode {
                 Some(l) => listen = l.clone(),
                 None => return super::usage("--listen needs an address"),
             },
+            "--state" => match it.next() {
+                Some(f) => state = Some(PathBuf::from(f)),
+                None => return super::usage("--state needs a directory"),
+            },
+            "--read-only" => read_only = true,
             other => return super::usage(&format!("unknown option {other}")),
         }
     }
-    let Some(oversight) = super::build(&config) else {
+    let Some((oversight, auth)) = super::build(&config, read_only, state.as_deref()) else {
         return ExitCode::FAILURE;
     };
+    let auth = match Auth::from(&auth) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let server = match tiny_http::Server::http(&listen) {
-        Ok(s) => s,
+        Ok(s) => Arc::new(s),
         Err(e) => {
             eprintln!("error: can't listen on {listen}: {e}");
             return ExitCode::FAILURE;
@@ -55,13 +81,29 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    eprintln!("oversight: {} on http://{listen}", config.display());
-    while !stop.load(Ordering::Relaxed) {
-        match server.recv_timeout(Duration::from_millis(500)) {
-            Ok(Some(request)) => answer(&oversight, request),
-            Ok(None) => {}
-            Err(e) => eprintln!("oversight: {e}"),
-        }
+    eprintln!(
+        "oversight: {} on http://{listen}{}",
+        config.display(),
+        if read_only { " (read-only)" } else { "" }
+    );
+    let shared = Arc::new((oversight, auth));
+    let workers: Vec<_> = (0..THREADS)
+        .map(|_| {
+            let (server, stop, shared) =
+                (Arc::clone(&server), Arc::clone(&stop), Arc::clone(&shared));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    match server.recv_timeout(Duration::from_millis(500)) {
+                        Ok(Some(request)) => answer(&shared.0, &shared.1, request),
+                        Ok(None) => {}
+                        Err(e) => eprintln!("oversight: {e}"),
+                    }
+                }
+            })
+        })
+        .collect();
+    for w in workers {
+        let _ = w.join();
     }
     eprintln!("oversight: stopped");
     ExitCode::SUCCESS
@@ -110,34 +152,165 @@ pub fn health(args: &[String]) -> ExitCode {
 }
 
 /// What a request gets: its status code and its JSON body.
-fn route(oversight: &Oversight, method: &tiny_http::Method, url: &str) -> (u16, serde_json::Value) {
-    let path = url.split('?').next().unwrap_or_default();
-    let known = matches!(path, "/health/live" | "/health/ready" | "/v1/status");
-    if !known {
-        return (404, serde_json::json!({ "error": "not found" }));
+fn route(
+    oversight: &Oversight,
+    auth: &Auth,
+    method: &tiny_http::Method,
+    url: &str,
+    authorization: Option<&str>,
+) -> (u16, Value) {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    // A node's id is `<site>/<name>`: it travels percent-encoded (%2F), or
+    // decoded by a proxy on the way — what lies between `services/` and the
+    // operation is the id either way.
+    let mut decoded: Vec<String> = path.trim_matches('/').split('/').map(decode).collect();
+    if decoded.len() > 3 && decoded[0] == "v1" && decoded[1] == "services" {
+        let ops = ["logs", "start", "stop", "restart"];
+        let end = if ops.contains(&decoded[decoded.len() - 1].as_str()) {
+            decoded.len() - 1
+        } else {
+            decoded.len()
+        };
+        if end > 3 {
+            let id = decoded[2..end].join("/");
+            decoded.splice(2..end, [id]);
+        }
     }
-    if *method != tiny_http::Method::Get {
-        return (405, serde_json::json!({ "error": "only GET" }));
+    let parts: Vec<&str> = decoded.iter().map(String::as_str).collect();
+    let get = *method == tiny_http::Method::Get;
+    let post = *method == tiny_http::Method::Post;
+    match parts.as_slice() {
+        ["health", "live"] if get => return (200, json!({ "status": "live" })),
+        ["health", "ready"] if get => return (200, json!({ "status": "ready" })),
+        ["health", _] => return (405, json!({ "error": "only GET" })),
+        ["v1", ..] => {}
+        _ => return (404, json!({ "error": "not found" })),
     }
-    match path {
-        "/health/live" => (200, serde_json::json!({ "status": "live" })),
-        "/health/ready" => (200, serde_json::json!({ "status": "ready" })),
-        _ => match serde_json::to_value(oversight.status(&Caller::remote(&["read"]))) {
-            Ok(v) => (200, v),
-            Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
-        },
+    let caller = match auth.caller(authorization) {
+        Ok(c) => c,
+        Err(r) => return (r.0, json!({ "error": r.1 })),
+    };
+    if !caller.may("read") {
+        return (403, json!({ "error": "this credential may not read" }));
+    }
+    let result = match parts.as_slice() {
+        ["v1", "whoami"] if get => Ok(json!({ "permissions": caller.permissions })),
+        ["v1", "status"] if get => to_json(&oversight.status(&caller)),
+        ["v1", "hosts"] if get => {
+            let (hosts, errors) = oversight.hosts();
+            Ok(json!({
+                "hosts": hosts.into_iter().map(|(p, h)| json!({ "platform": p, "host": h })).collect::<Vec<_>>(),
+                "platformErrors": errors,
+            }))
+        }
+        ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
+        ["v1", "services", id, "logs"] if get => {
+            let tail = param(query, "tail")
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(200);
+            oversight
+                .logs(id, tail, &caller)
+                .map(|l| json!({ "lines": l }))
+        }
+        ["v1", "services", id, op @ ("start" | "stop" | "restart")] if post => {
+            let r = match *op {
+                "start" => oversight.start(id, &caller),
+                "stop" => oversight.stop(id, &caller),
+                _ => oversight.restart(id, &caller),
+            };
+            eprintln!(
+                "oversight: audit {op} {id} by [{}]: {}",
+                caller
+                    .permissions
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(","),
+                r.as_ref()
+                    .map_or_else(ToString::to_string, |()| "ok".into())
+            );
+            r.map(|()| json!({ "ok": true, "action": op, "service": id }))
+        }
+        ["v1", "whoami" | "status" | "hosts"] | ["v1", "services", ..] => {
+            return (405, json!({ "error": "method not allowed" }));
+        }
+        _ => return (404, json!({ "error": "not found" })),
+    };
+    match result {
+        Ok(v) => (200, v),
+        Err(e) => (code(&e), json!({ "error": e.to_string() })),
     }
 }
 
-fn answer(oversight: &Oversight, request: tiny_http::Request) {
-    let (code, body) = route(oversight, request.method(), request.url());
+/// Percent-decodes one segment of a path.
+fn decode(segment: &str) -> String {
+    let b = segment.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match (
+            b[i],
+            b.get(i + 1).copied().and_then(hex),
+            b.get(i + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(u8::try_from(h * 16 + l).unwrap_or(b'?'));
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn to_json(v: &impl serde::Serialize) -> Result<Value, AppError> {
+    serde_json::to_value(v).map_err(|e| AppError::Storage(e.to_string()))
+}
+
+fn param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    query.split('&').find_map(|kv| {
+        kv.split_once('=')
+            .filter(|(k, _)| *k == name)
+            .map(|(_, v)| v)
+    })
+}
+
+fn code(e: &AppError) -> u16 {
+    match e {
+        AppError::NotFound(_) => 404,
+        AppError::Forbidden(_) => 403,
+        AppError::Unsupported { .. } => 501,
+        AppError::Invalid(_) => 400,
+        AppError::Conflict(_) => 409,
+        AppError::Platform(_) => 502,
+        AppError::Storage(_) => 500,
+    }
+}
+
+fn answer(oversight: &Oversight, auth: &Auth, request: tiny_http::Request) {
+    let authorization = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Authorization"))
+        .map(|h| h.value.as_str().to_owned());
+    let (code, body) = route(
+        oversight,
+        auth,
+        request.method(),
+        request.url(),
+        authorization.as_deref(),
+    );
     let mut response = tiny_http::Response::from_string(body.to_string()).with_status_code(code);
-    for (name, value) in [
+    for (k, v) in [
         ("Content-Type", "application/json"),
         ("Cache-Control", "no-store"),
         ("X-Content-Type-Options", "nosniff"),
     ] {
-        if let Ok(h) = tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()) {
+        if let Ok(h) = tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()) {
             response.add_header(h);
         }
     }
@@ -149,31 +322,118 @@ fn answer(oversight: &Oversight, request: tiny_http::Request) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
-    /// The plant example: one site on the fake platform.
-    fn plant() -> Oversight {
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/plant/scenario-plant.yaml");
-        super::super::build(&file).unwrap()
+    fn plant(read_only: bool) -> Oversight {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
+        super::super::build(&path, read_only, None).unwrap().0
     }
 
     #[test]
     fn answers_health_status_and_refuses_the_rest() {
-        let o = plant();
+        let o = plant(true);
+        let open = Auth::from(&Value::Null).unwrap();
         let get = tiny_http::Method::Get;
-        assert_eq!(route(&o, &get, "/health/live").0, 200);
-        assert_eq!(route(&o, &get, "/health/ready").0, 200);
-        let (code, status) = route(&o, &get, "/v1/status?x=1");
+        assert_eq!(route(&o, &open, &get, "/health/live", None).0, 200);
+        let (code, body) = route(&o, &open, &get, "/v1/status", None);
         assert_eq!(code, 200);
-        assert_eq!(status["site"], "plant");
-        let services = status["services"].as_array().unwrap();
-        assert!(!services.is_empty());
-        // read only: no control from HTTP
-        for s in services {
-            let caps = s["capabilities"].to_string();
-            assert!(!caps.contains("start") && !caps.contains("scale"), "{caps}");
-        }
-        assert_eq!(route(&o, &tiny_http::Method::Post, "/v1/status").0, 405);
-        assert_eq!(route(&o, &get, "/v1/nodes").0, 404);
+        assert_eq!(body["site"], "plant");
+        assert!(body["services"].as_array().is_some_and(|s| !s.is_empty()));
+        assert_eq!(
+            route(&o, &open, &tiny_http::Method::Post, "/v1/status", None).0,
+            405
+        );
+        assert_eq!(route(&o, &open, &get, "/v1/nope", None).0, 404);
+        assert_eq!(route(&o, &open, &get, "/elsewhere", None).0, 404);
+    }
+
+    #[test]
+    fn control_needs_its_permission() {
+        let o = plant(false);
+        let auth = Auth::from(&json!({"credentials": {
+            "ops": {"adapter": "token", "token": "ops", "grant": ["read", "control", "logs"]},
+            "viewer": {"adapter": "token", "token": "viewer", "grant": ["read"]}
+        }}))
+        .unwrap();
+        let get = tiny_http::Method::Get;
+        let post = tiny_http::Method::Post;
+        assert_eq!(route(&o, &auth, &get, "/v1/status", None).0, 401);
+        let (_, status) = route(&o, &auth, &get, "/v1/status", Some("Bearer viewer"));
+        let id = status["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["supervised"] == true && s["protected"] == false)
+            .and_then(|s| s["id"].as_str())
+            .unwrap()
+            .replace('/', "%2F");
+        assert_eq!(
+            route(
+                &o,
+                &auth,
+                &post,
+                &format!("/v1/services/{id}/restart"),
+                Some("Bearer viewer")
+            )
+            .0,
+            403
+        );
+        let (code, body) = route(
+            &o,
+            &auth,
+            &post,
+            &format!("/v1/services/{id}/restart"),
+            Some("Bearer ops"),
+        );
+        assert_eq!((code, body["ok"].as_bool()), (200, Some(true)), "{body}");
+        let (code, logs) = route(
+            &o,
+            &auth,
+            &get,
+            &format!("/v1/services/{id}/logs?tail=5"),
+            Some("Bearer ops"),
+        );
+        assert_eq!(code, 200, "{logs}");
+        assert!(logs["lines"].as_array().is_some_and(|l| !l.is_empty()));
+        assert_eq!(
+            route(
+                &o,
+                &auth,
+                &get,
+                &format!("/v1/services/{id}/logs"),
+                Some("Bearer viewer")
+            )
+            .0,
+            403
+        );
+        let plain = id.replace("%2F", "/");
+        assert_eq!(
+            route(
+                &o,
+                &auth,
+                &get,
+                &format!("/v1/services/{plain}"),
+                Some("Bearer ops")
+            )
+            .0,
+            200
+        );
+        assert_eq!(
+            route(
+                &o,
+                &auth,
+                &get,
+                &format!("/v1/services/{plain}/logs"),
+                Some("Bearer ops")
+            )
+            .0,
+            200
+        );
+        let (code, who) = route(&o, &auth, &get, "/v1/whoami", Some("Bearer ops"));
+        assert_eq!(
+            (code, who["permissions"].as_array().map(Vec::len)),
+            (200, Some(3))
+        );
     }
 }

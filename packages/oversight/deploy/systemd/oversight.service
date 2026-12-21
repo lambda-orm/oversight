@@ -1,0 +1,39 @@
+# oversight as a Linux daemon (systemd). The binary in /usr/local/bin (from the release `oversight-v<version>`, or
+# copied out of the image: docker create --name o flaviorita/oversight && docker cp o:/usr/local/bin/oversight . ),
+# the scenario in /etc/oversight/config.yaml, the fragments in /etc/oversight/fragments, the desired state in
+# /var/lib/oversight. With the docker platform it reads and controls the engine through its socket: the `docker`
+# group. Install: deploy/systemd/README.md.
+[Unit]
+Description=oversight — environment-agnostic supervision
+Documentation=https://github.com/lambda-orm/oversight
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oversight
+Group=oversight
+SupplementaryGroups=docker
+Environment=OVERSIGHT_CONFIG=/etc/oversight/config.yaml
+Environment=OVERSIGHT_LISTEN=127.0.0.1:9480
+Environment=OVERSIGHT_STATE=/var/lib/oversight
+# Secrets the scenario names (${VAR}): one per line, KEY=value, mode 600.
+EnvironmentFile=-/etc/oversight/env
+ExecStartPre=/usr/local/bin/oversight config check --config ${OVERSIGHT_CONFIG}
+ExecStart=/usr/local/bin/oversight serve
+Restart=on-failure
+RestartSec=5
+StateDirectory=oversight
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/oversight
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

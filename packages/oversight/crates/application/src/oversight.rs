@@ -201,6 +201,35 @@ impl Oversight {
         (out, errors)
     }
 
+    /// The platform's logs of a service: the last `tail` lines of each
+    /// instance (permission `logs`, §6.5).
+    pub fn logs(
+        &self,
+        id: &str,
+        tail: u32,
+        caller: &Caller,
+    ) -> AppResult<Vec<crate::ports::LogLine>> {
+        if !caller.local && !caller.may("logs") {
+            return Err(AppError::Forbidden(format!("logs {id}: permission")));
+        }
+        let id = self.resolve(id)?;
+        let s = &self.catalog.services[&id];
+        let p = s
+            .platform
+            .as_deref()
+            .and_then(|n| self.platforms.get(n))
+            .filter(|_| s.supervised)
+            .ok_or_else(|| AppError::Unsupported {
+                op: "logs".into(),
+                reason: format!("remote (site {})", s.id.site),
+            })?;
+        let reader = p.logs.as_ref().ok_or_else(|| AppError::Unsupported {
+            op: "logs".into(),
+            reason: format!("platform `{}` has no logs", p.name),
+        })?;
+        reader.logs(&service_ref(s), tail.clamp(1, 5000))
+    }
+
     pub fn start(&self, id: &str, caller: &Caller) -> AppResult<()> {
         let (s, p) = self.target(id, "start", caller)?;
         self.change(|d| {
@@ -456,6 +485,16 @@ impl Oversight {
         }
         if op == "stop" && s.protected && !caller.local {
             return Some("protected".into());
+        }
+        // What would change nothing is not offered.
+        if let Some(w) = w {
+            let running = w.ready > 0 || w.starting;
+            if op == "start" && running && w.ready >= w.desired && !w.starting {
+                return Some("already running".into());
+            }
+            if op == "stop" && !running && !w.instances.is_empty() {
+                return Some("already stopped".into());
+            }
         }
         None
     }

@@ -9,8 +9,9 @@ cases and the `fake` platform; Docker (A1), the full HTTP API with permissions (
 
 ```text
 oversight config check [--config FILE] [--show] [--json]   check a scenario; --show prints it merged, secrets hidden
-oversight status [--config FILE] [--json]                  the state of every service (today: the fake platform)
-oversight serve [--config FILE] [--listen ADDR]            read-only HTTP: /health/live, /health/ready, /v1/status
+oversight status [--config FILE] [--json]                  the state of every service (platforms fake and docker)
+oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
+                                                           the HTTP API (below)
 oversight health [--listen ADDR]                           exit 0 if serve answers (a healthcheck)
 ```
 
@@ -18,8 +19,13 @@ oversight health [--listen ADDR]                           exit 0 if serve answe
 `127.0.0.1:9480`. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
 `/etc/oversight/fragments`.
 
-`serve` answers only reads: a caller over HTTP may `read`, never control, until A2 brings `auth` (§11). It listens on
-loopback; publish it behind your gateway, which puts TLS (§11.3).
+`serve` answers `/health/live`, `/health/ready`, `/v1/whoami`, `/v1/status`, `/v1/hosts`, `/v1/services/{id}`,
+`/v1/services/{id}/logs?tail=N` and `POST /v1/services/{id}/{start|stop|restart}` (ids `<site>/<name>`, `%2F` or as is). What
+a caller may do comes from the scenario's `auth` (§11.2): `token`, `jwt` (JWKS; `jwksHost: issuer` when the issuer is reached
+on an internal address) or `none`; with no credentials it only reads, and a credential that can't be verified is refused.
+Every action is audited on stderr. `--state` (`$OVERSIGHT_STATE`) keeps the desired state. It listens on loopback; publish it
+behind your gateway, which puts TLS (§11.3). How to run it as a Linux daemon, a container, a Kubernetes pod or a daemon per
+node: [deploy/](deploy/README.md).
 
 ### The image
 

@@ -115,6 +115,25 @@ pub trait HostReader: Send + Sync {
     fn hosts(&self) -> AppResult<Vec<Host>>;
 }
 
+/// One line of a workload's log, as the platform keeps it (§6.5).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LogLine {
+    /// The instance (container, pod) that wrote it.
+    pub instance: String,
+    /// `stdout` or `stderr`.
+    pub stream: String,
+    /// RFC 3339, if the platform gives it.
+    #[serde(default)]
+    pub time: Option<String>,
+    pub text: String,
+}
+
+/// The platform's own logs of a workload: the last `tail` lines of each
+/// instance, oldest first.
+pub trait LogReader: Send + Sync {
+    fn logs(&self, s: &ServiceRef, tail: u32) -> AppResult<Vec<LogLine>>;
+}
+
 /// A platform as the use cases see it: what its adapter offers.
 pub struct Platform {
     pub name: String,
@@ -123,6 +142,7 @@ pub struct Platform {
     pub control: Option<Box<dyn WorkloadControl>>,
     pub scaler: Option<Box<dyn Scaler>>,
     pub hosts: Option<Box<dyn HostReader>>,
+    pub logs: Option<Box<dyn LogReader>>,
 }
 
 /// Builds a platform from its block of the scenario (§9.3): it checks its own
