@@ -13,7 +13,7 @@ their telemetry is read from and who may do what. It is a pnpm + Cargo monorepo 
 
 Licence: **MIT**.
 
-**Status: design; stage A0 built (see §14.1).**
+**Status: design; stage A0 built, A1/A2/A7/A8 started (see §14.1).**
 
 The product has three pieces:
 - `oversight`: the daemon and its CLI;
@@ -717,7 +717,18 @@ in `packages/oversight`, a Cargo workspace:
 - `packages/oversight/crates/platform-docker` (`oversight-platform-docker`, 0.2.0, the start of A1): the Engine API over the
   unix socket or TCP with a small HTTP/1.1 client (the API version asked of the engine, never below 1.44); the containers of
   one compose project become workloads (by `com.docker.compose.service`, health from their status, restarts), start/stop/
-  restart of every container of a service, hosts from `/info`, logs (`LogReader`). Pending of A1: events, stats, scale.
+  restart of every container of a service, hosts from `/info`, logs (`LogReader`), stats (0.3.0). Pending of A1: events, scale.
+- 0.3.0, the start of A7/A8 and stats: `oversight-http` (the HTTP/1.1 client, now shared: headers and a timeout per
+  request); `StatsReader` (§6.5) on `docker` (`/containers/{id}/stats?stream=false`, CPU as a rate, memory without the page
+  cache, network, block I/O, processes) and on `fake`, served as `GET /v1/services/{id}/stats` and `GET /v1/stats` (every
+  service at once, one thread each). `oversight ops serve` (§3; `OVERSIGHT_OPS_LISTEN`, default `127.0.0.1:9481`): the same
+  binary and scenario, no platform, permission `telemetry` — `GET /v1/telemetry`, `GET /v1/services/{id}/logs?since=&limit=
+  &contains=`, `GET /v1/services/{id}/metrics[/{preset}]?range=&step=`. Ports `LogSource`/`MetricSource`/`TelemetryFactory`
+  and the `Telemetry` use case (a service found by its OpenTelemetry identity, §7.2; each signal to the node's source or
+  the default one, `default: true` or the only one; limits: 5000 lines, 7 days, 1500 points). Crate `oversight-telemetry`:
+  `loki` (LogQL from `fields` + `scope`, severity and trace id read from each entry, structured metadata included) and
+  `prometheus`/`victoriametrics` (the `presets` set with `{{matchers}}` and `{{window}}`, never under `minWindow`, default
+  5 min). Pending of A7/A8: the other adapters, traces and errors, `ui` links.
 - `packages/oversight/deploy/`: a systemd unit (Linux daemon), a compose example (container), and Kubernetes manifests for a
   pod (Deployment) and a daemon per node (DaemonSet). The release `oversight-v<version>` carries the Linux binaries.
 - `packages/oversight/fragments/`: platforms `docker-compose`, `kubernetes` and `fake`; stacks `victoria`, `lgtm`, `elk`,
@@ -727,7 +738,11 @@ in `packages/oversight`, a Cargo workspace:
   by stage), with example scenarios.
 - The IDE (web image and desktop) shows the status of the services of each connected oversight with `<ov-status>` from
   `@lambdaorm/oversight-ui`. The UI (0.2.0) adds `<ov-node>` (a service's detail: instances, dependencies, ports, logs with
-  follow, controls offered by its capabilities, each confirmed) and `<ov-services>` (list + detail, for a portal).
+  follow, controls offered by its capabilities, each confirmed) and `<ov-services>` (list + detail, for a portal). 0.3.0:
+  `<ov-services>` gets three tabs (Services, Resources, Hosts) and `opsApi`; `<ov-node>` shows the service's resources now
+  (with the last samples as sparklines), its metrics as a line chart (preset and range) and its logs from the platform or
+  from a telemetry source (since, lines, contains, severity colour); `<ov-resources>` (every service by CPU or memory) and
+  `<ov-hosts>` (each host with what the services use of it); `createOpsClient`.
 - Tests:
   - the 105 platform × stack × catalog combinations (five site/stage cases) load with no errors or warnings;
   - use cases on `fake`.

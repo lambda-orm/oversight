@@ -1,6 +1,8 @@
-// The client of the oversight API the elements use (docs/OVERSIGHT.md §11.1). The portal gives the base URL (behind
-// its gateway) and, if the API asks for one, how to get the credential.
-import type { LogLine, ServiceStatus, Status } from './types.ts'
+// The clients of the oversight APIs the elements use (docs/OVERSIGHT.md §11.1): the daemon's (`oversight serve`: state,
+// control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
+// scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
+// credential.
+import type { AllStats, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -17,7 +19,14 @@ export class OversightError extends Error {
 /** A node's id (`<site>/<name>`) as one segment of a path */
 export const segment = (id: string): string => encodeURIComponent(id)
 
-export const createClient = (api: string, getToken?: TokenSource) => {
+/** A query string of the values given (undefined and empty are left out) */
+export const query = (values: Record<string, string | number | undefined | null>): string => {
+	const parts = Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')
+		.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+	return parts.length ? `?${parts.join('&')}` : ''
+}
+
+const caller = (api: string, getToken?: TokenSource) => {
 	const base = api.replace(/\/+$/, '')
 	const call = async <T>(method: 'GET' | 'POST', path: string, signal?: AbortSignal): Promise<T> => {
 		const token = getToken ? await getToken() : undefined
@@ -35,13 +44,45 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 		}
 		return response.json() as Promise<T>
 	}
+	return call
+}
+
+export const createClient = (api: string, getToken?: TokenSource) => {
+	const call = caller(api, getToken)
 	return {
 		status: (signal?: AbortSignal) => call<Status>('GET', '/v1/status', signal),
 		service: (id: string, signal?: AbortSignal) => call<ServiceStatus>('GET', `/v1/services/${segment(id)}`, signal),
 		logs: (id: string, tail = 200, signal?: AbortSignal) =>
 			call<{ lines: LogLine[] }>('GET', `/v1/services/${segment(id)}/logs?tail=${tail}`, signal).then(r => r.lines),
 		act: (id: string, action: Action) => call<{ ok: boolean }>('POST', `/v1/services/${segment(id)}/${action}`),
+		stats: (id: string, signal?: AbortSignal) =>
+			call<{ instances: InstanceStats[] }>('GET', `/v1/services/${segment(id)}/stats`, signal).then(r => r.instances),
+		allStats: (signal?: AbortSignal) => call<AllStats>('GET', '/v1/stats', signal),
+		hosts: (signal?: AbortSignal) => call<Hosts>('GET', '/v1/hosts', signal),
 		whoami: (signal?: AbortSignal) => call<{ permissions: string[] }>('GET', '/v1/whoami', signal),
 		live: (signal?: AbortSignal) => call<{ status: string }>('GET', '/health/live', signal)
+	}
+}
+
+export interface LogOptions {
+	/** Seconds back from now */
+	since?: number
+	limit?: number
+	/** Lines that contain this text */
+	contains?: string
+}
+
+/** The client of `oversight ops serve`: the services' telemetry */
+export const createOpsClient = (api: string, getToken?: TokenSource) => {
+	const call = caller(api, getToken)
+	return {
+		sources: (signal?: AbortSignal) => call<TelemetrySources>('GET', '/v1/telemetry', signal),
+		logs: (id: string, options: LogOptions = {}, signal?: AbortSignal) =>
+			call<{ lines: TelemetryLog[] }>('GET', `/v1/services/${segment(id)}/logs${query({ since: options.since, limit: options.limit, contains: options.contains })}`, signal).then(r => r.lines),
+		presets: (id: string, signal?: AbortSignal) =>
+			call<{ presets: string[] }>('GET', `/v1/services/${segment(id)}/metrics`, signal).then(r => r.presets),
+		metric: (id: string, preset: string, range = 3600, signal?: AbortSignal) =>
+			call<{ series: Series[] }>('GET', `/v1/services/${segment(id)}/metrics/${encodeURIComponent(preset)}${query({ range })}`, signal).then(r => r.series),
+		whoami: (signal?: AbortSignal) => call<{ permissions: string[] }>('GET', '/v1/whoami', signal)
 	}
 }

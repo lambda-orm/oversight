@@ -4,14 +4,15 @@
 //! workload; the host is the engine's. Talks to the Engine API (unix socket or
 //! TCP) and never runs the compose CLI: a workload with no container yet is
 //! reported missing, and creating it is the deployment's job.
-mod http;
+use oversight_http as http;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use oversight_application::{
-    AppError, AppResult, Host, HostReader, Instance, LogLine, LogReader, NetworkAddress, Platform,
-    PlatformFactory, PlatformSnapshot, ServiceRef, Workload, WorkloadControl, WorkloadReader,
+    AppError, AppResult, Host, HostReader, Instance, InstanceStats, LogLine, LogReader,
+    NetworkAddress, Platform, PlatformFactory, PlatformSnapshot, ServiceRef, StatsReader, Workload,
+    WorkloadControl, WorkloadReader,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -98,6 +99,7 @@ impl PlatformFactory for DockerFactory {
             scaler: None,
             hosts: Some(docker()),
             logs: Some(docker()),
+            stats: Some(docker()),
         })
     }
 }
@@ -432,6 +434,108 @@ impl HostReader for Docker {
     }
 }
 
+/// `GET /containers/{id}/stats?stream=false`: the engine waits for a second
+/// sample, so the CPU comes as a rate; the containers of a service are asked
+/// at once.
+impl StatsReader for Docker {
+    fn stats(&self, s: &ServiceRef) -> AppResult<Vec<InstanceStats>> {
+        let running: Vec<Container> = self
+            .of(s)?
+            .into_iter()
+            .filter(|c| c.state == "running")
+            .collect();
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = running
+                .iter()
+                .map(|c| {
+                    scope.spawn(move || {
+                        let name = c
+                            .names
+                            .first()
+                            .map_or(c.id.as_str(), |n| n.trim_start_matches('/'))
+                            .to_owned();
+                        self.json(&format!("/containers/{}/stats?stream=false", c.id))
+                            .map(|v| stats_of(name, &v))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err(AppError::Platform("docker: stats".into())))
+                })
+                .collect()
+        })
+    }
+}
+
+/// One answer of the stats endpoint as `InstanceStats` (Linux cgroups v1/v2).
+fn stats_of(instance: String, v: &Value) -> InstanceStats {
+    let n = |path: &[&str]| -> Option<f64> {
+        let mut cur = v;
+        for k in path {
+            cur = cur.get(*k)?;
+        }
+        cur.as_f64()
+    };
+    let cpu = match (
+        n(&["cpu_stats", "cpu_usage", "total_usage"]),
+        n(&["precpu_stats", "cpu_usage", "total_usage"]),
+        n(&["cpu_stats", "system_cpu_usage"]),
+        n(&["precpu_stats", "system_cpu_usage"]),
+    ) {
+        (Some(c), Some(pc), Some(sys), Some(psys)) if sys > psys => {
+            let online = n(&["cpu_stats", "online_cpus"]).unwrap_or(1.0).max(1.0);
+            Some(((c - pc).max(0.0) / (sys - psys)) * online * 100.0)
+        }
+        _ => None,
+    };
+    // what the kernel could take back (the page cache) isn't the container's
+    let cache = n(&["memory_stats", "stats", "inactive_file"])
+        .or_else(|| n(&["memory_stats", "stats", "total_inactive_file"]))
+        .unwrap_or(0.0);
+    let memory = n(&["memory_stats", "usage"]).map(|u| (u - cache).max(0.0));
+    let (mut rx, mut tx, mut net) = (0.0, 0.0, false);
+    if let Some(Value::Object(nets)) = v.get("networks") {
+        for i in nets.values() {
+            net = true;
+            rx += i.get("rx_bytes").and_then(Value::as_f64).unwrap_or(0.0);
+            tx += i.get("tx_bytes").and_then(Value::as_f64).unwrap_or(0.0);
+        }
+    }
+    let (mut read, mut write, mut blk) = (0.0, 0.0, false);
+    if let Some(Value::Array(io)) = v.pointer("/blkio_stats/io_service_bytes_recursive") {
+        for e in io {
+            let bytes = e.get("value").and_then(Value::as_f64).unwrap_or(0.0);
+            match e
+                .get("op")
+                .and_then(Value::as_str)
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+            {
+                Some("read") => (read, blk) = (read + bytes, true),
+                Some("write") => (write, blk) = (write + bytes, true),
+                _ => {}
+            }
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let bytes = |x: f64| x as u64;
+    InstanceStats {
+        instance,
+        host: None,
+        cpu_percent: cpu.map(|c| (c * 10.0).round() / 10.0),
+        memory_bytes: memory.map(bytes),
+        memory_limit_bytes: n(&["memory_stats", "limit"]).map(bytes),
+        network_rx_bytes: net.then(|| bytes(rx)),
+        network_tx_bytes: net.then(|| bytes(tx)),
+        block_read_bytes: blk.then(|| bytes(read)),
+        block_write_bytes: blk.then(|| bytes(write)),
+        pids: n(&["pids_stats", "current"]).map(bytes),
+    }
+}
+
 impl LogReader for Docker {
     fn logs(&self, s: &ServiceRef, tail: u32) -> AppResult<Vec<LogLine>> {
         let mut out = vec![];
@@ -558,6 +662,42 @@ mod tests {
         assert_eq!((db.desired, db.ready, db.starting), (0, 0, false));
         let web = &ws[2];
         assert_eq!((web.desired, web.ready, web.health.clone()), (1, 1, None));
+    }
+
+    #[test]
+    fn stats_from_the_engine() {
+        let v = serde_json::json!({
+            "cpu_stats": { "cpu_usage": { "total_usage": 3_000_000_u64 }, "system_cpu_usage": 20_000_000_u64, "online_cpus": 4 },
+            "precpu_stats": { "cpu_usage": { "total_usage": 1_000_000_u64 }, "system_cpu_usage": 10_000_000_u64 },
+            "memory_stats": { "usage": 300, "limit": 1000, "stats": { "inactive_file": 100 } },
+            "networks": { "eth0": { "rx_bytes": 10, "tx_bytes": 20 }, "eth1": { "rx_bytes": 1, "tx_bytes": 2 } },
+            "blkio_stats": { "io_service_bytes_recursive": [ { "op": "read", "value": 5 }, { "op": "Write", "value": 7 } ] },
+            "pids_stats": { "current": 9 }
+        });
+        let s = stats_of("api-1".into(), &v);
+        assert_eq!(s.cpu_percent, Some(80.0));
+        assert_eq!(
+            (s.memory_bytes, s.memory_limit_bytes),
+            (Some(200), Some(1000))
+        );
+        assert_eq!(
+            (s.network_rx_bytes, s.network_tx_bytes),
+            (Some(11), Some(22))
+        );
+        assert_eq!(
+            (s.block_read_bytes, s.block_write_bytes, s.pids),
+            (Some(5), Some(7), Some(9))
+        );
+        // a stopped container's answer: nothing to say
+        let empty = stats_of("x".into(), &serde_json::json!({}));
+        assert_eq!(
+            (
+                empty.cpu_percent,
+                empty.memory_bytes,
+                empty.network_rx_bytes
+            ),
+            (None, None, None)
+        );
     }
 
     #[test]

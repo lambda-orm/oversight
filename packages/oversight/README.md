@@ -12,6 +12,7 @@ oversight config check [--config FILE] [--show] [--json]   check a scenario; --s
 oversight status [--config FILE] [--json]                  the state of every service (platforms fake and docker)
 oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
                                                            the HTTP API (below)
+oversight ops serve [--config FILE] [--listen ADDR]        the telemetry API: logs and metrics from the scenario's backends
 oversight health [--listen ADDR]                           exit 0 if serve answers (a healthcheck)
 ```
 
@@ -20,12 +21,18 @@ oversight health [--listen ADDR]                           exit 0 if serve answe
 `/etc/oversight/fragments`.
 
 `serve` answers `/health/live`, `/health/ready`, `/v1/whoami`, `/v1/status`, `/v1/hosts`, `/v1/services/{id}`,
-`/v1/services/{id}/logs?tail=N` and `POST /v1/services/{id}/{start|stop|restart}` (ids `<site>/<name>`, `%2F` or as is). What
+`/v1/services/{id}/logs?tail=N`, `/v1/services/{id}/stats`, `/v1/stats` and `POST /v1/services/{id}/{start|stop|restart}` (ids `<site>/<name>`, `%2F` or as is). What
 a caller may do comes from the scenario's `auth` (§11.2): `token`, `jwt` (JWKS; `jwksHost: issuer` when the issuer is reached
 on an internal address) or `none`; with no credentials it only reads, and a credential that can't be verified is refused.
 Every action is audited on stderr. `--state` (`$OVERSIGHT_STATE`) keeps the desired state. It listens on loopback; publish it
 behind your gateway, which puts TLS (§11.3). How to run it as a Linux daemon, a container, a Kubernetes pod or a daemon per
 node: [deploy/](deploy/README.md).
+
+`ops serve` is the telemetry half (docs/OVERSIGHT.md §3, §7): the same image and scenario, no platform and no socket — run it
+apart, unprivileged, next to the backends (`$OVERSIGHT_OPS_LISTEN`, default `127.0.0.1:9481`). It answers `/v1/telemetry`,
+`/v1/services/{id}/logs?since=SECS&limit=N&contains=TEXT` and `/v1/services/{id}/metrics[/{preset}]?range=SECS` from the
+scenario's `observability` sources (`loki`, `prometheus`, `victoriametrics` so far), each service found by its
+OpenTelemetry `service.name`; permission `telemetry`. Its healthcheck: `oversight health --listen 127.0.0.1:9481`.
 
 ### The image
 

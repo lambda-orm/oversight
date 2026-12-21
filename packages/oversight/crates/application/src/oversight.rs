@@ -10,7 +10,8 @@ use serde::Serialize;
 use crate::desired::{Desired, InstanceState};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    Devices, Host, Platform, PlatformFactory, PlatformSnapshot, ServiceRef, StateStore, Workload,
+    Devices, Host, InstanceStats, Platform, PlatformFactory, PlatformSnapshot, ServiceRef,
+    StateStore, Workload,
 };
 use crate::status::{
     Caller, Dependency, PlatformRef, PortStatus, Replicas, ServiceStatus, Status, Undeclared,
@@ -43,6 +44,12 @@ pub struct Action {
     pub applied: bool,
     pub error: Option<String>,
 }
+
+/// Every service's stats, and why some couldn't be read.
+pub type AllStats = (
+    BTreeMap<String, Vec<InstanceStats>>,
+    BTreeMap<String, String>,
+);
 
 const CONTROL_OPS: [&str; 4] = ["start", "stop", "restart", "scale"];
 
@@ -228,6 +235,72 @@ impl Oversight {
             reason: format!("platform `{}` has no logs", p.name),
         })?;
         reader.logs(&service_ref(s), tail.clamp(1, 5000))
+    }
+
+    /// What a service's running instances use now: the platform's stats
+    /// (permission `read`, §6.5).
+    pub fn stats(&self, id: &str, caller: &Caller) -> AppResult<Vec<InstanceStats>> {
+        if !caller.local && !caller.may("read") {
+            return Err(AppError::Forbidden(format!("stats {id}: permission")));
+        }
+        let id = self.resolve(id)?;
+        let s = &self.catalog.services[&id];
+        let p = s
+            .platform
+            .as_deref()
+            .and_then(|n| self.platforms.get(n))
+            .filter(|_| s.supervised)
+            .ok_or_else(|| AppError::Unsupported {
+                op: "stats".into(),
+                reason: format!("remote (site {})", s.id.site),
+            })?;
+        let reader = p.stats.as_ref().ok_or_else(|| AppError::Unsupported {
+            op: "stats".into(),
+            reason: format!("platform `{}` has no stats", p.name),
+        })?;
+        reader.stats(&service_ref(s))
+    }
+
+    /// The stats of every service supervised here, read at once (one thread
+    /// per service: a platform may take a second per answer). What fails is
+    /// reported by service and the rest still comes.
+    pub fn all_stats(&self, caller: &Caller) -> AppResult<AllStats> {
+        if !caller.local && !caller.may("read") {
+            return Err(AppError::Forbidden("stats: permission".into()));
+        }
+        let targets: Vec<(&Service, &dyn crate::ports::StatsReader)> = self
+            .catalog
+            .services
+            .values()
+            .filter(|s| s.supervised)
+            .filter_map(|s| {
+                let p = self.platforms.get(s.platform.as_deref()?)?;
+                Some((s, p.stats.as_deref()?))
+            })
+            .collect();
+        let answers: Vec<(String, AppResult<Vec<InstanceStats>>)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = targets
+                .iter()
+                .map(|(s, r)| {
+                    let (id, sref) = (s.id.to_string(), service_ref(s));
+                    scope.spawn(move || (id, r.stats(&sref)))
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        let (mut out, mut errors) = (BTreeMap::new(), BTreeMap::new());
+        for (id, r) in answers {
+            match r {
+                Ok(v) if v.is_empty() => {}
+                Ok(v) => {
+                    out.insert(id, v);
+                }
+                Err(e) => {
+                    errors.insert(id, e.to_string());
+                }
+            }
+        }
+        Ok((out, errors))
     }
 
     pub fn start(&self, id: &str, caller: &Caller) -> AppResult<()> {
