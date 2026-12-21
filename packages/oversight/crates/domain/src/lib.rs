@@ -1,0 +1,15 @@
+//! Oversight's model (docs/OVERSIGHT.md, part A): what is
+//! supervised and drawn, independent of any environment. Pure: no I/O, no
+//! names of any product.
+pub mod catalog;
+pub mod id;
+pub mod state;
+pub mod text;
+
+pub use catalog::{
+    Catalog, Crossing, Endpoint, Health, Layer, Node, NodeKind, Order, PortNote, Relation,
+    RelationKind, Requires, Scale, Service, Site, Stage, place,
+};
+pub use id::NodeId;
+pub use state::{State, aggregate};
+pub use text::Text;

@@ -1,0 +1,36 @@
+# oversight: environment-agnostic supervision, driven by configuration (docs/OVERSIGHT.md). One crate per layer; the
+# crate graph is the dependency rule: domain ← config ← application ← platforms ← the binary.
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/config", "crates/application", "crates/platform-fake", "crates/oversight"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/lambda-orm/oversight"
+publish = false
+
+[workspace.dependencies]
+oversight-domain = { path = "crates/domain" }
+oversight-config = { path = "crates/config" }
+oversight-application = { path = "crates/application" }
+oversight-platform-fake = { path = "crates/platform-fake" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde-saphyr = "2.2.0"
+tiny_http = "0.12"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

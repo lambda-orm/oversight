@@ -1,0 +1,15 @@
+# The services of GlitchTip (Sentry's API, lighter), next to the shop: its web, its worker and its database.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  glitchtip:
+    description: Errors
+    group: observability
+    ports: { 8000: { name: http, protocol: http } }
+    relations: [{ to: glitchtip-postgres, kind: writes, required: true }]
+  glitchtip-worker:
+    description: Processes the events
+    group: observability
+    relations: [{ to: glitchtip-postgres, kind: writes, required: true }]
+  glitchtip-postgres: { description: "GlitchTip's database", group: observability, protected: true }

@@ -1,0 +1,388 @@
+//! The use cases over the fake platform and the example catalogs
+//! (docs/OVERSIGHT.md §14, A0).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test helpers
+
+use std::path::{Path, PathBuf};
+
+use oversight_application::{
+    AppError, Caller, Devices, FileStateStore, InstanceState, MemoryStateStore, Oversight,
+    Registry, Undeclared, Workload,
+};
+use oversight_domain::State;
+use oversight_platform_fake::FakeFactory;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+struct NoDevices;
+impl Devices for NoDevices {
+    fn present(&self, _: &str) -> bool {
+        false
+    }
+}
+struct AllDevices;
+impl Devices for AllDevices {
+    fn present(&self, _: &str) -> bool {
+        true
+    }
+}
+
+/// A scenario: fake platform + one example catalog, in a temp dir.
+fn scenario(
+    dir: &Path,
+    catalog: &str,
+    site: &str,
+    stages: &str,
+    extra: &str,
+) -> oversight_config::Scenario {
+    let file = dir.join("scenario.yaml");
+    let catalog = root().join("examples").join(catalog).join("catalog.yaml");
+    std::fs::write(
+        &file,
+        format!(
+            "version: 1\ninclude: [platforms/fake.yaml, {}]\ninstance: {{ name: t, site: {site}, stages: [{stages}] {extra} }}\n",
+            catalog.display()
+        ),
+    )
+    .unwrap();
+    let options = oversight_config::Options {
+        fragment_dirs: vec![root().join("fragments")],
+        ..Default::default()
+    };
+    match oversight_config::load_with(&file, &options, &|_| None) {
+        Ok(l) => l.scenario,
+        Err(f) => panic!("{:?}", f.errors),
+    }
+}
+
+fn shop(read_only: bool) -> (Oversight, FakeFactory, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeFactory::default();
+    let registry = Registry::default().with(Box::new(fake.clone()));
+    let s = Oversight::new(
+        scenario(dir.path(), "shop", "main", "", ""),
+        &registry,
+        Box::new(MemoryStateStore::default()),
+        Box::new(AllDevices),
+        read_only,
+    )
+    .unwrap();
+    (s, fake, dir)
+}
+
+fn state_of(s: &Oversight, id: &str) -> State {
+    s.service(id, &Caller::local()).unwrap().workload.state
+}
+
+#[test]
+fn status_has_every_service_with_state_dependencies_and_capabilities() {
+    let (s, fake, _d) = shop(false);
+    let st = s.status(&Caller::remote(&["read"]));
+    assert_eq!(st.services.len(), 7);
+    assert!(
+        st.services
+            .iter()
+            .all(|x| x.workload.state == State::Running),
+        "{st:#?}"
+    );
+    let api = st.services.iter().find(|x| x.id == "main/api").unwrap();
+    assert_eq!(api.layer.as_deref(), Some("apps"));
+    assert!(api.capabilities.is_empty());
+    assert_eq!(api.unavailable["restart"], "permission");
+    let payments = api
+        .dependencies
+        .iter()
+        .find(|d| d.id == "main/payments")
+        .unwrap();
+    assert_eq!(payments.state, State::Unknown);
+
+    // A crash: the dependency goes down, the dependent doesn't degrade.
+    fake.world("fake")
+        .unwrap()
+        .lock()
+        .unwrap()
+        .crash("postgres");
+    let st = s.status(&Caller::local());
+    let api = st.services.iter().find(|x| x.id == "main/api").unwrap();
+    assert_eq!(api.workload.state, State::Running);
+    let pg = api
+        .dependencies
+        .iter()
+        .find(|d| d.id == "main/postgres")
+        .unwrap();
+    assert_eq!((pg.state, pg.required), (State::Stopped, true));
+    assert_eq!(api.capabilities, ["start", "stop", "restart", "scale"]);
+}
+
+#[test]
+fn protected_services_stop_only_for_the_local_operator() {
+    let (s, _fake, _d) = shop(false);
+    let operator = Caller::remote(&["read", "control"]);
+    let e = s.stop("postgres", &operator).unwrap_err();
+    assert!(matches!(e, AppError::Forbidden(_)), "{e}");
+    s.restart("postgres", &operator).unwrap();
+    s.stop("postgres", &Caller::local()).unwrap();
+    assert_eq!(state_of(&s, "postgres"), State::Stopped);
+    assert!(s.service("postgres", &operator).unwrap().stopped_on_purpose);
+}
+
+#[test]
+fn scale_is_checked_against_the_catalog_and_the_platform() {
+    let (s, fake, _d) = shop(false);
+    let ops = Caller::remote(&["scale"]);
+    assert!(matches!(s.scale("api", 9, &ops), Err(AppError::Invalid(_))));
+    assert!(matches!(
+        s.scale("postgres", 2, &ops),
+        Err(AppError::Unsupported { .. })
+    ));
+    assert!(matches!(
+        s.scale("api", 3, &Caller::remote(&["control"])),
+        Err(AppError::Forbidden(_))
+    ));
+    s.scale("api", 3, &ops).unwrap();
+    let api = s.service("api", &ops).unwrap();
+    assert_eq!((api.workload.replicas.current, api.instances.len()), (3, 3));
+    assert_eq!(s.desired().replicas["main/api"], 3);
+
+    fake.world("fake")
+        .unwrap()
+        .lock()
+        .unwrap()
+        .workloads
+        .get_mut("web")
+        .unwrap()
+        .unscalable = Some("fixed container name".into());
+    let web = s.service("web", &ops).unwrap();
+    assert_eq!(web.unavailable["scale"], "fixed container name");
+}
+
+#[test]
+fn reconcile_keeps_the_desired_state() {
+    let (s, fake, _d) = shop(false);
+    let world = fake.world("fake").unwrap();
+    s.stop("worker", &Caller::local()).unwrap();
+    s.scale("api", 4, &Caller::local()).unwrap();
+    {
+        let mut w = world.lock().unwrap();
+        w.crash("redis");
+        w.workloads.get_mut("worker").unwrap().ready = 1;
+        w.workloads.get_mut("worker").unwrap().desired = 1;
+        w.workloads.get_mut("api").unwrap().desired = 2;
+        w.workloads.remove("backup"); // optional: missing is fine
+        w.log.clear();
+    }
+    let actions = s.reconcile().unwrap();
+    let done: Vec<String> = actions
+        .iter()
+        .map(|a| format!("{} {}", a.op, a.id))
+        .collect();
+    // Start order: data, then apps (by name in a group).
+    assert_eq!(
+        done,
+        ["start main/redis", "scale main/api", "stop main/worker"]
+    );
+    assert!(actions.iter().all(|a| a.applied));
+    assert_eq!(state_of(&s, "redis"), State::Running);
+    assert_eq!(state_of(&s, "backup"), State::Missing);
+    assert!(s.reconcile().unwrap().is_empty());
+}
+
+#[test]
+fn the_instance_state_stops_in_order_and_maintenance_leaves_it_alone() {
+    let (s, fake, _d) = shop(false);
+    let world = fake.world("fake").unwrap();
+    assert!(matches!(
+        s.set_state(InstanceState::Stopped, &Caller::remote(&["control"])),
+        Err(AppError::Forbidden(_))
+    ));
+    let stopped = s
+        .set_state(InstanceState::Stopped, &Caller::local())
+        .unwrap();
+    let ids: Vec<&str> = stopped.iter().map(|a| a.id.as_str()).collect();
+    // order.start = [data, apps, edge]; stop is the reverse.
+    assert_eq!(
+        ids,
+        [
+            "main/proxy",
+            "main/worker",
+            "main/web",
+            "main/api",
+            "main/redis",
+            "main/postgres",
+            "main/backup"
+        ]
+    );
+    s.set_state(InstanceState::Maintenance, &Caller::local())
+        .unwrap();
+    world.lock().unwrap().log.clear();
+    assert!(s.reconcile().unwrap().is_empty());
+    let started = s
+        .set_state(InstanceState::Running, &Caller::local())
+        .unwrap();
+    assert_eq!(started.first().map(|a| a.id.as_str()), Some("main/backup"));
+    assert_eq!(started.len(), 7);
+}
+
+#[test]
+fn read_only_reports_and_never_acts() {
+    let (s, fake, _d) = shop(true);
+    let world = fake.world("fake").unwrap();
+    world.lock().unwrap().crash("redis");
+    let plan = s.reconcile().unwrap();
+    assert_eq!(plan.len(), 1);
+    assert!(!plan[0].applied);
+    assert!(world.lock().unwrap().log.is_empty());
+    assert!(matches!(
+        s.restart("api", &Caller::local()),
+        Err(AppError::Forbidden(_))
+    ));
+    assert_eq!(
+        s.service("api", &Caller::local()).unwrap().unavailable["restart"],
+        "read-only"
+    );
+}
+
+#[test]
+fn undeclared_workloads_and_platform_errors_are_reported() {
+    let (s, fake, _d) = shop(false);
+    let world = fake.world("fake").unwrap();
+    world.lock().unwrap().workloads.insert(
+        "adminer".into(),
+        Workload {
+            name: "adminer".into(),
+            kind: "fake".into(),
+            desired: 1,
+            ready: 1,
+            ..Workload::default()
+        },
+    );
+    let st = s.status(&Caller::local());
+    assert_eq!(
+        st.undeclared,
+        [Undeclared {
+            platform: "fake".into(),
+            workload: "adminer".into(),
+            kind: "fake".into()
+        }]
+    );
+    world.lock().unwrap().fail = Some("engine down".into());
+    let st = s.status(&Caller::local());
+    assert!(
+        st.services
+            .iter()
+            .all(|x| x.workload.state == State::Unknown)
+    );
+    assert!(st.platform_errors["fake"].contains("engine down"));
+    assert!(s.reconcile().unwrap().is_empty());
+}
+
+#[test]
+fn other_sites_are_shown_and_never_acted_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::default().with(Box::new(FakeFactory::default()));
+    let s = Oversight::new(
+        scenario(dir.path(), "plant", "plant", "lite", ""),
+        &registry,
+        Box::new(MemoryStateStore::default()),
+        Box::new(NoDevices),
+        false,
+    )
+    .unwrap();
+    let st = s.status(&Caller::local());
+    let analytics = st
+        .services
+        .iter()
+        .find(|x| x.id == "cloud/analytics")
+        .unwrap();
+    assert!(!analytics.supervised);
+    assert_eq!(analytics.workload.state, State::Unknown);
+    assert!(analytics.unavailable["start"].starts_with("remote"));
+    assert!(matches!(
+        s.start("cloud/analytics", &Caller::local()),
+        Err(AppError::Forbidden(_))
+    ));
+    // The gateway needs its serial device: blocked, and the reconciliation leaves it.
+    let gw = st
+        .services
+        .iter()
+        .find(|x| x.id == "plant/gateway")
+        .unwrap();
+    assert_eq!(gw.workload.state, State::Blocked);
+    let plc = gw
+        .dependencies
+        .iter()
+        .find(|d| d.id == "plant/plc")
+        .unwrap();
+    assert_eq!(plc.state, State::Blocked); // a node derives its state from the gateway
+    assert!(
+        s.reconcile()
+            .unwrap()
+            .iter()
+            .all(|a| a.id != "plant/gateway")
+    );
+    let (hosts, errors) = s.hosts();
+    assert_eq!(hosts.len(), 1);
+    assert!(errors.is_empty());
+}
+
+#[test]
+fn the_desired_state_survives_a_restart_and_initial_applies_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let state_dir = dir.path().join("state");
+    let build = |extra: &str| {
+        let registry = Registry::default().with(Box::new(FakeFactory::default()));
+        Oversight::new(
+            scenario(dir.path(), "shop", "main", "", extra),
+            &registry,
+            Box::new(FileStateStore::new(&state_dir)),
+            Box::new(AllDevices),
+            false,
+        )
+        .unwrap()
+    };
+    let s = build(", initial: { stopped: [worker] }");
+    assert!(s.desired().stopped.contains("main/worker"));
+    s.start("worker", &Caller::local()).unwrap();
+    s.stop("web", &Caller::local()).unwrap();
+    drop(s);
+    let s = build(", initial: { stopped: [worker] }");
+    let d = s.desired();
+    assert!(!d.stopped.contains("main/worker") && d.stopped.contains("main/web"));
+}
+
+#[test]
+fn an_unknown_adapter_or_bad_settings_fail_the_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let sc = scenario(dir.path(), "shop", "main", "", "");
+    let e = Oversight::new(
+        sc,
+        &Registry::default(),
+        Box::new(MemoryStateStore::default()),
+        Box::new(AllDevices),
+        false,
+    )
+    .err()
+    .unwrap();
+    assert!(e[0].contains("no platform adapter `fake`"));
+    let file = dir.path().join("s2.yaml");
+    std::fs::write(
+        &file,
+        "version: 1\nplatforms: { fake: { adapter: fake, colour: red } }\ninstance: { name: t, site: main }\nservices: { a: {} }\n",
+    )
+    .unwrap();
+    let sc = oversight_config::load_with(&file, &Default::default(), &|_| None)
+        .unwrap()
+        .scenario;
+    let registry = Registry::default().with(Box::new(FakeFactory::default()));
+    let e = Oversight::new(
+        sc,
+        &registry,
+        Box::new(MemoryStateStore::default()),
+        Box::new(AllDevices),
+        false,
+    )
+    .err()
+    .unwrap();
+    assert!(e[0].contains("colour"), "{e:?}");
+}

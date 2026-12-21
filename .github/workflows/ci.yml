@@ -1,0 +1,44 @@
+name: CI
+# Every push and pull request: the daemon (fmt, clippy, tests, cargo-deny) and the web packages (typecheck, tests,
+# builds: the UI library, the IDE and the desktop app's logic).
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: read
+jobs:
+  rust:
+    name: oversight (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/oversight
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/oversight
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: packages/oversight/Cargo.toml
+
+  web:
+    name: UI, IDE and desktop (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm dist
+      - run: pnpm --filter @lambdaorm/oversight-ide-desktop test

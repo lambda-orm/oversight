@@ -1,0 +1,39 @@
+# cargo-deny: only permissive licences an MIT product can link (no copyleft,
+# no source-available, nothing non-commercial) and no known advisories.
+
+[graph]
+all-features = false
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    # unicode-ident's Unicode data tables: a permissive data licence.
+    "Unicode-3.0",
+    # webpki-roots' data (Mozilla's CA certificates): a permissive data licence.
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+# Allowed before any crate uses them.
+unused-allowed-license = "allow"
+# The workspace's own crates are not published.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# The workspace's own crates by path (not published).
+allow-wildcard-paths = true
+
+[advisories]
+# A yanked crate is refused too.
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

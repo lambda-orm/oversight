@@ -1,0 +1,97 @@
+# Example catalog, two sites and three stages (docs/OVERSIGHT.md §6.4, §14 A0): a plant whose machines are
+# watched on site; what else runs on site or in the cloud depends on the stage.
+sites:
+  plant: { name: { en: Plant, es: Planta }, description: The machine on the plant floor }
+  cloud: { name: Cloud, description: The cluster shared by every plant }
+
+layers:
+  hardware: { name: Hardware, order: 1 }
+  edge: { name: Edge, order: 2, groups: [edge] }
+  processing: { name: { en: Processing, es: Procesamiento }, order: 3, groups: [vision, analytics] }
+  data: { name: { en: Data, es: Datos }, order: 4, groups: [data] }
+  facing: { name: { en: Portals, es: Portales }, order: 5, groups: [facing] }
+
+stages:
+  full:
+    name: { en: Full, es: Completo }
+    description: Everything on site but the portals
+    placement:
+      groups: { edge: plant, vision: plant, analytics: plant, data: plant, facing: cloud }
+    crossings:
+      - { from: plant/gateway, to: cloud/portal, via: tunnel }
+  lite:
+    name: Lite
+    description: Vision on site, analytics and data in the cloud
+    placement:
+      groups: { edge: plant, vision: plant, analytics: cloud, data: cloud, facing: cloud }
+    crossings:
+      - { from: plant/gateway, to: cloud/historian, via: tunnel }
+  edge:
+    name: Edge
+    description: Only the machine bus on site
+    placement:
+      groups: { edge: plant, vision: cloud, analytics: cloud, data: cloud, facing: cloud }
+      # The broker stays on site in every stage, even with its group elsewhere.
+      services: { broker: plant }
+    crossings:
+      - { from: plant/gateway, to: cloud/historian, via: tunnel }
+
+defaults:
+  observability:
+    service: "{{name}}"
+    attributes: { plant.id: "{{attributes.plant}}" }
+  attributes: { plant: p1 }
+
+services:
+  gateway:
+    description: Machine bus to MQTT, and the plant's only door
+    group: edge
+    criticality: N1
+    protected: true
+    requires: { devices: [/dev/ttyUSB0] }
+    relations:
+      - { to: plc, label: Modbus, required: true }
+      - { to: broker, kind: publishes, label: readings, required: true }
+  broker:
+    description: MQTT broker
+    group: edge
+    criticality: N1
+    ports: { 1883: { name: mqtt, protocol: mqtt } }
+  vision:
+    description: Defect detection on the line cameras
+    group: vision
+    relations:
+      - { to: camera, label: RTSP, required: true }
+      - { to: broker, kind: publishes, label: defects }
+  analytics:
+    description: OEE and alarms
+    group: analytics
+    scale: { min: 1, max: 3 }
+    relations:
+      - { to: broker, kind: reads, required: true }
+      - { to: historian, kind: writes, required: true }
+  historian:
+    description: Time series of every machine
+    group: data
+    criticality: N2
+  portal:
+    description: The plants' portal
+    group: facing
+    endpoints: [{ name: public, url: "https://plants.example.com", audience: people }]
+    relations: [{ to: historian, kind: reads }]
+
+nodes:
+  plc:
+    kind: hardware
+    site: plant
+    name: Line PLC
+    layer: hardware
+    derivesFrom: gateway
+  camera:
+    kind: device
+    site: plant
+    name: { en: Line camera, es: Cámara de línea }
+    layer: hardware
+
+order:
+  start: [data, edge, vision, analytics, facing]

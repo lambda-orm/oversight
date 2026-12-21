@@ -1,0 +1,26 @@
+:root { --ov-bg: #ffffff; --ov-fg: #1f2933; --ov-muted: #6b7785; --ov-border: #d9dee4; --ov-accent: #2f6fde; --side: #f4f6f8; color-scheme: light; }
+:root[data-theme="dark"] { --ov-bg: #14181d; --ov-fg: #e3e8ee; --ov-muted: #95a1ae; --ov-border: #2c343d; --ov-accent: #5b93f0; --side: #1b2027; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ov-bg); color: var(--ov-fg); font: 14px/1.4 system-ui, sans-serif; }
+#root { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
+aside { background: var(--side); border-right: 1px solid var(--ov-border); padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+main { padding: 16px 20px; overflow: auto; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-content: start; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; }
+.brand img { width: 22px; height: 22px; }
+.muted { color: var(--ov-muted); }
+.list { display: flex; flex-direction: column; gap: 2px; }
+.item { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.item:hover, .item.on { background: color-mix(in srgb, var(--ov-accent) 12%, transparent); }
+.item small { display: block; color: var(--ov-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; max-width: 170px; white-space: nowrap; }
+form { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--ov-border); padding-top: 10px; }
+input, select, button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--ov-border); border-radius: 6px; padding: 5px 8px; }
+button { cursor: pointer; }
+button.primary { background: var(--ov-accent); color: #fff; border-color: var(--ov-accent); }
+label.check { display: flex; gap: 6px; align-items: center; }
+.footer { margin-top: auto; display: flex; gap: 6px; }
+.footer select { flex: 1; }
+.empty { grid-column: 1 / -1; color: var(--ov-muted); padding: 40px 0; text-align: center; }
+.detail { width: 360px; border-left: 1px solid var(--ov-border); padding-left: 16px; }
+.detail pre { font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.detail h2 { font-size: 15px; margin: 0 0 4px; }
+.x { border: none; padding: 0 4px; color: var(--ov-muted); }

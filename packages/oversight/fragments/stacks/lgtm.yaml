@@ -1,0 +1,46 @@
+# Prometheus (or Mimir) + Loki + Tempo + Grafana, fed by an OpenTelemetry Collector (§7). Loki, Tempo, Grafana: AGPL-3.0
+# (unmodified, separate programs; §7.4).
+observability:
+  metrics:
+    prometheus:
+      adapter: prometheus
+      default: true
+      url: ${prometheusUrl:http://prometheus:9090}
+      headers: { X-Scope-OrgID: "${lgtmTenant:}" }
+      timeout: 5s
+      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name }
+      presets: promql
+  logs:
+    loki:
+      adapter: loki
+      default: true
+      url: ${lokiUrl:http://loki:3100}
+      headers: { X-Scope-OrgID: "${lgtmTenant:}" }
+      timeout: 10s
+      maxLines: 5000
+      fields: { service.name: service_name, severity: detected_level, trace.id: trace_id }
+    platform: { adapter: platform }
+  traces:
+    tempo:
+      adapter: tempo
+      default: true
+      url: ${tempoUrl:http://tempo:3200}
+      headers: { X-Scope-OrgID: "${lgtmTenant:}" }
+      timeout: 10s
+      fields: { service.name: resource.service.name }
+  ui:
+    grafana:
+      adapter: grafana
+      default: true
+      url: ${grafanaUrl:http://grafana:3000}
+      orgId: ${grafanaOrg:1}
+      datasources: { prometheus: prometheus, loki: loki, tempo: tempo }
+      range: { from: now-1h, to: now }
+  presets:
+    promql:
+      up: 'up{ {{matchers}} }'
+      cpu: 'rate(process_cpu_time_seconds_total{ {{matchers}} }[{{window}}])'
+      memory: 'process_memory_usage_bytes{ {{matchers}} }'
+      httpRate: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}} }[{{window}}]))'
+      httpErrors: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}}, http_response_status_code=~"5.." }[{{window}}]))'
+      httpP95: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{ {{matchers}} }[{{window}}])))'

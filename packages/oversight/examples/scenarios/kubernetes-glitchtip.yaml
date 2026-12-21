@@ -1,0 +1,11 @@
+# The shop on Kubernetes (namespace shop; §10.3: the cluster decides, stop is off), its telemetry in glitchtip (docs/OVERSIGHT.md §4.1, §7.3): platform + stack + catalog, plus
+# the stack's own services, so they are shown and supervised too. Secrets come from the environment (fragments/README.md).
+version: 1
+include: [platforms/kubernetes.yaml, stacks/glitchtip.yaml, ../shop/catalog.yaml, ../shop/telemetry/glitchtip.yaml]
+vars:
+  namespace: shop
+instance:
+  name: shop
+  site: main
+  api: { socket: /run/oversight/api.sock }
+  fragmentPath: [../../fragments]

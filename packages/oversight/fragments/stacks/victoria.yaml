@@ -1,0 +1,39 @@
+# VictoriaMetrics + VictoriaLogs + VictoriaTraces, fed by an OpenTelemetry Collector (§7). Apache-2.0.
+observability:
+  metrics:
+    victoriametrics:
+      adapter: victoriametrics
+      default: true
+      url: ${victoriametricsUrl:http://victoriametrics:8428}
+      timeout: 5s
+      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name }
+      presets: promql
+  logs:
+    victorialogs:
+      adapter: victorialogs
+      default: true
+      url: ${victorialogsUrl:http://victorialogs:9428}
+      timeout: 10s
+      maxLines: 5000
+      fields: { service.name: service.name, severity: severity_text, trace.id: trace_id }
+    platform: { adapter: platform }
+  traces:
+    victoriatraces:
+      adapter: victoriatraces
+      default: true
+      url: ${victoriatracesUrl:http://victoriatraces:10428}
+      timeout: 10s
+      fields: { service.name: resource_attr:service.name }
+  ui:
+    vmui:
+      adapter: vmui
+      default: true
+      url: ${vmuiUrl:http://victoriametrics:8428/vmui}
+  presets:
+    promql:
+      up: 'up{ {{matchers}} }'
+      cpu: 'rate(process_cpu_time_seconds_total{ {{matchers}} }[{{window}}])'
+      memory: 'process_memory_usage_bytes{ {{matchers}} }'
+      httpRate: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}} }[{{window}}]))'
+      httpErrors: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}}, http_response_status_code=~"5.." }[{{window}}]))'
+      httpP95: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{ {{matchers}} }[{{window}}])))'

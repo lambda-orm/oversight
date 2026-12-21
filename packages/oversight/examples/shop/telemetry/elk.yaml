@@ -1,0 +1,16 @@
+# The services of the ELK stack, next to the shop: an OpenTelemetry Collector, Elasticsearch and Kibana.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  otel-collector:
+    description: { en: Receives OTLP and writes to the stores, es: Recibe OTLP y escribe en los stores }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    relations: [{ to: elasticsearch, kind: writes, label: "metrics, logs, traces" }]
+  elasticsearch: { description: "Metrics, logs and traces", group: observability, protected: true, ports: { 9200: { name: http, protocol: http } } }
+  kibana:
+    description: Search and dashboards
+    group: observability
+    ports: { 5601: { name: http, protocol: http } }
+    relations: [{ to: elasticsearch, kind: reads, required: true }]

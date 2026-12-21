@@ -1,0 +1,38 @@
+# Telegraf + InfluxDB + Grafana (§7): the OpenTelemetry Collector (or Telegraf's OTel input) writes into InfluxDB.
+# InfluxDB 3 Core: MIT/Apache-2.0; Grafana: AGPL-3.0 (unmodified, §7.4).
+observability:
+  metrics:
+    influxdb:
+      adapter: influxdb
+      default: true
+      url: ${influxdbUrl:http://influxdb:8181}
+      database: ${influxdbDatabase:telemetry}
+      headers: { Authorization: "Bearer ${INFLUXDB_TOKEN}" }
+      timeout: 5s
+      fields: { service.name: service.name }
+      presets: influxsql
+  logs:
+    influxdb:
+      adapter: influxdb
+      default: true
+      url: ${influxdbUrl:http://influxdb:8181}
+      database: ${influxdbDatabase:telemetry}
+      headers: { Authorization: "Bearer ${INFLUXDB_TOKEN}" }
+      table: logs
+      timeout: 10s
+      maxLines: 5000
+      fields: { service.name: service.name, severity: severity_text, trace.id: trace_id }
+    platform: { adapter: platform }
+  ui:
+    grafana:
+      adapter: grafana
+      default: true
+      url: ${grafanaUrl:http://grafana:3000}
+      orgId: 1
+      datasources: { influxdb: influxdb }
+      range: { from: now-1h, to: now }
+  presets:
+    influxsql:
+      httpRate: "SELECT date_bin(INTERVAL '{{window}}', time) AS t, count(*) AS rate FROM \"http.server.request.duration\" WHERE {{filter}} GROUP BY t ORDER BY t"
+      cpu: "SELECT time, \"process.cpu.time\" AS cpu FROM process WHERE {{filter}} ORDER BY time"
+      memory: "SELECT time, \"process.memory.usage\" AS memory FROM process WHERE {{filter}} ORDER BY time"

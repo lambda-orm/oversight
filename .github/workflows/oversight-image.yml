@@ -1,0 +1,82 @@
+name: oversight image
+# Publishes flaviorita/oversight when a new version of packages/oversight reaches main: the version is the workspace's
+# (packages/oversight/Cargo.toml, [workspace.package] version, bumped with its CHANGELOG entry). A version already on
+# Docker Hub is skipped; a prerelease doesn't move latest. Before pushing, the image must serve the plant example and
+# answer its healthcheck. Multi-architecture (amd64, arm64).
+# Secret: DOCKERHUB_TOKEN (a Docker Hub access token, Read & Write, of the user in IMAGE).
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/oversight/**
+      - .github/workflows/oversight-image.yml
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even if the version is already on Docker Hub
+        type: boolean
+        default: false
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: write # the oversight-v<version> tag
+env:
+  IMAGE: flaviorita/oversight
+jobs:
+  image:
+    name: Build, test and push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        run: |
+          V=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' packages/oversight/Cargo.toml)
+          [ -n "$V" ] || { echo "::error::no version in packages/oversight/Cargo.toml"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          case "$V" in *-*) echo "latest=false" >> "$GITHUB_OUTPUT" ;; *) echo "latest=true" >> "$GITHUB_OUTPUT" ;; esac
+          if docker manifest inspect "$IMAGE:$V" > /dev/null 2>&1 && [ "${{ inputs.force }}" != "true" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$IMAGE:$V is already on Docker Hub, nothing to publish"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test the image
+        if: steps.version.outputs.exists == 'false'
+        working-directory: packages/oversight
+        run: |
+          docker build -t oversight-test .
+          docker run -d --name ov -p 127.0.0.1:19480:9480 -e OVERSIGHT_CONFIG=/usr/share/oversight/examples/plant/scenario-plant.yaml oversight-test
+          up=0
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:19480/health/ready > /dev/null && up=1 && break; sleep 1; done
+          [ "$up" = 1 ] || { echo "::error::the image did not answer /health/ready"; docker logs ov; exit 1; }
+          curl -sf http://127.0.0.1:19480/v1/status | grep -q '"site":"plant"' || { echo "::error::the status is not served"; exit 1; }
+          docker exec ov /usr/local/bin/oversight health || { echo "::error::the healthcheck fails"; exit 1; }
+          docker rm -f ov
+      - uses: docker/setup-qemu-action@v3
+        if: steps.version.outputs.exists == 'false'
+      - uses: docker/setup-buildx-action@v3
+        if: steps.version.outputs.exists == 'false'
+      - uses: docker/login-action@v3
+        if: steps.version.outputs.exists == 'false'
+        with:
+          username: flaviorita
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push
+        if: steps.version.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: packages/oversight
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ steps.version.outputs.latest == 'true' && format('{0}:latest', env.IMAGE) || '' }}
+      - name: Tag oversight-v${{ steps.version.outputs.version }}
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          T=oversight-v${{ steps.version.outputs.version }}
+          if git ls-remote --exit-code --tags origin "refs/tags/$T" > /dev/null; then echo "$T already exists"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$T" -m "oversight ${{ steps.version.outputs.version }}"
+          git push origin "$T"

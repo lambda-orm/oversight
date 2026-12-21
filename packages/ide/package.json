@@ -1,0 +1,25 @@
+{
+	"name": "@lambdaorm/oversight-ide",
+	"version": "0.1.0",
+	"private": true,
+	"description": "oversight IDE: connects to oversight daemons and shows their services with @lambdaorm/oversight-ui. Its backend serves the app and is its proxy to the daemons.",
+	"license": "MIT",
+	"author": "Flavio Lionel Rita",
+	"repository": { "type": "git", "url": "git+https://github.com/lambda-orm/oversight.git", "directory": "packages/ide" },
+	"homepage": "https://github.com/lambda-orm/oversight/tree/main/packages/ide#readme",
+	"bugs": { "url": "https://github.com/lambda-orm/oversight/issues" },
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc -p tsconfig.json",
+		"build": "vite build",
+		"test": "node --test server/server.test.mjs tests/*.test.ts",
+		"start": "node server/server.mjs",
+		"dev": "vite",
+		"dist": "npm run typecheck && npm test && npm run build"
+	},
+	"devDependencies": {
+		"@lambdaorm/oversight-ui": "workspace:*",
+		"typescript": "^5.8.3",
+		"vite": "6.3.5"
+	}
+}

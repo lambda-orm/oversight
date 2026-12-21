@@ -1,0 +1,18 @@
+# The services of Sentry, next to the shop: its web, its worker and its stores (errors and traces; the SDKs send straight to it).
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  sentry:
+    description: Errors and traces
+    group: observability
+    ports: { 9000: { name: http, protocol: http } }
+    relations:
+      - { to: sentry-postgres, kind: writes, required: true }
+      - { to: sentry-redis, kind: writes, required: true }
+  sentry-worker:
+    description: Processes the events
+    group: observability
+    relations: [{ to: sentry-postgres, kind: writes, required: true }, { to: sentry-redis, kind: reads, required: true }]
+  sentry-postgres: { description: "Sentry's database", group: observability, protected: true }
+  sentry-redis: { description: "Sentry's queue", group: observability }

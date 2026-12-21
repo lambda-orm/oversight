@@ -1,0 +1,30 @@
+# Distribution fragments
+
+What oversight ships so a scenario takes a few lines (docs/OVERSIGHT.md §4.2): a scenario includes **one platform**, **one
+telemetry stack** and **one catalog**, and states its `instance` and its `vars`.
+
+```yaml
+version: 1
+include: [platforms/docker-compose.yaml, stacks/victoria.yaml, catalog.yaml]
+vars: { composeProject: shop }
+instance: { name: shop, site: main }
+```
+
+They are looked up next to the scenario and, if not there, in `instance.fragmentPath` (default `/etc/oversight/fragments`).
+
+| Fragment | Vars (with their default) | Secrets (environment) |
+|---|---|---|
+| `platforms/docker-compose.yaml` | `dockerEndpoint` (`unix:///var/run/docker.sock`), `composeProject`, `composeDir` (empty) | — |
+| `platforms/kubernetes.yaml` | `kubeconfig` (`~/.kube/config`), `kubeContext` (empty), `namespace` (`default`) | — |
+| `platforms/fake.yaml` | `fakeState` (empty: everything running) | — |
+| `stacks/victoria.yaml` | `victoriametricsUrl`, `victorialogsUrl`, `victoriatracesUrl`, `vmuiUrl` | — |
+| `stacks/lgtm.yaml` | `prometheusUrl`, `lokiUrl`, `tempoUrl`, `grafanaUrl`, `grafanaOrg` (1), `lgtmTenant` (empty) | — |
+| `stacks/elk.yaml` | `elasticsearchUrl`, `kibanaUrl` | `ELASTIC_API_KEY` |
+| `stacks/opensearch.yaml` | `opensearchUrl`, `dashboardsUrl` | `OPENSEARCH_AUTH` (Basic) |
+| `stacks/tig.yaml` | `influxdbUrl`, `influxdbDatabase` (`telemetry`), `grafanaUrl` | `INFLUXDB_TOKEN` |
+| `stacks/sentry.yaml` | `sentryUrl`, `sentryOrg` | `SENTRY_TOKEN` |
+| `stacks/glitchtip.yaml` | `glitchtipUrl`, `glitchtipOrg` | `GLITCHTIP_TOKEN` |
+
+Services are identified in the telemetry by their OpenTelemetry attributes (§7.2): `service.name` (by default the service's
+name, `{{service}}`), `service.namespace`, `deployment.environment.name`. `fields` says what each one is called in the
+backend; the presets use `{{matchers}}` (PromQL, without braces), `{{filter}}` (KQL, SQL) and `{{window}}`.
