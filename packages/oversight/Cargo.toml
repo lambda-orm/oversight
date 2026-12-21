@@ -1,12 +1,12 @@
 # oversight: environment-agnostic supervision, driven by configuration (docs/OVERSIGHT.md). One crate per layer; the
-# crate graph is the dependency rule: domain ← config ← application ← platforms ← the binary.
+# crate graph is the dependency rule: domain ← config ← application ← platforms, telemetry (over http) ← the binary.
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/config", "crates/application", "crates/platform-fake", "crates/platform-docker",
+members = ["crates/domain", "crates/config", "crates/application", "crates/http", "crates/platform-fake", "crates/platform-docker", "crates/telemetry",
     "crates/oversight"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -19,6 +19,8 @@ oversight-config = { path = "crates/config" }
 oversight-application = { path = "crates/application" }
 oversight-platform-fake = { path = "crates/platform-fake" }
 oversight-platform-docker = { path = "crates/platform-docker" }
+oversight-http = { path = "crates/http" }
+oversight-telemetry = { path = "crates/telemetry" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde-saphyr = "2.2.0"

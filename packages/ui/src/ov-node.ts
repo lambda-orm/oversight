@@ -1,17 +1,39 @@
 // <ov-node>: one service of an oversight (docs/OVERSIGHT.md §12): its state, instances, dependencies and ports, the
-// controls this caller may use (start / stop / restart, each confirmed; what it can't do says why) and its logs.
-// Properties: api, getToken, lang, serviceId (attribute service-id), pollInterval (ms, the service; 0 = never).
+// controls this caller may use (start / stop / restart, each confirmed; what it can't do says why), what it uses now
+// (the platform's stats, with the last samples), its metrics and its logs — the platform's, or a telemetry backend's
+// when opsApi points at an `oversight ops` (the default source of the scenario is picked).
+// Properties: api, opsApi (attribute ops-api), getToken, lang, serviceId (attribute service-id), pollInterval (ms, the
+// service and its stats; 0 = never).
 // Events: ov-action (detail: { id, action }) after a control succeeds, ov-error (detail: { message, status }),
 // ov-close (the close button, shown with the `closable` attribute).
-import { LitElement, css, html, nothing } from 'lit'
-import { createClient, type Action, type OversightError, type TokenSource } from './client.ts'
+import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
+import { createClient, createOpsClient, type Action, type OversightError, type TokenSource } from './client.ts'
 import { missingDependencies, textOf } from './text.ts'
 import { t } from './texts.ts'
 import { COLORS } from './colors.ts'
-import type { LogLine, ServiceStatus, State } from './types.ts'
+import { CHART_STYLES, lineChart, seriesColor, sparkline } from './chart.ts'
+import { formatBytes, formatValue, presetUnit, totalOf } from './format.ts'
+import type { InstanceStats, LogLine, Series, ServiceStatus, State, TelemetryLog, TelemetrySources } from './types.ts'
 
 const ACTIONS: Action[] = ['start', 'restart', 'stop']
 const TAILS = [100, 200, 500, 1000]
+/** Seconds: 15 min, 1 h, 6 h, 24 h */
+const RANGES = [900, 3600, 21600, 86400]
+const PLATFORM = ''
+/** How many samples of the stats are kept for the sparklines */
+const SAMPLES = 60
+
+const rangeText = (secs: number) => secs < 3600 ? `${secs / 60} min` : `${secs / 3600} h`
+const localTime = (iso: string) => {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return iso
+	const p = (n: number) => String(n).padStart(2, '0')
+	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+const severityClass = (s?: string | null) => {
+	const v = (s ?? '').toLowerCase()
+	return /err|fatal|crit|alert|emerg|panic/.test(v) ? 'err' : /warn/.test(v) ? 'warn' : ''
+}
 
 export class OvNode extends LitElement {
 	static override properties = {
@@ -29,7 +51,20 @@ export class OvNode extends LitElement {
 		logs: { state: true },
 		logsError: { state: true },
 		tail: { state: true },
-		follow: { state: true }
+		follow: { state: true },
+		opsApi: { type: String, attribute: 'ops-api' },
+		sources: { state: true },
+		logSource: { state: true },
+		since: { state: true },
+		filterText: { state: true },
+		tlogs: { state: true },
+		stats: { state: true },
+		statsError: { state: true },
+		presets: { state: true },
+		preset: { state: true },
+		range: { state: true },
+		series: { state: true },
+		metricError: { state: true }
 	}
 
 	api = ''
@@ -48,6 +83,21 @@ export class OvNode extends LitElement {
 	logsError?: string
 	tail = 200
 	follow = false
+	opsApi = ''
+	sources?: TelemetrySources
+	/** The logs' source: PLATFORM or a telemetry source's name */
+	logSource?: string
+	since = 3600
+	filterText = ''
+	tlogs?: TelemetryLog[]
+	stats?: InstanceStats[]
+	statsError?: string
+	presets?: string[]
+	preset?: string
+	range = 3600
+	series?: Series[]
+	metricError?: string
+	private history: { cpu: number[], memory: number[] } = { cpu: [], memory: [] }
 	private timer?: ReturnType<typeof setTimeout>
 	private logTimer?: ReturnType<typeof setTimeout>
 	private abort?: AbortController
@@ -66,7 +116,7 @@ export class OvNode extends LitElement {
 		button[disabled] { opacity: .45; cursor: not-allowed; }
 		button.danger { border-color: var(--ov-blocked, #d64545); color: var(--ov-blocked, #d64545); }
 		button.primary { background: var(--ov-accent, #2f6fde); border-color: var(--ov-accent, #2f6fde); color: #fff; }
-		h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ov-muted, #6b7785); display: flex; align-items: center; gap: 8px; }
+		h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ov-muted, #6b7785); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 		table { width: 100%; border-collapse: collapse; }
 		td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--ov-border, #d9dee4); vertical-align: top; font-size: 13px; }
 		th { font-weight: 500; font-size: 12px; color: var(--ov-muted, #6b7785); }
@@ -80,6 +130,14 @@ export class OvNode extends LitElement {
 		.err { color: var(--ov-blocked, #d64545); }
 		.time { color: var(--ov-muted, #6b7785); }
 		label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; text-transform: none; letter-spacing: 0; color: inherit; }
+		.warn { color: var(--ov-degraded, #d99a1e); }
+		h3 input { padding: 4px 8px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; background: transparent; color: inherit; font: inherit; text-transform: none; letter-spacing: 0; min-width: 120px; }
+		.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+		.stat { border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; padding: 6px 10px; }
+		.stat .k { font-size: 11px; color: var(--ov-muted, #6b7785); text-transform: uppercase; letter-spacing: .04em; }
+		.stat .v { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+		.stat .s { font-size: 12px; color: var(--ov-muted, #6b7785); }
+		${unsafeCSS(CHART_STYLES)}
 	`
 
 	override connectedCallback () {
@@ -98,6 +156,11 @@ export class OvNode extends LitElement {
 		if ((changed.has('serviceId') && changed.get('serviceId') !== undefined) || (changed.has('api') && changed.get('api') !== undefined)) {
 			this.service = undefined
 			this.logs = undefined
+			this.tlogs = undefined
+			this.stats = undefined
+			this.presets = undefined
+			this.series = undefined
+			this.history = { cpu: [], memory: [] }
 			this.pending = undefined
 			this.notice = undefined
 			this.load()
@@ -105,6 +168,7 @@ export class OvNode extends LitElement {
 	}
 
 	private client () { return createClient(this.api, this.getToken) }
+	private ops () { return createOpsClient(this.opsApi, this.getToken) }
 
 	/** Reads the service and its logs now, then the service every pollInterval */
 	async load () {
@@ -120,8 +184,64 @@ export class OvNode extends LitElement {
 			this.error = (e as Error).message
 			this.dispatchEvent(new CustomEvent('ov-error', { detail: { message: this.error, status: (e as OversightError).status } }))
 		}
-		if (this.logs === undefined && this.service?.capabilities !== undefined) this.loadLogs()
+		if (this.opsApi && this.sources === undefined) {
+			try {
+				this.sources = await this.ops().sources(this.abort.signal)
+			} catch (e) {
+				if ((e as Error).name === 'AbortError') return
+				this.sources = { logs: [], metrics: {} }
+			}
+		}
+		if (this.logSource === undefined) this.logSource = this.sources?.defaultLogs ?? PLATFORM
+		if (this.service?.supervised) this.loadStats()
+		if (this.opsApi && this.presets === undefined && this.service) this.loadPresets()
+		if (this.logs === undefined && this.tlogs === undefined && this.service?.capabilities !== undefined) this.loadLogs()
 		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
+	}
+
+	private async loadStats () {
+		const id = this.serviceId
+		try {
+			const stats = await this.client().stats(id, this.abort?.signal)
+			if (id !== this.serviceId) return
+			this.stats = stats
+			this.statsError = undefined
+			const total = totalOf(stats)
+			const keep = (list: number[], v?: number | null) => v == null ? list : [...list, v].slice(-SAMPLES)
+			this.history = { cpu: keep(this.history.cpu, total.cpuPercent), memory: keep(this.history.memory, total.memoryBytes) }
+		} catch (e) {
+			if ((e as Error).name === 'AbortError') return
+			this.stats = []
+			this.statsError = (e as Error).message
+		}
+	}
+
+	private async loadPresets () {
+		const id = this.serviceId
+		try {
+			const presets = await this.ops().presets(id)
+			if (id !== this.serviceId) return
+			this.presets = presets
+			if (!this.preset || !presets.includes(this.preset)) this.preset = presets.find(p => /rate/i.test(p)) ?? presets[0]
+			this.loadMetric()
+		} catch {
+			this.presets = []
+		}
+	}
+
+	async loadMetric () {
+		const id = this.serviceId
+		const preset = this.preset
+		if (!preset) return
+		try {
+			const series = await this.ops().metric(id, preset, this.range)
+			if (id !== this.serviceId || preset !== this.preset) return
+			this.series = series
+			this.metricError = undefined
+		} catch (e) {
+			this.series = []
+			this.metricError = (e as Error).message
+		}
 	}
 
 	async loadLogs () {
@@ -129,15 +249,24 @@ export class OvNode extends LitElement {
 		if (!this.serviceId) return
 		const id = this.serviceId
 		try {
-			const lines = await this.client().logs(id, this.tail)
-			if (id !== this.serviceId) return
-			this.logs = lines
+			if (this.logSource) {
+				const lines = await this.ops().logs(id, { since: this.since, limit: this.tail, contains: this.filterText })
+				if (id !== this.serviceId) return
+				this.tlogs = lines
+				this.logs = undefined
+			} else {
+				const lines = await this.client().logs(id, this.tail)
+				if (id !== this.serviceId) return
+				this.logs = lines
+				this.tlogs = undefined
+			}
 			this.logsError = undefined
 			await this.updateComplete
 			const pre = this.renderRoot.querySelector('pre')
 			if (pre) pre.scrollTop = pre.scrollHeight
 		} catch (e) {
-			this.logs = []
+			if (this.logSource) this.tlogs = []
+			else this.logs = []
 			this.logsError = (e as Error).message
 		}
 		if (this.follow) this.logTimer = setTimeout(() => this.loadLogs(), 3000)
@@ -186,20 +315,69 @@ export class OvNode extends LitElement {
 
 	private logView () {
 		const lang = this.lang
+		const telemetry = !!this.logSource
 		const many = new Set((this.logs ?? []).map(l => l.instance)).size > 1
+		const lines = telemetry ? this.tlogs : this.logs
+		const sources = this.sources?.logs ?? []
 		return html`
 			<h3>${t(lang, 'logs')}
+				${sources.length ? html`<select title=${t(lang, 'source')} @change=${(e: Event) => { this.logSource = (e.target as HTMLSelectElement).value; this.loadLogs() }}>
+					<option value=${PLATFORM} ?selected=${!this.logSource}>${t(lang, 'platformLogs')}</option>
+					${sources.map(n => html`<option value=${n} ?selected=${n === this.logSource}>${n}</option>`)}
+				</select>` : nothing}
+				${telemetry ? html`<select title=${t(lang, 'since')} @change=${(e: Event) => { this.since = Number((e.target as HTMLSelectElement).value); this.loadLogs() }}>
+					${RANGES.map(r => html`<option value=${r} ?selected=${r === this.since}>${t(lang, 'last')} ${rangeText(r)}</option>`)}
+				</select>` : nothing}
 				<select .value=${String(this.tail)} @change=${(e: Event) => { this.tail = Number((e.target as HTMLSelectElement).value); this.loadLogs() }}>
 					${TAILS.map(n => html`<option value=${n} ?selected=${n === this.tail}>${n} ${t(lang, 'lines')}</option>`)}
 				</select>
+				${telemetry ? html`<input type="search" placeholder=${t(lang, 'contains')} .value=${this.filterText}
+					@change=${(e: Event) => { this.filterText = (e.target as HTMLInputElement).value; this.loadLogs() }}>` : nothing}
 				<label><input type="checkbox" .checked=${this.follow} @change=${(e: Event) => { this.follow = (e.target as HTMLInputElement).checked; if (this.follow) this.loadLogs() }}>${t(lang, 'follow')}</label>
 				<button @click=${() => this.loadLogs()}>${t(lang, 'refresh')}</button>
 			</h3>
 			${this.logsError ? html`<div class="error">${this.logsError}</div>` : nothing}
-			${this.logs === undefined ? html`<div class="muted">${t(lang, 'loading')}</div>`
-				: !this.logs.length ? html`<div class="muted">${t(lang, 'noLogs')}</div>`
-				: html`<pre>${this.logs.map(l => html`<span class=${l.stream === 'stderr' ? 'err' : ''}>${l.time ? html`<span class="time">${l.time.slice(0, 19).replace('T', ' ')} </span>` : nothing}${many ? html`<span class="time">${l.instance} </span>` : nothing}${l.text}
+			${lines === undefined ? html`<div class="muted">${t(lang, 'loading')}</div>`
+				: !lines.length ? html`<div class="muted">${t(lang, 'noLogs')}</div>`
+				: telemetry ? html`<pre>${(this.tlogs ?? []).map(l => html`<span class=${severityClass(l.severity)}><span class="time">${localTime(l.time)} </span>${l.severity ? html`<span class="time">${l.severity.toUpperCase().padEnd(5)} </span>` : nothing}${l.text}${l.traceId ? html` <span class="time">trace=${l.traceId}</span>` : nothing}
+</span>`)}</pre>`
+				: html`<pre>${(this.logs ?? []).map(l => html`<span class=${l.stream === 'stderr' ? 'err' : ''}>${l.time ? html`<span class="time">${localTime(l.time)} </span>` : nothing}${many ? html`<span class="time">${l.instance} </span>` : nothing}${l.text}
 </span>`)}</pre>`}`
+	}
+
+	private resourcesView () {
+		const lang = this.lang
+		if (this.stats === undefined) return nothing
+		const head = html`<h3>${t(lang, 'resources')}</h3>`
+		if (this.statsError) return html`${head}<div class="error">${this.statsError}</div>`
+		if (!this.stats.length) return html`${head}<div class="muted">${t(lang, 'notRunning')}</div>`
+		const s = totalOf(this.stats)
+		const share = s.memoryBytes != null && s.memoryLimitBytes ? s.memoryBytes / s.memoryLimitBytes * 100 : undefined
+		return html`${head}<div class="stats">
+			<div class="stat"><div class="k">${t(lang, 'cpu')}</div><div class="v">${formatValue(s.cpuPercent, 'percent')}</div>${sparkline(this.history.cpu, seriesColor(0))}</div>
+			<div class="stat"><div class="k">${t(lang, 'memory')}</div><div class="v">${formatBytes(s.memoryBytes)}</div>
+				<div class="s">${share !== undefined ? html`${share.toFixed(1)} % ${t(lang, 'of')} ${formatBytes(s.memoryLimitBytes)}` : nothing}</div>${sparkline(this.history.memory, seriesColor(1))}</div>
+			<div class="stat"><div class="k">${t(lang, 'network')}</div><div class="s">${t(lang, 'received')} <b>${formatBytes(s.networkRxBytes)}</b></div><div class="s">${t(lang, 'sent')} <b>${formatBytes(s.networkTxBytes)}</b></div></div>
+			<div class="stat"><div class="k">${t(lang, 'disk')}</div><div class="s">${t(lang, 'read')} <b>${formatBytes(s.blockReadBytes)}</b></div><div class="s">${t(lang, 'written')} <b>${formatBytes(s.blockWriteBytes)}</b></div></div>
+			<div class="stat"><div class="k">${t(lang, 'pids')}</div><div class="v">${s.pids ?? '—'}</div></div>
+		</div>`
+	}
+
+	private metricsView () {
+		const lang = this.lang
+		if (!this.presets?.length) return nothing
+		const preset = this.preset ?? ''
+		return html`<h3>${t(lang, 'metrics')}
+				<select @change=${(e: Event) => { this.preset = (e.target as HTMLSelectElement).value; this.series = undefined; this.loadMetric() }}>
+					${this.presets.map(p => html`<option value=${p} ?selected=${p === preset}>${p}</option>`)}
+				</select>
+				<select @change=${(e: Event) => { this.range = Number((e.target as HTMLSelectElement).value); this.loadMetric() }}>
+					${RANGES.map(r => html`<option value=${r} ?selected=${r === this.range}>${t(lang, 'last')} ${rangeText(r)}</option>`)}
+				</select>
+				<button @click=${() => this.loadMetric()}>${t(lang, 'refresh')}</button>
+			</h3>
+			${this.metricError ? html`<div class="error">${this.metricError}</div>` : nothing}
+			${this.series === undefined ? html`<div class="muted">${t(lang, 'loading')}</div>` : lineChart(this.series, presetUnit(preset), t(lang, 'noData'), preset)}`
 	}
 
 	override render () {
@@ -233,6 +411,8 @@ export class OvNode extends LitElement {
 				${s.platform ? html`<dt>${t(lang, 'platform2')}</dt><dd>${s.platform.name} (${s.platform.adapter}) · <span class="mono">${s.workload.name}</span>${container ? html` · <span class="mono">${String(container)}</span>` : nothing}</dd>` : nothing}
 				<dt>${t(lang, 'replicas')}</dt><dd>${s.workload.replicas.ready}/${s.workload.replicas.current}</dd>
 			</dl>
+			${s.supervised ? this.resourcesView() : nothing}
+			${this.metricsView()}
 			${s.instances?.length ? html`<h3>${t(lang, 'instances')}</h3>
 				<table><thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'health')}</th><th>${t(lang, 'restarts')}</th><th>${t(lang, 'networks')}</th></tr></thead>
 				<tbody>${s.instances.map(i => html`<tr><td class="mono">${i.name}</td><td>${this.dot(i.state === 'running' ? 'running' : i.state === 'exited' ? 'stopped' : 'starting')} ${i.state}</td>

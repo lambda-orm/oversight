@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { createClient, OversightError, segment } from '../src/client.ts'
+import { createClient, createOpsClient, OversightError, query, segment } from '../src/client.ts'
 
 const real = globalThis.fetch
 afterEach(() => { globalThis.fetch = real })
@@ -38,4 +38,21 @@ test('an error carries the API message and status', async () => {
 	fake(() => json({ error: 'a credential is needed' }, 401))
 	await assert.rejects(createClient('/o').status(), (e: unknown) =>
 		e instanceof OversightError && e.status === 401 && e.message === 'a credential is needed')
+})
+
+test('the telemetry client and the stats routes', async () => {
+	const calls = fake(url => json(url.includes('/logs') ? { lines: [] } : url.includes('/metrics/') ? { series: [] } : url.endsWith('/metrics') ? { presets: ['up'] } : { instances: [] }))
+	const ops = createOpsClient('/oversight-ops', () => 'tok')
+	await ops.logs('cloud/api', { since: 900, limit: 100, contains: 'a b' })
+	assert.deepEqual(await ops.presets('cloud/api'), ['up'])
+	await ops.metric('cloud/api', 'httpP95', 3600)
+	await createClient('/oversight').stats('cloud/api')
+	assert.deepEqual(calls.map(c => c.url), [
+		'/oversight-ops/v1/services/cloud%2Fapi/logs?since=900&limit=100&contains=a%20b',
+		'/oversight-ops/v1/services/cloud%2Fapi/metrics',
+		'/oversight-ops/v1/services/cloud%2Fapi/metrics/httpP95?range=3600',
+		'/oversight/v1/services/cloud%2Fapi/stats'
+	])
+	assert.equal(query({ a: 1, b: undefined, c: '' }), '?a=1')
+	assert.equal(query({}), '')
 })

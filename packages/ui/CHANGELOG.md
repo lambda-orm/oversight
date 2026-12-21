@@ -1,5 +1,13 @@
 # Changelog
 
+### 0.3.0 (2026-12-21)
+
+- `<ov-services>`: tabs Services, Resources and Hosts; `opsApi` (attribute `ops-api`) for logs and metrics.
+- `<ov-node>`: resources now (CPU, memory, network, disk, processes; sparklines of the last samples), metrics as a line
+  chart (preset, range), logs from the platform or a telemetry source (since, lines, contains; severity colour).
+- `<ov-resources>` (every service by CPU or memory) and `<ov-hosts>` (hosts and what the services use of them).
+- `createOpsClient`; `createClient` gets `stats`, `allStats`, `hosts`; helpers `formatBytes`, `formatValue`, `presetUnit`…
+
 ### 0.2.0 (2026-12-21)
 
 - `<ov-node>`: a service's detail with its instances, dependencies, ports and logs (tail, follow), and its controls

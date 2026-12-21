@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use oversight_application::{
-    AppError, AppResult, Host, HostReader, Instance, LogLine, LogReader, Platform, PlatformFactory,
-    PlatformSnapshot, Scaler, ServiceRef, Workload, WorkloadControl, WorkloadReader,
+    AppError, AppResult, Host, HostReader, Instance, InstanceStats, LogLine, LogReader, Platform,
+    PlatformFactory, PlatformSnapshot, Scaler, ServiceRef, StatsReader, Workload, WorkloadControl,
+    WorkloadReader,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -147,7 +148,8 @@ impl PlatformFactory for FakeFactory {
             control: Some(Box::new(Fake(shared.clone()))),
             scaler: Some(Box::new(Fake(shared.clone()))),
             hosts: Some(Box::new(Fake(shared.clone()))),
-            logs: Some(Box::new(Fake(shared))),
+            logs: Some(Box::new(Fake(shared.clone()))),
+            stats: Some(Box::new(Fake(shared))),
         })
     }
 }
@@ -241,6 +243,36 @@ impl Scaler for Fake {
 impl HostReader for Fake {
     fn hosts(&self) -> AppResult<Vec<Host>> {
         Ok(self.world()?.hosts.clone())
+    }
+}
+
+/// Steady numbers per running instance, so a test or the IDE has something
+/// to draw: they depend only on the instance's name.
+impl StatsReader for Fake {
+    fn stats(&self, s: &ServiceRef) -> AppResult<Vec<InstanceStats>> {
+        let world = self.world()?;
+        let Some(w) = world.workloads.get(&s.workload) else {
+            return Ok(vec![]);
+        };
+        Ok(w.instances
+            .iter()
+            .filter(|i| i.state == "running")
+            .map(|i| {
+                let seed = i.name.bytes().map(u64::from).sum::<u64>();
+                InstanceStats {
+                    instance: i.name.clone(),
+                    host: i.host.clone(),
+                    cpu_percent: Some((seed % 50) as f64 / 2.0),
+                    memory_bytes: Some((seed % 200 + 20) * 1024 * 1024),
+                    memory_limit_bytes: Some(1024 * 1024 * 1024),
+                    network_rx_bytes: Some(seed * 1000),
+                    network_tx_bytes: Some(seed * 700),
+                    block_read_bytes: Some(seed * 4096),
+                    block_write_bytes: Some(seed * 2048),
+                    pids: Some(seed % 30 + 1),
+                }
+            })
+            .collect())
     }
 }
 

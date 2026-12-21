@@ -78,3 +78,67 @@ export interface Status {
 	undeclared: { platform: string, workload: string, kind: string }[]
 	platformErrors: Record<string, string>
 }
+
+/** What one running instance uses now (`GET /v1/services/{id}/stats`, the platform's stats). */
+export interface InstanceStats {
+	instance: string
+	host?: string | null
+	/** Of one CPU: 250 = two and a half */
+	cpuPercent?: number | null
+	memoryBytes?: number | null
+	memoryLimitBytes?: number | null
+	networkRxBytes?: number | null
+	networkTxBytes?: number | null
+	blockReadBytes?: number | null
+	blockWriteBytes?: number | null
+	pids?: number | null
+}
+
+/** `GET /v1/stats`: every service's instances, and why some couldn't be read */
+export interface AllStats {
+	services: Record<string, InstanceStats[]>
+	errors: Record<string, string>
+}
+
+/** A host (docker) or a node (kubernetes), `GET /v1/hosts` */
+export interface Host {
+	name: string
+	os?: string | null
+	kernel?: string | null
+	architecture?: string | null
+	cpus?: number | null
+	memoryBytes?: number | null
+	runtime?: string | null
+	state: string
+	conditions?: string[]
+	cordoned?: boolean
+	labels?: Record<string, string>
+}
+
+export interface Hosts {
+	hosts: { platform: string, host: Host }[]
+	platformErrors: Record<string, string>
+}
+
+/** The telemetry sources of an `oversight ops` (`GET /v1/telemetry`) */
+export interface TelemetrySources {
+	logs: string[]
+	metrics: Record<string, string[]>
+	defaultLogs?: string | null
+	defaultMetrics?: string | null
+}
+
+/** One entry of a telemetry backend's logs */
+export interface TelemetryLog {
+	time: string
+	severity?: string | null
+	traceId?: string | null
+	text: string
+	labels: Record<string, string>
+}
+
+/** One series of a metric: its labels and its points ([unix seconds, value]) */
+export interface Series {
+	labels: Record<string, string>
+	points: [number, number][]
+}

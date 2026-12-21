@@ -1,7 +1,8 @@
-//! A minimal blocking HTTP/1.1 client for the Docker Engine API: one request
-//! per connection (`Connection: close`), over a unix socket or TCP. Enough for
-//! JSON answers, chunked bodies and the multiplexed log stream; no TLS (a
-//! remote engine goes through a tunnel or a proxy, §8).
+//! A minimal blocking HTTP/1.1 client: one request per connection
+//! (`Connection: close`), over a unix socket or TCP. Enough for the Docker
+//! Engine API (JSON answers, chunked bodies, the multiplexed log stream) and
+//! the telemetry backends' query APIs on the environment's internal network;
+//! no TLS (a remote engine or backend goes through a tunnel or a proxy, §8).
 use std::io::{Read, Write};
 use std::net::TcpStream;
 #[cfg(unix)]
@@ -43,24 +44,50 @@ pub struct Response {
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn request(ep: &Endpoint, method: &str, path: &str) -> Result<Response, String> {
-    let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: docker\r\nUser-Agent: oversight\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+    request_with(ep, method, path, &[], TIMEOUT)
+}
+
+/// A request with headers of its own (each `name`, `value`; an empty value
+/// is left out) and a timeout for connecting, writing and reading.
+pub fn request_with(
+    ep: &Endpoint,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<Response, String> {
+    let host = match ep {
+        #[cfg(unix)]
+        Endpoint::Unix(_) => "localhost",
+        Endpoint::Tcp(a) => a.as_str(),
+    };
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: oversight\r\nAccept: application/json\r\n"
     );
+    for (name, value) in headers.iter().filter(|(_, v)| !v.is_empty()) {
+        req.push_str(&format!("{name}: {value}\r\n"));
+    }
+    req.push_str("Connection: close\r\nContent-Length: 0\r\n\r\n");
     let raw = match ep {
         #[cfg(unix)]
         Endpoint::Unix(p) => {
             let mut s = UnixStream::connect(p).map_err(|e| format!("{p}: {e}"))?;
-            s.set_read_timeout(Some(TIMEOUT))
+            s.set_read_timeout(Some(timeout))
                 .map_err(|e| e.to_string())?;
-            s.set_write_timeout(Some(TIMEOUT))
+            s.set_write_timeout(Some(timeout))
                 .map_err(|e| e.to_string())?;
             exchange(&mut s, &req)?
         }
         Endpoint::Tcp(a) => {
-            let mut s = TcpStream::connect(a).map_err(|e| format!("{a}: {e}"))?;
-            s.set_read_timeout(Some(TIMEOUT))
+            let addr = std::net::ToSocketAddrs::to_socket_addrs(a.as_str())
+                .map_err(|e| format!("{a}: {e}"))?
+                .next()
+                .ok_or_else(|| format!("{a}: no address"))?;
+            let mut s =
+                TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("{a}: {e}"))?;
+            s.set_read_timeout(Some(timeout))
                 .map_err(|e| e.to_string())?;
-            s.set_write_timeout(Some(TIMEOUT))
+            s.set_write_timeout(Some(timeout))
                 .map_err(|e| e.to_string())?;
             exchange(&mut s, &req)?
         }

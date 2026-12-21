@@ -134,6 +134,38 @@ pub trait LogReader: Send + Sync {
     fn logs(&self, s: &ServiceRef, tail: u32) -> AppResult<Vec<LogLine>>;
 }
 
+/// What one instance uses now (§6.5: the platform's stats). What the
+/// platform doesn't give is `None`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceStats {
+    pub instance: String,
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Of one CPU: 250 = two and a half.
+    #[serde(default)]
+    pub cpu_percent: Option<f64>,
+    #[serde(default)]
+    pub memory_bytes: Option<u64>,
+    #[serde(default)]
+    pub memory_limit_bytes: Option<u64>,
+    #[serde(default)]
+    pub network_rx_bytes: Option<u64>,
+    #[serde(default)]
+    pub network_tx_bytes: Option<u64>,
+    #[serde(default)]
+    pub block_read_bytes: Option<u64>,
+    #[serde(default)]
+    pub block_write_bytes: Option<u64>,
+    #[serde(default)]
+    pub pids: Option<u64>,
+}
+
+/// The platform's stats of a workload's running instances.
+pub trait StatsReader: Send + Sync {
+    fn stats(&self, s: &ServiceRef) -> AppResult<Vec<InstanceStats>>;
+}
+
 /// A platform as the use cases see it: what its adapter offers.
 pub struct Platform {
     pub name: String,
@@ -143,6 +175,7 @@ pub struct Platform {
     pub scaler: Option<Box<dyn Scaler>>,
     pub hosts: Option<Box<dyn HostReader>>,
     pub logs: Option<Box<dyn LogReader>>,
+    pub stats: Option<Box<dyn StatsReader>>,
 }
 
 /// Builds a platform from its block of the scenario (§9.3): it checks its own
@@ -174,5 +207,90 @@ pub struct HostDevices;
 impl Devices for HostDevices {
     fn present(&self, path: &str) -> bool {
         std::path::Path::new(path).exists()
+    }
+}
+
+/// Which entries of a telemetry backend are a service's (§7.1, §7.2): its
+/// OpenTelemetry identity, each attribute named as the backend calls it
+/// (`fields`), plus the source's `scope`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selector {
+    /// OpenTelemetry attribute → value (`service.name` → `catalog-service`).
+    pub attributes: BTreeMap<String, String>,
+}
+
+/// A query of a service's logs in a telemetry backend.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LogQuery {
+    pub selector: Selector,
+    /// Seconds back from now.
+    pub since_secs: u64,
+    pub limit: u32,
+    /// Lines that contain this text (as the backend matches it).
+    pub contains: Option<String>,
+}
+
+/// One entry of a telemetry backend's logs, oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryLog {
+    /// RFC 3339.
+    pub time: String,
+    #[serde(default)]
+    pub severity: Option<String>,
+    #[serde(default)]
+    pub trace_id: Option<String>,
+    pub text: String,
+    /// The rest of the entry's labels, as the backend names them.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+}
+
+pub trait LogSource: Send + Sync {
+    fn logs(&self, q: &LogQuery) -> AppResult<Vec<TelemetryLog>>;
+}
+
+/// A query of a service's metrics: a named preset of the source (`cpu`,
+/// `httpRate`, …) over a range ending now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MetricQuery {
+    pub selector: Selector,
+    pub preset: String,
+    pub range_secs: u64,
+    pub step_secs: u64,
+}
+
+/// One series of an answer: its labels and its points (unix seconds, value).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Series {
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    pub points: Vec<(f64, f64)>,
+}
+
+pub trait MetricSource: Send + Sync {
+    /// The presets it can answer.
+    fn presets(&self) -> Vec<String>;
+    fn query(&self, q: &MetricQuery) -> AppResult<Vec<Series>>;
+}
+
+/// Builds a telemetry source from its block of `observability` (§7.1): it
+/// checks its own keys; `presets` are the scenario's named query sets.
+pub trait TelemetryFactory: Send + Sync {
+    fn adapter(&self) -> &'static str;
+    fn logs(
+        &self,
+        _name: &str,
+        _settings: &Map<String, Value>,
+    ) -> Option<Result<Box<dyn LogSource>, String>> {
+        None
+    }
+    fn metrics(
+        &self,
+        _name: &str,
+        _settings: &Map<String, Value>,
+        _presets: &Map<String, Value>,
+    ) -> Option<Result<Box<dyn MetricSource>, String>> {
+        None
     }
 }

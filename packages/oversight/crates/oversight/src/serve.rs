@@ -8,6 +8,8 @@
 //! - `POST /v1/services/{id}/{start|stop|restart}`: control (permission
 //!   `control`; a protected service is never stopped over HTTP).
 //! - `GET /v1/services/{id}/logs?tail=N`: the platform's logs (`logs`).
+//! - `GET /v1/services/{id}/stats`, `GET /v1/stats`: what the running
+//!   instances use now, one service or all (`read`).
 //! - `GET /v1/hosts`: the platforms' hosts or nodes (§6.6, `read`).
 //!
 //! Every request but health carries its credential (`auth`, src/auth.rs).
@@ -67,7 +69,26 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let server = match tiny_http::Server::http(&listen) {
+    eprintln!(
+        "oversight: {} on http://{listen}{}",
+        config.display(),
+        if read_only { " (read-only)" } else { "" }
+    );
+    listen_on(&listen, move |method, url, authorization| {
+        route(&oversight, &auth, method, url, authorization)
+    })
+}
+
+/// What answers a request: (method, url, Authorization) → status and body.
+pub type Handler = dyn Fn(&tiny_http::Method, &str, Option<&str>) -> (u16, Value) + Send + Sync;
+
+/// Answers on `listen` with a few threads until SIGTERM/SIGINT: each request
+/// is `handler(method, url, Authorization)` → status and JSON body.
+pub fn listen_on<F>(listen: &str, handler: F) -> ExitCode
+where
+    F: Fn(&tiny_http::Method, &str, Option<&str>) -> (u16, Value) + Send + Sync + 'static,
+{
+    let server = match tiny_http::Server::http(listen) {
         Ok(s) => Arc::new(s),
         Err(e) => {
             eprintln!("error: can't listen on {listen}: {e}");
@@ -81,20 +102,15 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    eprintln!(
-        "oversight: {} on http://{listen}{}",
-        config.display(),
-        if read_only { " (read-only)" } else { "" }
-    );
-    let shared = Arc::new((oversight, auth));
+    let handler = Arc::new(handler);
     let workers: Vec<_> = (0..THREADS)
         .map(|_| {
-            let (server, stop, shared) =
-                (Arc::clone(&server), Arc::clone(&stop), Arc::clone(&shared));
+            let (server, stop, handler) =
+                (Arc::clone(&server), Arc::clone(&stop), Arc::clone(&handler));
             std::thread::spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     match server.recv_timeout(Duration::from_millis(500)) {
-                        Ok(Some(request)) => answer(&shared.0, &shared.1, request),
+                        Ok(Some(request)) => answer(&*handler, request),
                         Ok(None) => {}
                         Err(e) => eprintln!("oversight: {e}"),
                     }
@@ -165,7 +181,7 @@ fn route(
     // operation is the id either way.
     let mut decoded: Vec<String> = path.trim_matches('/').split('/').map(decode).collect();
     if decoded.len() > 3 && decoded[0] == "v1" && decoded[1] == "services" {
-        let ops = ["logs", "start", "stop", "restart"];
+        let ops = ["logs", "stats", "start", "stop", "restart"];
         let end = if ops.contains(&decoded[decoded.len() - 1].as_str()) {
             decoded.len() - 1
         } else {
@@ -203,7 +219,13 @@ fn route(
                 "platformErrors": errors,
             }))
         }
+        ["v1", "stats"] if get => oversight
+            .all_stats(&caller)
+            .map(|(stats, errors)| json!({ "services": stats, "errors": errors })),
         ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
+        ["v1", "services", id, "stats"] if get => oversight
+            .stats(id, &caller)
+            .map(|s| json!({ "instances": s })),
         ["v1", "services", id, "logs"] if get => {
             let tail = param(query, "tail")
                 .and_then(|t| t.parse().ok())
@@ -231,7 +253,7 @@ fn route(
             );
             r.map(|()| json!({ "ok": true, "action": op, "service": id }))
         }
-        ["v1", "whoami" | "status" | "hosts"] | ["v1", "services", ..] => {
+        ["v1", "whoami" | "status" | "hosts" | "stats"] | ["v1", "services", ..] => {
             return (405, json!({ "error": "method not allowed" }));
         }
         _ => return (404, json!({ "error": "not found" })),
@@ -243,7 +265,7 @@ fn route(
 }
 
 /// Percent-decodes one segment of a path.
-fn decode(segment: &str) -> String {
+pub fn decode(segment: &str) -> String {
     let b = segment.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -267,11 +289,11 @@ fn decode(segment: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn to_json(v: &impl serde::Serialize) -> Result<Value, AppError> {
+pub fn to_json(v: &impl serde::Serialize) -> Result<Value, AppError> {
     serde_json::to_value(v).map_err(|e| AppError::Storage(e.to_string()))
 }
 
-fn param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+pub fn param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
     query.split('&').find_map(|kv| {
         kv.split_once('=')
             .filter(|(k, _)| *k == name)
@@ -279,7 +301,7 @@ fn param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-fn code(e: &AppError) -> u16 {
+pub fn code(e: &AppError) -> u16 {
     match e {
         AppError::NotFound(_) => 404,
         AppError::Forbidden(_) => 403,
@@ -291,19 +313,13 @@ fn code(e: &AppError) -> u16 {
     }
 }
 
-fn answer(oversight: &Oversight, auth: &Auth, request: tiny_http::Request) {
+fn answer(handler: &Handler, request: tiny_http::Request) {
     let authorization = request
         .headers()
         .iter()
         .find(|h| h.field.equiv("Authorization"))
         .map(|h| h.value.as_str().to_owned());
-    let (code, body) = route(
-        oversight,
-        auth,
-        request.method(),
-        request.url(),
-        authorization.as_deref(),
-    );
+    let (code, body) = handler(request.method(), request.url(), authorization.as_deref());
     let mut response = tiny_http::Response::from_string(body.to_string()).with_status_code(code);
     for (k, v) in [
         ("Content-Type", "application/json"),

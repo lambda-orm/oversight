@@ -5,18 +5,22 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod auth;
+mod ops;
 mod serve;
 
 const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--json]
        oversight status [--config FILE] [--json]      
        oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
                                                         the HTTP API: status, control, logs, hosts (auth from the scenario)
+       oversight ops serve [--config FILE] [--listen ADDR]
+                                                        the telemetry API: logs and metrics from the scenario's backends (no platform)
        oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)
 
   --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
   --show         print the merged scenario, secrets hidden, each key with its file
   --json         the result as JSON
-  --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480)
+  --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480);
+                 ops serve: $OVERSIGHT_OPS_LISTEN, else 127.0.0.1:9481
   --state DIR    where serve keeps the desired state (DIR/desired.json) (default $OVERSIGHT_STATE, else memory)
   --read-only    serve says what it would do and changes nothing";
 
@@ -26,6 +30,7 @@ fn main() -> ExitCode {
         Some("config") if args.get(1).map(String::as_str) == Some("check") => check(&args[2..]),
         Some("status") => status(&args[1..]),
         Some("serve") => serve::run(&args[1..]),
+        Some("ops") if args.get(1).map(String::as_str) == Some("serve") => ops::run(&args[2..]),
         Some("health") => serve::health(&args[1..]),
         Some("-h" | "--help") => {
             println!("{USAGE}");
