@@ -1,0 +1,23 @@
+{
+	"name": "oversight",
+	"version": "1.0.0",
+	"description": "oversight: environment-agnostic supervision of services — the daemon, its UI components and its IDE",
+	"author": "Flavio Lionel Rita <flaviolrita@proton.me>",
+	"license": "MIT",
+	"private": true,
+	"packageManager": "pnpm@10.11.1",
+	"homepage": "https://github.com/lambda-orm/oversight#readme",
+	"bugs": { "url": "https://github.com/lambda-orm/oversight/issues" },
+	"repository": { "type": "git", "url": "git+https://github.com/lambda-orm/oversight.git" },
+	"scripts": {
+		"build": "pnpm --filter @lambdaorm/oversight-ui run build && pnpm --filter @lambdaorm/oversight-ide run build",
+		"typecheck": "pnpm -r --if-present run typecheck",
+		"test": "pnpm -r --if-present run test",
+		"dist": "pnpm --filter @lambdaorm/oversight-ui run dist && pnpm --filter @lambdaorm/oversight-ide run dist",
+		"rust:check": "cd packages/oversight && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check"
+	},
+	"devDependencies": {
+		"@types/node": "^22.15.26",
+		"typescript": "^5.8.3"
+	}
+}

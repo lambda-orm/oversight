@@ -1,0 +1,33 @@
+{
+	"name": "@lambdaorm/oversight-ide-desktop",
+	"version": "0.0.0",
+	"private": true,
+	"description": "oversight IDE as a desktop app (Electron): the IDE of packages/ide with its proxy inside, for Linux, Windows and macOS. Its version is the IDE's (electron-builder.config.cjs).",
+	"license": "MIT",
+	"author": "Flavio Lionel Rita",
+	"homepage": "https://github.com/lambda-orm/oversight/tree/main/packages/ide-desktop#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lambda-orm/oversight.git",
+		"directory": "packages/ide-desktop"
+	},
+	"type": "module",
+	"scripts": {
+		"start": "electron .",
+		"dev": "pnpm --filter @lambdaorm/oversight-ui run build && pnpm --filter @lambdaorm/oversight-ide run build && electron .",
+		"smoke": "electron . --smoke-test",
+		"test": "node --test tests/*.test.mjs",
+		"pack": "electron-builder --config electron-builder.config.cjs --dir --publish never",
+		"executables": "electron-builder --config electron-builder.config.cjs --publish never"
+	},
+	"dependencies": {
+		"electron-updater": "6.8.12"
+	},
+	"devDependencies": {
+		"@lambdaorm/oversight-ide": "workspace:*",
+		"electron": "45.2.3",
+		"electron-builder": "26.18.0"
+	},
+	"main": "src/main.mjs",
+	"desktopName": "oversight-ide.desktop"
+}

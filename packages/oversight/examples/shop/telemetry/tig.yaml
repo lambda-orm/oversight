@@ -1,0 +1,16 @@
+# The services of the TIG stack, next to the shop: Telegraf (with its OpenTelemetry input), InfluxDB and Grafana.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  telegraf:
+    description: { en: Receives OTLP and writes to InfluxDB, es: Recibe OTLP y escribe en InfluxDB }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc } }
+    relations: [{ to: influxdb, kind: writes, required: true }]
+  influxdb: { description: Metrics and logs, group: observability, ports: { 8086: { name: http, protocol: http } } }
+  grafana:
+    description: Dashboards and alerts
+    group: observability
+    ports: { 3000: { name: http, protocol: http } }
+    relations: [{ to: influxdb, kind: reads }]

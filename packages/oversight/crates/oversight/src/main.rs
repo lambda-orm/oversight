@@ -1,0 +1,260 @@
+//! `oversight`: environment-agnostic supervision (docs/OVERSIGHT.md). Today
+//! the scenario's check, the status over the fake platform and a read-only
+//! HTTP API (`serve`, the start of A2).
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+mod serve;
+
+const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--json]
+       oversight status [--config FILE] [--json]      (A0: only scenarios on the fake platform)
+       oversight serve [--config FILE] [--listen ADDR]  read-only HTTP: /health/live, /health/ready, /v1/status
+       oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)
+
+  --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
+  --show         print the merged scenario, secrets hidden, each key with its file
+  --json         the result as JSON
+  --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480)";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("config") if args.get(1).map(String::as_str) == Some("check") => check(&args[2..]),
+        Some("status") => status(&args[1..]),
+        Some("serve") => serve::run(&args[1..]),
+        Some("health") => serve::health(&args[1..]),
+        Some("-h" | "--help") => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// The platform adapters this binary will have (A1, A9) and the ones it has.
+const PLATFORMS: [&str; 3] = ["docker", "kubernetes", "fake"];
+
+/// The telemetry adapters of §7.3 (A7, A8).
+const TELEMETRY: [&str; 20] = [
+    "victoriametrics",
+    "prometheus",
+    "elasticsearch",
+    "opensearch",
+    "influxdb",
+    "victorialogs",
+    "loki",
+    "victoriatraces",
+    "jaeger",
+    "tempo",
+    "sentry",
+    "zipkin",
+    "grafana",
+    "vmui",
+    "victorialogs-ui",
+    "jaeger-ui",
+    "kibana",
+    "opensearch-dashboards",
+    "sentry-ui",
+    "platform",
+];
+
+fn options() -> oversight_config::Options {
+    oversight_config::Options {
+        fragment_dirs: vec![PathBuf::from("/etc/oversight/fragments")],
+        platform_adapters: Some(PLATFORMS.iter().map(|s| (*s).to_owned()).collect()),
+        telemetry_adapters: Some(TELEMETRY.iter().map(|s| (*s).to_owned()).collect()),
+        ..oversight_config::Options::default()
+    }
+}
+
+fn default_config() -> PathBuf {
+    std::env::var("OVERSIGHT_CONFIG").map_or_else(
+        |_| PathBuf::from("/etc/oversight/config.yaml"),
+        PathBuf::from,
+    )
+}
+
+/// Loads the scenario and builds the use cases over the platforms this binary
+/// has (today `fake`), read-only. Errors go to stderr.
+fn build(config: &std::path::Path) -> Option<oversight_application::Oversight> {
+    let loaded = match oversight_config::load(config, &options()) {
+        Ok(l) => l,
+        Err(f) => {
+            for e in &f.errors {
+                eprintln!("error: {e}");
+            }
+            return None;
+        }
+    };
+    for w in &loaded.warnings {
+        eprintln!("warning: {w}");
+    }
+    let registry = oversight_application::Registry::default()
+        .with(Box::new(oversight_platform_fake::FakeFactory::default()));
+    match oversight_application::Oversight::new(
+        loaded.scenario,
+        &registry,
+        Box::new(oversight_application::MemoryStateStore::default()),
+        Box::new(oversight_application::HostDevices),
+        true,
+    ) {
+        Ok(s) => Some(s),
+        Err(errors) => {
+            for e in errors {
+                eprintln!("error: {e}");
+            }
+            None
+        }
+    }
+}
+
+fn usage(message: &str) -> ExitCode {
+    eprintln!("{message}\n{USAGE}");
+    ExitCode::from(2)
+}
+
+fn status(args: &[String]) -> ExitCode {
+    let mut config = default_config();
+    let mut json = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--config" => match it.next() {
+                Some(f) => config = PathBuf::from(f),
+                None => return usage("--config needs a file"),
+            },
+            "--json" => json = true,
+            other => return usage(&format!("unknown option {other}")),
+        }
+    }
+    let Some(oversight) = build(&config) else {
+        return ExitCode::FAILURE;
+    };
+    let st = oversight.status(&oversight_application::Caller::local());
+    if json {
+        return match serde_json::to_string_pretty(&st) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    println!(
+        "site {} — stages [{}] — {:?}",
+        st.site,
+        st.stages.join(", "),
+        st.state
+    );
+    for s in &st.services {
+        let down: Vec<&str> = s
+            .dependencies
+            .iter()
+            .filter(|d| d.required && d.state != oversight_domain::State::Running)
+            .map(|d| d.id.as_str())
+            .collect();
+        let state = format!("{:?}", s.workload.state).to_lowercase();
+        let remote = if s.supervised { "" } else { " (remote)" };
+        let needs = if down.is_empty() {
+            String::new()
+        } else {
+            format!("  needs: {}", down.join(", "))
+        };
+        println!(
+            "  {:<24} {:<9} {}/{}{remote}{needs}",
+            s.id, state, s.workload.replicas.ready, s.workload.replicas.current
+        );
+    }
+    for u in &st.undeclared {
+        println!("  undeclared: {}/{} ({})", u.platform, u.workload, u.kind);
+    }
+    for (p, e) in &st.platform_errors {
+        println!("  platform {p}: {e}");
+    }
+    ExitCode::SUCCESS
+}
+
+fn check(args: &[String]) -> ExitCode {
+    let mut config = default_config();
+    let (mut show, mut json) = (false, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--config" => match it.next() {
+                Some(f) => config = PathBuf::from(f),
+                None => {
+                    eprintln!("--config needs a file");
+                    return ExitCode::from(2);
+                }
+            },
+            "--show" => show = true,
+            "--json" => json = true,
+            other => {
+                eprintln!("unknown option {other}\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match oversight_config::load(&config, &options()) {
+        Ok(loaded) => {
+            let c = &loaded.scenario.catalog;
+            if json {
+                let out = serde_json::json!({
+                    "ok": true,
+                    "warnings": loaded.warnings,
+                    "site": c.site,
+                    "stages": c.stages_active,
+                    "supervised": c.supervised().map(|s| s.id.to_string()).collect::<Vec<_>>(),
+                    "services": c.services.len(),
+                    "nodes": c.nodes.len(),
+                    "merged": show.then(|| oversight_config::masked(&loaded.merged)),
+                    "origins": show.then_some(&loaded.origins),
+                });
+                println!("{out:#}");
+            } else {
+                for w in &loaded.warnings {
+                    println!("warning: {w}");
+                }
+                if show {
+                    let masked = oversight_config::masked(&loaded.merged);
+                    println!("{masked:#}");
+                    for (k, f) in &loaded.origins {
+                        println!("  {k}  ← {f}");
+                    }
+                }
+                println!(
+                    "ok: {} — site {}, stages [{}]: {} services ({} supervised), {} nodes, {} warnings",
+                    config.display(),
+                    c.site,
+                    c.stages_active.join(", "),
+                    c.services.len(),
+                    c.supervised().count(),
+                    c.nodes.len(),
+                    loaded.warnings.len()
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(failed) => {
+            if json {
+                let out = serde_json::json!({"ok": false, "errors": failed.errors, "warnings": failed.warnings});
+                println!("{out:#}");
+            } else {
+                for w in &failed.warnings {
+                    eprintln!("warning: {w}");
+                }
+                for e in &failed.errors {
+                    eprintln!("error: {e}");
+                }
+                eprintln!("{}: {} errors", config.display(), failed.errors.len());
+            }
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,43 @@
+# Elasticsearch + Kibana, the OpenTelemetry Collector writing in OTel mode (§7). Elastic: ELv2/AGPL/SSPL — check §7.4
+# before using it in a product.
+observability:
+  metrics:
+    elasticsearch:
+      adapter: elasticsearch
+      default: true
+      url: ${elasticsearchUrl:http://elasticsearch:9200}
+      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }
+      index: metrics-*
+      timeout: 5s
+      fields: { service.name: resource.attributes.service.name }
+      presets: esql
+  logs:
+    elasticsearch:
+      adapter: elasticsearch
+      default: true
+      url: ${elasticsearchUrl:http://elasticsearch:9200}
+      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }
+      index: logs-*
+      timeout: 10s
+      maxLines: 5000
+      fields: { service.name: resource.attributes.service.name, severity: severity_text, trace.id: trace_id }
+    platform: { adapter: platform }
+  traces:
+    elasticsearch:
+      adapter: elasticsearch
+      default: true
+      url: ${elasticsearchUrl:http://elasticsearch:9200}
+      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }
+      index: traces-*
+      timeout: 10s
+      fields: { service.name: resource.attributes.service.name }
+  ui:
+    kibana:
+      adapter: kibana
+      default: true
+      url: ${kibanaUrl:http://kibana:5601}
+  presets:
+    esql:
+      httpRate: 'FROM metrics-* | WHERE {{filter}} AND @timestamp > NOW() - {{window}} | STATS rate = COUNT(*)'
+      cpu: 'FROM metrics-* | WHERE {{filter}} AND metrics.process.cpu.time IS NOT NULL | STATS cpu = MAX(metrics.process.cpu.time) BY BUCKET(@timestamp, {{window}})'
+      memory: 'FROM metrics-* | WHERE {{filter}} | STATS memory = MAX(metrics.process.memory.usage) BY BUCKET(@timestamp, {{window}})'

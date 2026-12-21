@@ -1,0 +1,16 @@
+# The services of the Victoria stack, next to the shop: an OpenTelemetry Collector and the three stores.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  otel-collector:
+    description: { en: Receives OTLP and writes to the stores, es: Recibe OTLP y escribe en los stores }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    relations:
+      - { to: victoriametrics, kind: writes, label: metrics }
+      - { to: victorialogs, kind: writes, label: logs }
+      - { to: victoriatraces, kind: writes, label: traces }
+  victoriametrics: { description: Metrics, group: observability, ports: { 8428: { name: http, protocol: http } } }
+  victorialogs: { description: Logs, group: observability, ports: { 9428: { name: http, protocol: http } } }
+  victoriatraces: { description: Traces, group: observability, ports: { 10428: { name: http, protocol: http } } }

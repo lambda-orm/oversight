@@ -1,0 +1,10 @@
+# The shop on Docker Compose with Victoria (docs/OVERSIGHT.md §4.1).
+version: 1
+include: [platforms/docker-compose.yaml, stacks/victoria.yaml, catalog.yaml]
+vars:
+  composeProject: shop
+instance:
+  name: shop
+  site: main
+  api: { socket: /run/oversight/api.sock }
+  fragmentPath: [../../fragments]

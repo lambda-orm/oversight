@@ -1,0 +1,21 @@
+# The services of the LGTM stack, next to the shop: an OpenTelemetry Collector, Prometheus, Loki, Tempo and Grafana.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  otel-collector:
+    description: { en: Receives OTLP and writes to the stores, es: Recibe OTLP y escribe en los stores }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    relations:
+      - { to: prometheus, kind: writes, label: metrics }
+      - { to: loki, kind: writes, label: logs }
+      - { to: tempo, kind: writes, label: traces }
+  prometheus: { description: Metrics, group: observability, ports: { 9090: { name: http, protocol: http } } }
+  loki: { description: Logs, group: observability, ports: { 3100: { name: http, protocol: http } } }
+  tempo: { description: Traces, group: observability, ports: { 3200: { name: http, protocol: http } } }
+  grafana:
+    description: Dashboards and alerts
+    group: observability
+    ports: { 3000: { name: http, protocol: http } }
+    relations: [{ to: prometheus, kind: reads }, { to: loki, kind: reads }, { to: tempo, kind: reads }]

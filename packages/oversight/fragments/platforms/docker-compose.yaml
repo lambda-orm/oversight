@@ -1,0 +1,10 @@
+# Docker Engine with a compose project (§4.5, §8): the project's containers are the workloads.
+platforms:
+  docker:
+    adapter: docker
+    default: true
+    endpoint: ${dockerEndpoint:unix:///var/run/docker.sock}
+    compose:
+      project: ${composeProject}
+      dir: ${composeDir:}
+    events: true

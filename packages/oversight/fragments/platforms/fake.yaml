@@ -1,0 +1,7 @@
+# An in-memory platform for tests and demos (A0): every supervised service exists and runs, unless the state file
+# (a JSON of workloads, optional) says otherwise. Control changes only that memory.
+platforms:
+  fake:
+    adapter: fake
+    default: true
+    state: ${fakeState:}

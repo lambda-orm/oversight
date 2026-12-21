@@ -1,0 +1,78 @@
+# Example catalog, one site (docs/OVERSIGHT.md §14, A0): a small web shop.
+sites:
+  main: { name: { en: Main, es: Principal } }
+
+layers:
+  edge: { name: { en: Entry, es: Entrada }, order: 1, groups: [edge] }
+  apps: { name: { en: Applications, es: Aplicaciones }, order: 2, groups: [apps] }
+  data: { name: { en: Data, es: Datos }, order: 3, groups: [data] }
+  external: { name: { en: External, es: Externos }, order: 4 }
+
+defaults:
+  links:
+    docs: "https://example.com/docs/{{name}}"
+  observability:
+    service: "{{name}}"
+
+services:
+  proxy:
+    description: { en: Reverse proxy and TLS, es: Proxy inverso y TLS }
+    group: edge
+    icon: gateway
+    criticality: N1
+    protected: true
+    ports: { 443: { name: https, protocol: https } }
+    endpoints: [{ name: public, url: "https://shop.example.com", audience: people }]
+    relations:
+      - { to: web, label: pages, required: true }
+      - { to: api, label: /api, required: true }
+  web:
+    description: Storefront
+    group: apps
+    scale: { min: 1, max: 4 }
+    ports: { 3000: { name: http, protocol: http } }
+    relations: [{ to: api, label: REST }]
+  api:
+    description: Orders, catalog and carts
+    group: apps
+    criticality: N1
+    scale: { min: 2, max: 6 }
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: /health/ready, port: 8080 }
+    relations:
+      - { to: postgres, kind: writes, required: true }
+      - { to: redis, kind: reads }
+      - { to: payments, label: charges }
+  worker:
+    description: Mails and invoices
+    group: apps
+    criticality: N3
+    scale: { min: 0, max: 3 }
+    relations:
+      - { to: postgres, kind: reads, required: true }
+      - { to: redis, kind: reads, label: queue, required: true }
+  postgres:
+    description: Database
+    group: data
+    criticality: N1
+    protected: true
+    ports: { 5432: { name: postgres, protocol: tcp } }
+  redis:
+    description: Cache and queue
+    group: data
+    ports: { 6379: { name: redis, protocol: tcp } }
+  backup:
+    description: Nightly dump of the database
+    group: data
+    optional: true
+    relations: [{ to: postgres, kind: reads }]
+
+nodes:
+  payments:
+    kind: external
+    name: Payment provider
+    layer: external
+    links: { status: "https://status.payments.example" }
+
+order:
+  start: [data, apps, edge]

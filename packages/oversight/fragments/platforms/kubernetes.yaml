@@ -1,0 +1,12 @@
+# A Kubernetes namespace (§4.5, §10.3): Deployments/StatefulSets/DaemonSets are the workloads; the cluster decides.
+platforms:
+  kubernetes:
+    adapter: kubernetes
+    default: true
+    kubeconfig: ${kubeconfig:~/.kube/config}
+    context: ${kubeContext:}
+    namespace: ${namespace:default}
+    selector: "app.kubernetes.io/name={{workload}}"
+    kubectl: kubectl
+    watch: true
+    allowStop: false
