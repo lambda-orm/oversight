@@ -1,0 +1,66 @@
+name: UI on npm
+# Publishes @lambdaorm/oversight-ui when a new version of packages/ui reaches main: the version is the one of
+# packages/ui/package.json (bumped with its CHANGELOG entry on a release/ui-<version> branch). A version already on npm is
+# skipped; a prerelease goes out with the dist-tag `next`. Before publishing: typecheck, tests and build.
+# Secret: NPM_TOKEN (an npm automation or granular token that may publish in the @lambdaorm scope). Without it the job
+# says so and publishes nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/ui/**
+      - .github/workflows/ui-npm.yml
+  workflow_dispatch:
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: write # the ui-v<version> tag
+  id-token: write # npm provenance
+jobs:
+  publish:
+    name: Test and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          V=$(node -p "require('./packages/ui/package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          case "$V" in *-*) echo "tag=next" >> "$GITHUB_OUTPUT" ;; *) echo "tag=latest" >> "$GITHUB_OUTPUT" ;; esac
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"; echo "::warning::no NPM_TOKEN secret: nothing is published"
+          elif npm view "@lambdaorm/oversight-ui@$V" version > /dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"; echo "::notice::@lambdaorm/oversight-ui@$V is already on npm"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v6
+        if: steps.version.outputs.publish == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.version.outputs.publish == 'true'
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - name: Install, check and build
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @lambdaorm/oversight-ui run dist
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        working-directory: packages/ui
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance --tag ${{ steps.version.outputs.tag }}
+      - name: Tag ui-v${{ steps.version.outputs.version }}
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          T=ui-v${{ steps.version.outputs.version }}
+          if git ls-remote --exit-code --tags origin "refs/tags/$T" > /dev/null; then echo "$T already exists"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$T" -m "oversight-ui ${{ steps.version.outputs.version }}"
+          git push origin "$T"

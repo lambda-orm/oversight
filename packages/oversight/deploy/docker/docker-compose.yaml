@@ -1,0 +1,18 @@
+# oversight as a container next to the services it supervises (the docker platform: this compose project's containers).
+# The socket gives control of the engine: keep the API on an internal network and publish it only behind your gateway.
+#   OVERSIGHT_DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d
+services:
+  oversight:
+    image: flaviorita/oversight:0.2.0
+    restart: unless-stopped
+    group_add: ["${OVERSIGHT_DOCKER_GID:?the id of the host's docker group}"]
+    environment:
+      OVERSIGHT_CONFIG: /etc/oversight/scenario/scenario.yaml
+      OVERSIGHT_STATE: /var/lib/oversight
+    volumes:
+      - ./scenario:/etc/oversight/scenario:ro       # scenario.yaml (+ your catalog): include platforms/docker-compose.yaml
+      - oversight-state:/var/lib/oversight
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports: ["127.0.0.1:9480:9480"]
+volumes:
+  oversight-state:

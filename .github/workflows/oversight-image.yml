@@ -80,3 +80,25 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "$T" -m "oversight ${{ steps.version.outputs.version }}"
           git push origin "$T"
+      # The binary for a Linux daemon (packages/oversight/deploy/systemd), out of the image just pushed, one per
+      # architecture, attached to the release oversight-v<version> — never the latest release: that one is the desktop
+      # IDE's (its updater reads it).
+      - name: Release oversight-v${{ steps.version.outputs.version }} with its binaries
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ steps.version.outputs.version }}
+          mkdir -p dist
+          for a in amd64 arm64; do
+            docker pull -q --platform linux/$a ${{ env.IMAGE }}:$V
+            id=$(docker create --platform linux/$a ${{ env.IMAGE }}:$V)
+            docker cp "$id:/usr/local/bin/oversight" "dist/oversight-$V-linux-$a"
+            docker rm "$id" > /dev/null
+          done
+          (cd dist && sha256sum oversight-* > SHA256SUMS)
+          cp packages/oversight/deploy/systemd/oversight.service dist/
+          gh release view "oversight-v$V" > /dev/null 2>&1 && { echo "release oversight-v$V exists"; exit 0; }
+          notes=$(awk -v v="$V" '$0 ~ "^### " v "( |$)" {on=1; next} on && /^### / {exit} on {print}' packages/oversight/CHANGELOG.md)
+          gh release create "oversight-v$V" dist/* --title "oversight $V" --notes "${notes:-oversight $V}" --latest=false \
+            $([ "${{ steps.version.outputs.latest }}" = true ] || echo --prerelease)

@@ -4,17 +4,21 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod auth;
 mod serve;
 
 const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--json]
-       oversight status [--config FILE] [--json]      (A0: only scenarios on the fake platform)
-       oversight serve [--config FILE] [--listen ADDR]  read-only HTTP: /health/live, /health/ready, /v1/status
+       oversight status [--config FILE] [--json]      
+       oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
+                                                        the HTTP API: status, control, logs, hosts (auth from the scenario)
        oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)
 
   --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
   --show         print the merged scenario, secrets hidden, each key with its file
   --json         the result as JSON
-  --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480)";
+  --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480)
+  --state DIR    where serve keeps the desired state (DIR/desired.json) (default $OVERSIGHT_STATE, else memory)
+  --read-only    serve says what it would do and changes nothing";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -78,8 +82,13 @@ fn default_config() -> PathBuf {
 }
 
 /// Loads the scenario and builds the use cases over the platforms this binary
-/// has (today `fake`), read-only. Errors go to stderr.
-fn build(config: &std::path::Path) -> Option<oversight_application::Oversight> {
+/// has; returns them with the scenario's `auth` block. The desired state is
+/// kept in `state` (DIR/desired.json) when given, else in memory.
+fn build(
+    config: &std::path::Path,
+    read_only: bool,
+    state: Option<&std::path::Path>,
+) -> Option<(oversight_application::Oversight, serde_json::Value)> {
     let loaded = match oversight_config::load(config, &options()) {
         Ok(l) => l,
         Err(f) => {
@@ -92,16 +101,22 @@ fn build(config: &std::path::Path) -> Option<oversight_application::Oversight> {
     for w in &loaded.warnings {
         eprintln!("warning: {w}");
     }
+    let auth = loaded.scenario.auth.clone();
     let registry = oversight_application::Registry::default()
-        .with(Box::new(oversight_platform_fake::FakeFactory::default()));
+        .with(Box::new(oversight_platform_fake::FakeFactory::default()))
+        .with(Box::new(oversight_platform_docker::DockerFactory));
+    let store: Box<dyn oversight_application::StateStore> = match state {
+        Some(p) => Box::new(oversight_application::FileStateStore::new(p)),
+        None => Box::new(oversight_application::MemoryStateStore::default()),
+    };
     match oversight_application::Oversight::new(
         loaded.scenario,
         &registry,
-        Box::new(oversight_application::MemoryStateStore::default()),
+        store,
         Box::new(oversight_application::HostDevices),
-        true,
+        read_only,
     ) {
-        Ok(s) => Some(s),
+        Ok(s) => Some((s, auth)),
         Err(errors) => {
             for e in errors {
                 eprintln!("error: {e}");
@@ -130,7 +145,7 @@ fn status(args: &[String]) -> ExitCode {
             other => return usage(&format!("unknown option {other}")),
         }
     }
-    let Some(oversight) = build(&config) else {
+    let Some((oversight, _)) = build(&config, true, None) else {
         return ExitCode::FAILURE;
     };
     let st = oversight.status(&oversight_application::Caller::local());

@@ -4,10 +4,10 @@ Each piece has its own version and its own workflow; a version is published when
 
 | Piece | Version in | Workflow | Published as | Tag |
 | --- | --- | --- | --- | --- |
-| The daemon | `packages/oversight/Cargo.toml` (`[workspace.package] version`) | `.github/workflows/oversight-image.yml` | `flaviorita/oversight:<version>` (+ `latest` unless a prerelease), amd64 + arm64 | `oversight-v<version>` |
+| The daemon | `packages/oversight/Cargo.toml` (`[workspace.package] version`) | `.github/workflows/oversight-image.yml` | `flaviorita/oversight:<version>` (+ `latest` unless a prerelease), amd64 + arm64; GitHub release `oversight-v<version>` with the Linux binaries (amd64, arm64), `SHA256SUMS` and the systemd unit | `oversight-v<version>` |
 | The IDE (web) | `packages/ide/package.json` | `.github/workflows/ide-image.yml` | `flaviorita/oversight-ide:<version>` (+ `latest`), amd64 + arm64 | `ide-v<version>` |
 | The IDE (desktop) | the IDE's version | `.github/workflows/ide-desktop.yml` | GitHub release `ide-v<version>`: AppImage, deb, NSIS installer, dmg, zip; x64 + arm64 | `ide-v<version>` |
-| The UI library | `packages/ui/package.json` | — (published by hand for now: `npm publish` in `packages/ui` after `pnpm dist`) | npm `@lambdaorm/oversight-ui` | — |
+| The UI library | `packages/ui/package.json` | `.github/workflows/ui-npm.yml` | npm `@lambdaorm/oversight-ui` (dist-tag `next` for a prerelease), with provenance | `ui-v<version>` |
 
 ## How to release
 
@@ -20,7 +20,9 @@ Each piece has its own version and its own workflow; a version is published when
 ## Secrets
 
 - `DOCKERHUB_TOKEN`: a Docker Hub access token (Read & Write) of the user `flaviorita`, for both images.
-- The desktop release uses the workflow's own `GITHUB_TOKEN`.
+- `NPM_TOKEN`: an npm token that may publish in the `@lambdaorm` scope (automation, or granular with that scope), for the UI
+  library. Without it the workflow publishes nothing and says so.
+- The desktop release and the daemon's release use the workflow's own `GITHUB_TOKEN`.
 
 The desktop executables are not signed yet (macOS Gatekeeper and Windows SmartScreen warn the first time:
 `packages/ide-desktop/README.md`).

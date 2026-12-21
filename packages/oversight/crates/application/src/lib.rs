@@ -11,7 +11,8 @@ pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
 pub use error::{AppError, AppResult};
 pub use oversight::{Action, Oversight, Registry};
 pub use ports::{
-    Devices, Host, HostDevices, HostReader, Instance, NetworkAddress, Platform, PlatformFactory,
-    PlatformSnapshot, Scaler, ServiceRef, StateStore, Workload, WorkloadControl, WorkloadReader,
+    Devices, Host, HostDevices, HostReader, Instance, LogLine, LogReader, NetworkAddress, Platform,
+    PlatformFactory, PlatformSnapshot, Scaler, ServiceRef, StateStore, Workload, WorkloadControl,
+    WorkloadReader,
 };
 pub use status::{Caller, Dependency, Replicas, ServiceStatus, Status, Undeclared};

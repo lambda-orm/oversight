@@ -1,19 +1,37 @@
 {
 	"name": "@lambdaorm/oversight-ui",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "oversight's UI as standard custom elements (Lit): drop them into any portal and point them at an oversight API.",
 	"license": "MIT",
 	"author": "Flavio Lionel Rita",
-	"repository": { "type": "git", "url": "git+https://github.com/lambda-orm/oversight.git", "directory": "packages/ui" },
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lambda-orm/oversight.git",
+		"directory": "packages/ui"
+	},
 	"homepage": "https://github.com/lambda-orm/oversight/tree/main/packages/ui#readme",
-	"bugs": { "url": "https://github.com/lambda-orm/oversight/issues" },
+	"bugs": {
+		"url": "https://github.com/lambda-orm/oversight/issues"
+	},
 	"type": "module",
 	"main": "./dist/oversight-ui.js",
 	"module": "./dist/oversight-ui.js",
 	"types": "./dist/index.d.ts",
-	"exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/oversight-ui.js" } },
-	"files": ["dist"],
-	"sideEffects": ["./dist/oversight-ui.js", "./src/ov-status.ts"],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/oversight-ui.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"sideEffects": [
+		"./dist/oversight-ui.js",
+		"./src/ov-status.ts",
+		"./src/ov-node.ts",
+		"./src/ov-services.ts"
+	],
 	"scripts": {
 		"typecheck": "tsc -p tsconfig.json --noEmit",
 		"build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
@@ -26,5 +44,8 @@
 	"devDependencies": {
 		"typescript": "^5.8.3",
 		"vite": "6.3.5"
+	},
+	"publishConfig": {
+		"access": "public"
 	}
 }

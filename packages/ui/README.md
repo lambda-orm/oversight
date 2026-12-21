@@ -23,7 +23,10 @@ npm install @lambdaorm/oversight-ui
 | --- | --- | --- | --- |
 | `<ov-status>` | The services of one oversight and their state, grouped by layer: replicas, required dependencies that are down, services not in the catalog, platform errors; search (`+` = and) | `api` (base URL, behind the portal's gateway), `getToken()`, `lang` (`en`, `es`), `pollInterval` / `poll-interval` (ms, `0` = never) | `ov-status` (the status), `ov-error` (`{ message, status }`), `ov-select` (the service clicked) |
 
-The rest of §12 (`<ov-topology>`, `<ov-node>`, `<ov-hosts>`, logs, metrics, traces) comes with the API that serves them.
+| `<ov-node>` | One service: its state, layer, group, class, platform, instances (health, restarts, networks), dependencies, ports and logs (tail, follow); its controls (start, stop, restart) offered by its capabilities, a disabled one saying why, each confirmed | `api`, `getToken()`, `lang`, `node` (the id), `closable` | `ov-action` (`{ id, op }` done), `ov-error`, `ov-close` |
+| `<ov-services>` | `<ov-status>` and `<ov-node>` side by side (stacked below 900 px): what a portal's Services screen needs | `api`, `getToken()`, `lang`, `pollInterval` | those of both |
+
+The rest of §12 (`<ov-topology>`, `<ov-hosts>`, metrics, traces) comes with the API that serves them.
 
 ## Theme
 
@@ -33,7 +36,7 @@ CSS variables on the element or any ancestor: `--ov-bg`, `--ov-fg`, `--ov-muted`
 
 ## Also exported
 
-`createClient(api, getToken)` (`status()`, `live()`), the types of the API (`Status`, `ServiceStatus`, …) and the pure
+`createClient(api, getToken)` (`status()`, `service(id)`, `logs(id, tail)`, `act(id, op)`, `whoami()`, `live()`), the types of the API (`Status`, `ServiceStatus`, …) and the pure
 helpers the elements use (`textOf`, `byLayer`, `matches`, `missingDependencies`, `countByState`).
 
 ## Development

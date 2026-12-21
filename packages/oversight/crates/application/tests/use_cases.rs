@@ -112,7 +112,9 @@ fn status_has_every_service_with_state_dependencies_and_capabilities() {
         .find(|d| d.id == "main/postgres")
         .unwrap();
     assert_eq!((pg.state, pg.required), (State::Stopped, true));
-    assert_eq!(api.capabilities, ["start", "stop", "restart", "scale"]);
+    // starting what already runs changes nothing: not offered
+    assert_eq!(api.capabilities, ["stop", "restart", "scale"]);
+    assert_eq!(api.unavailable["start"], "already running");
 }
 
 #[test]
