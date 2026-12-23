@@ -415,7 +415,8 @@ The adapters only speak each backend's HTTP API: they do not link or distribute 
 | TIG | Telegraf: MIT; InfluxDB 3 Core: MIT/Apache 2.0; Grafana: AGPL |
 | Sentry / GlitchTip | Sentry self-hosted: Functional Source License — GlitchTip: MIT |
 
-Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit, uPlot, JointJS — §12).
+Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit, uPlot — §12), except JointJS
+(MPL-2.0, copyleft per file), used unmodified.
 
 ## 8. Platforms
 
@@ -761,4 +762,6 @@ Decided (2026-12-21):
 - **UI:** all of it in `oversight-ui`, including layouts and views, stored in oversight; portals only include it (§12).
 - **Repository:** its own, github.com/lambda-orm/oversight (moved 2026-12-21). A product that adopts it keeps its extensions
   and its own binary in its own repository and depends on oversight's crates as an external library.
-- **Licence:** Elastic License 2.0 (ELv2), as λORM. Everything the product includes or links has to be under a permissive licence (§7.4): nothing copyleft linked.
+- **Licence:** Elastic License 2.0 (ELv2), as λORM. Everything the product includes or links has to be under a permissive licence (§7.4). The one
+  exception is JointJS (MPL-2.0): its copyleft reaches only its own files, so it's used unmodified, and what bundles it (the
+  IDE's image and desktop app) carries `THIRD_PARTY_NOTICES.txt` (packages/ide/public), to update with its dependencies.
