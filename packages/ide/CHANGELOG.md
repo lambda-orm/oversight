@@ -5,6 +5,7 @@
 - Each connection shows `<ov-services>` (oversight-ui 0.3.0): services, resources and hosts; a service's detail with its
   actions, resources, ports and dependencies.
 - A connection may name its oversight-ops (optional): the detail then shows the service's logs and metrics.
+- `THIRD_PARTY_NOTICES.txt`: the licences of what the bundle includes (JointJS, Lit), in the image and the desktop app.
 
 ### 0.1.0 (2026-12-21)
 
