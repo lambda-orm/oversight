@@ -1,4 +1,4 @@
-# cargo-deny: only permissive licences an MIT product can link (no copyleft,
+# cargo-deny: only permissive licences oversight can link (no copyleft,
 # no source-available, nothing non-commercial) and no known advisories.
 
 [graph]

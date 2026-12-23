@@ -45,6 +45,9 @@ importers:
 
   packages/ui:
     dependencies:
+      '@joint/core':
+        specifier: ^4.3.3
+        version: 4.3.5
       lit:
         specifier: 3.3.1
         version: 3.3.1
@@ -261,6 +264,9 @@ packages:
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
     engines: {node: '>=18.0.0'}
+
+  '@joint/core@4.3.5':
+    resolution: {integrity: sha512-VXQnz8tK4PWtgjI6umatHANxOoTBWlVq4ansno5rcaogSsXzsYo70lPdeRURQ0+esxH1zxoeaa7tf59fzTZEuw==}
 
   '@lit-labs/ssr-dom-shim@1.6.0':
     resolution: {integrity: sha512-VHb0ALPMTlgKjM6yIxxoQNnpKyUKLD04VzeQdsiXkMqkvYlAHxq9glGLmgbb889/1GsohSOAjvQYoiBppXFqrQ==}
@@ -1657,6 +1663,8 @@ snapshots:
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
       minipass: 7.1.3
+
+  '@joint/core@4.3.5': {}
 
   '@lit-labs/ssr-dom-shim@1.6.0': {}
 

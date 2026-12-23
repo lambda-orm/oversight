@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bounds, formatBytes, formatValue, pathOf, presetUnit, rankStats, seriesNames, totalOf } from '../src/format.ts'
+import { bounds, formatBytes, formatValue, hostPresetUnit, pathOf, presetUnit, rankStats, seriesNames, totalOf } from '../src/format.ts'
 
 test('bytes and values in their unit', () => {
 	assert.equal(formatBytes(512), '512 B')
@@ -42,4 +42,17 @@ test('bounds, paths and series names', () => {
 	assert.deepEqual(bounds([{ labels: {}, points: [[5, 0]] }]), { t0: 5, t1: 6, min: 0, max: 1 })
 	assert.deepEqual(seriesNames([{ labels: { a: '1', route: '/x' }, points: [] }, { labels: { a: '1', route: '/y' }, points: [] }], 'p'), ['/x', '/y'])
 	assert.deepEqual(seriesNames([{ labels: { a: '1' }, points: [] }], 'p'), ['p'])
+})
+
+test('host presets: utilizations as ratios, I/O per second', () => {
+	assert.equal(hostPresetUnit('cpu'), 'ratio')
+	assert.equal(hostPresetUnit('memoryUsed'), 'ratio')
+	assert.equal(hostPresetUnit('filesystem'), 'ratio')
+	assert.equal(hostPresetUnit('memory'), 'bytes')
+	assert.equal(hostPresetUnit('swap'), 'bytes')
+	assert.equal(hostPresetUnit('diskIo'), 'bytesPerSecond')
+	assert.equal(hostPresetUnit('network'), 'bytesPerSecond')
+	assert.equal(hostPresetUnit('load'), 'number')
+	assert.equal(formatValue(0.4893, 'ratio'), '48.9 %')
+	assert.equal(formatValue(1536, 'bytesPerSecond'), '1.50 KiB/s')
 })

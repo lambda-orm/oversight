@@ -11,7 +11,7 @@ their telemetry is read from and who may do what. It is a pnpm + Cargo monorepo 
   a small backend that proxies to oversight daemons;
 - `packages/ide-desktop`: the same IDE as an Electron app for Linux, Windows and macOS.
 
-Licence: **MIT**.
+Licence: **Elastic License 2.0** (ELv2), as λORM and the λORM Data Gateway.
 
 **Status: design; stage A0 built, A1/A2/A7/A8 started (see §14.1).**
 
@@ -761,4 +761,4 @@ Decided (2026-12-21):
 - **UI:** all of it in `oversight-ui`, including layouts and views, stored in oversight; portals only include it (§12).
 - **Repository:** its own, github.com/lambda-orm/oversight (moved 2026-12-21). A product that adopts it keeps its extensions
   and its own binary in its own repository and depends on oversight's crates as an external library.
-- **Licence:** MIT. Everything the product includes or links has to be compatible with MIT (§7.4): nothing copyleft linked.
+- **Licence:** Elastic License 2.0 (ELv2), as λORM. Everything the product includes or links has to be under a permissive licence (§7.4): nothing copyleft linked.

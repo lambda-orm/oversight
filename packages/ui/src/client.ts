@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { AllStats, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources } from './types.ts'
+import type { AllStats, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -28,11 +28,16 @@ export const query = (values: Record<string, string | number | undefined | null>
 
 const caller = (api: string, getToken?: TokenSource) => {
 	const base = api.replace(/\/+$/, '')
-	const call = async <T>(method: 'GET' | 'POST', path: string, signal?: AbortSignal): Promise<T> => {
+	const call = async <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, signal?: AbortSignal, body?: unknown): Promise<T> => {
 		const token = getToken ? await getToken() : undefined
 		let response: Response
 		try {
-			response = await fetch(`${base}${path}`, { method, headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal })
+			response = await fetch(`${base}${path}`, {
+				method,
+				headers: { Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+				body: body !== undefined ? JSON.stringify(body) : undefined,
+				signal
+			})
 		} catch (e) {
 			if ((e as Error).name === 'AbortError') throw e
 			throw new OversightError((e as Error).message)
@@ -59,6 +64,12 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 			call<{ instances: InstanceStats[] }>('GET', `/v1/services/${segment(id)}/stats`, signal).then(r => r.instances),
 		allStats: (signal?: AbortSignal) => call<AllStats>('GET', '/v1/stats', signal),
 		hosts: (signal?: AbortSignal) => call<Hosts>('GET', '/v1/hosts', signal),
+		topology: (signal?: AbortSignal) => call<Topology>('GET', '/v1/topology', signal),
+		/** A view's saved layout of the graph (null: none, laid out automatically) */
+		layout: (view: string, signal?: AbortSignal) =>
+			call<{ layout: TopologyLayout | null }>('GET', `/v1/layouts/${encodeURIComponent(view)}`, signal).then(r => r.layout),
+		saveLayout: (view: string, layout: TopologyLayout) => call<{ ok: boolean }>('PUT', `/v1/layouts/${encodeURIComponent(view)}`, undefined, layout),
+		deleteLayout: (view: string) => call<{ ok: boolean }>('DELETE', `/v1/layouts/${encodeURIComponent(view)}`),
 		whoami: (signal?: AbortSignal) => call<{ permissions: string[] }>('GET', '/v1/whoami', signal),
 		live: (signal?: AbortSignal) => call<{ status: string }>('GET', '/health/live', signal)
 	}
@@ -79,10 +90,20 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 		sources: (signal?: AbortSignal) => call<TelemetrySources>('GET', '/v1/telemetry', signal),
 		logs: (id: string, options: LogOptions = {}, signal?: AbortSignal) =>
 			call<{ lines: TelemetryLog[] }>('GET', `/v1/services/${segment(id)}/logs${query({ since: options.since, limit: options.limit, contains: options.contains })}`, signal).then(r => r.lines),
+		/** A service's latest traces, newest first */
+		traces: (id: string, options: { since?: number, limit?: number, errors?: boolean, minDurationMs?: number, operation?: string, health?: boolean } = {}, signal?: AbortSignal) =>
+			call<{ traces: TraceSummary[] }>('GET', `/v1/services/${segment(id)}/traces${query({ since: options.since, limit: options.limit, errors: options.errors ? 'true' : undefined, minDurationMs: options.minDurationMs, operation: options.operation, health: options.health === false ? 'false' : undefined })}`, signal).then(r => r.traces),
+		/** One trace, whole */
+		trace: (traceId: string, signal?: AbortSignal) => call<Trace>('GET', `/v1/traces/${segment(traceId)}`, signal),
 		presets: (id: string, signal?: AbortSignal) =>
 			call<{ presets: string[] }>('GET', `/v1/services/${segment(id)}/metrics`, signal).then(r => r.presets),
 		metric: (id: string, preset: string, range = 3600, signal?: AbortSignal) =>
 			call<{ series: Series[] }>('GET', `/v1/services/${segment(id)}/metrics/${encodeURIComponent(preset)}${query({ range })}`, signal).then(r => r.series),
+		/** One preset of several services, to compare them: each series labelled `service`; `errors`: who couldn't answer */
+		compare: (ids: string[], preset: string, range = 3600, signal?: AbortSignal) =>
+			call<{ series: Series[], errors: Record<string, string> }>('GET', `/v1/metrics/${encodeURIComponent(preset)}${query({ services: ids.join(','), range })}`, signal),
+		hostMetric: (host: string, preset: string, range = 3600, signal?: AbortSignal) =>
+			call<{ series: Series[] }>('GET', `/v1/hosts/${encodeURIComponent(host)}/metrics/${encodeURIComponent(preset)}${query({ range })}`, signal).then(r => r.series),
 		whoami: (signal?: AbortSignal) => call<{ permissions: string[] }>('GET', '/v1/whoami', signal)
 	}
 }

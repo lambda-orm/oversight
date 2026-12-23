@@ -6,8 +6,9 @@ observability:
       default: true
       url: ${victoriametricsUrl:http://victoriametrics:8428}
       timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name }
+      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
       presets: promql
+      hostPresets: promql-host
   logs:
     victorialogs:
       adapter: victorialogs
@@ -37,3 +38,19 @@ observability:
       httpRate: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}} }[{{window}}]))'
       httpErrors: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}}, http_response_status_code=~"5.." }[{{window}}]))'
       httpP95: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{ {{matchers}} }[{{window}}])))'
+      # Each container's resources (OpenTelemetry's container.* metrics, the Collector's docker_stats receiver: a
+      # service's history whether it sends OTLP or not)
+      containerCpu: 'sum(rate(container_cpu_usage_nanoseconds_total{ {{matchers}} }[{{window}}])) / 1e9'
+      containerMemory: 'sum(container_memory_usage_total_bytes{ {{matchers}} })'
+      containerNetwork: 'sum(rate(container_network_io_usage_rx_bytes_total{ {{matchers}} }[{{window}}]) + rate(container_network_io_usage_tx_bytes_total{ {{matchers}} }[{{window}}]))'
+      containerDiskIo: 'sum(rate(container_blockio_io_service_bytes_recursive_total{ {{matchers}} }[{{window}}]))'
+    # A host's (§6.6): OpenTelemetry's system.* metrics (the Collector's hostmetrics receiver), found by host.name.
+    promql-host:
+      cpu: '1 - avg(system_cpu_utilization_ratio{ {{matchers}}, state="idle" })'
+      load: 'max by (window) (label_replace({__name__=~"system_cpu_load_average_(1m|5m|15m)", {{matchers}} }, "window", "$1", "__name__", "system_cpu_load_average_(.*)"))'
+      memory: 'sum by (state) (system_memory_usage_bytes{ {{matchers}}, state=~"used|cached|buffered|free" })'
+      memoryUsed: 'max(system_memory_utilization_ratio{ {{matchers}}, state="used" })'
+      swap: 'sum by (state) (system_paging_usage_bytes{ {{matchers}} })'
+      diskIo: 'sum by (direction) (rate(system_disk_io_bytes_total{ {{matchers}} }[{{window}}]))'
+      filesystem: 'max by (mountpoint) (system_filesystem_utilization_ratio{ {{matchers}} })'
+      network: 'sum by (direction) (rate(system_network_io_bytes_total{ {{matchers}}, device!~"lo|veth.*|br-.*|docker.*" }[{{window}}]))'

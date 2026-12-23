@@ -10,8 +10,8 @@ mod serve;
 
 const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--json]
        oversight status [--config FILE] [--json]      
-       oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
-                                                        the HTTP API: status, control, logs, hosts (auth from the scenario)
+       oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--layout FILE] [--read-only]
+                                                        the HTTP API: status, topology, control, logs, hosts, layouts (auth from the scenario)
        oversight ops serve [--config FILE] [--listen ADDR]
                                                         the telemetry API: logs and metrics from the scenario's backends (no platform)
        oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)

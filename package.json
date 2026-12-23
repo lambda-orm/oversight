@@ -3,7 +3,7 @@
 	"version": "1.0.0",
 	"description": "oversight: environment-agnostic supervision of services — the daemon, its UI components and its IDE",
 	"author": "Flavio Lionel Rita <flaviolrita@proton.me>",
-	"license": "MIT",
+	"license": "Elastic-2.0",
 	"private": true,
 	"packageManager": "pnpm@10.11.1",
 	"homepage": "https://github.com/lambda-orm/oversight#readme",
