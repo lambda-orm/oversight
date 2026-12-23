@@ -12,4 +12,4 @@ USER node
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- "http://127.0.0.1:${PORT:-8080}/health" >/dev/null || exit 1
 # node directly: SIGTERM reaches the server
 CMD ["node", "server/server.mjs"]
-LABEL org.opencontainers.image.source="https://github.com/lambda-orm/oversight" org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.source="https://github.com/lambda-orm/oversight" org.opencontainers.image.licenses="Elastic-2.0"

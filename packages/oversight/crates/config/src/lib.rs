@@ -19,6 +19,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 pub use interp::{expand, fill, known_placeholder, placeholders};
+pub use yaml::parse as parse_yaml;
 
 /// The scenario's format this code reads.
 pub const VERSION: u64 = 1;

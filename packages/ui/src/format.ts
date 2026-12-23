@@ -2,7 +2,7 @@
 // node --test.
 import type { AllStats, InstanceStats, Series } from './types.ts'
 
-export type Unit = 'bytes' | 'percent' | 'cores' | 'seconds' | 'perSecond' | 'number'
+export type Unit = 'bytes' | 'bytesPerSecond' | 'percent' | 'ratio' | 'cores' | 'seconds' | 'perSecond' | 'number'
 
 const BYTES = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
 
@@ -22,7 +22,9 @@ export const formatValue = (v: number | null | undefined, unit: Unit): string =>
 	const short = (x: number) => Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2)
 	switch (unit) {
 		case 'bytes': return formatBytes(v)
+		case 'bytesPerSecond': return `${formatBytes(v)}/s`
 		case 'percent': return `${short(v)} %`
+		case 'ratio': return `${short(v * 100)} %`
 		case 'cores': return `${short(v)}`
 		case 'seconds': return v < 1 ? `${(v * 1000).toFixed(v < 0.01 ? 1 : 0)} ms` : `${short(v)} s`
 		case 'perSecond': return `${short(v)}/s`
@@ -33,12 +35,23 @@ export const formatValue = (v: number | null | undefined, unit: Unit): string =>
 /** The unit of a metrics preset, from its name (memory → bytes, …P95 → seconds, …Rate/Errors → per second) */
 export const presetUnit = (preset: string): Unit => {
 	const p = preset.toLowerCase()
+	if (/network|diskio|io$/.test(p)) return 'bytesPerSecond'
 	if (/memory|bytes|rss|heap/.test(p)) return 'bytes'
 	if (/p\d\d|latency|duration|seconds/.test(p)) return 'seconds'
 	if (/rate|errors|requests|throughput/.test(p)) return 'perSecond'
 	if (/cpu/.test(p)) return 'cores'
 	if (/percent|ratio|usage/.test(p)) return 'percent'
 	return 'number'
+}
+
+/** The unit of a host preset (OpenTelemetry's system.* metrics: utilizations are ratios, I/O is bytes per second) */
+export const hostPresetUnit = (preset: string): Unit => {
+	const p = preset.toLowerCase()
+	if (/io$|network|throughput/.test(p)) return 'bytesPerSecond'
+	if (p === 'cpu' || /used|utilization|filesystem/.test(p)) return 'ratio'
+	if (/memory|swap|bytes/.test(p)) return 'bytes'
+	if (/load/.test(p)) return 'number'
+	return presetUnit(preset)
 }
 
 /** The sum of a service's instances (a service may run several) */

@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.2.0
+
+- Each connection shows `<ov-services>` (oversight-ui 0.3.0): services, resources and hosts; a service's detail with its
+  actions, resources, ports and dependencies.
+- A connection may name its oversight-ops (optional): the detail then shows the service's logs and metrics.
+
 ### 0.1.0 (2026-12-21)
 
 First version: connections to oversight daemons kept in the browser, the status of each one with `<ov-status>` and the

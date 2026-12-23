@@ -7,33 +7,29 @@ import type { Series } from './types.ts'
 const PALETTE = ['#2f6fde', '#2e9b5e', '#d99a1e', '#a35bd6', '#d64545', '#1f9aa8']
 export const seriesColor = (i: number) => `var(--ov-series-${(i % PALETTE.length) + 1}, ${PALETTE[i % PALETTE.length]})`
 
-const W = 560
-const H = 150
-const LEFT = 64
-const BOTTOM = 18
+const W = 1000
+const H = 300
 
-export const lineChart = (series: Series[], unit: Unit, empty: string, name = '') => {
+/** colors: one per series (else the palette); legend: false when the caller shows its own. The lines are an SVG stretched
+ * to the box (their stroke doesn't scale); the scale and the times are HTML, so the text stays sharp at any size. */
+export const lineChart = (series: Series[], unit: Unit, empty: string, name = '', options: { colors?: string[], legend?: boolean } = {}) => {
+	const colorOf = (i: number) => options.colors?.[i] ?? seriesColor(i)
 	const b = bounds(series)
 	if (!b) return html`<div class="muted chart-empty">${empty}</div>`
 	const names = seriesNames(series, name)
 	const ticks = [b.max, (b.max + b.min) / 2, b.min]
 	const times = [b.t0, (b.t0 + b.t1) / 2, b.t1]
-	const plotW = W - LEFT
-	const plotH = H - BOTTOM
 	return html`<div class="chart">
-		<svg viewBox="0 0 ${W} ${H}" role="img" aria-label=${name} preserveAspectRatio="none">
-			${ticks.map((v, i) => {
-				const y = (i / 2) * plotH
-				return svg`<line x1=${LEFT} x2=${W} y1=${y} y2=${y} class="grid"></line>
-					<text x=${LEFT - 6} y=${Math.min(Math.max(y + 4, 10), plotH)} text-anchor="end" class="axis">${formatValue(v, unit)}</text>`
-			})}
-			${times.map((t, i) => svg`<text x=${LEFT + (i / 2) * plotW} y=${H - 3} text-anchor=${i === 0 ? 'start' : i === 2 ? 'end' : 'middle'} class="axis">${clock(t)}</text>`)}
-			<g transform="translate(${LEFT},0)">
-				${series.map((s, i) => svg`<path d=${pathOf(s.points, b, plotW, plotH)} fill="none" stroke=${seriesColor(i)} stroke-width="1.6" vector-effect="non-scaling-stroke">
+		<div class="plot">
+			<div class="ticks">${ticks.map(v => html`<span>${formatValue(v, unit)}</span>`)}</div>
+			<svg viewBox="0 0 ${W} ${H}" role="img" aria-label=${name} preserveAspectRatio="none">
+				${[0, H / 2, H].map(y => svg`<line x1="0" x2=${W} y1=${y} y2=${y} class="grid"></line>`)}
+				${series.map((s, i) => svg`<path d=${pathOf(s.points, b, W, H)} fill="none" stroke=${colorOf(i)} stroke-width="1.7" vector-effect="non-scaling-stroke">
 					<title>${names[i]}: ${formatValue(s.points.at(-1)?.[1], unit)}</title></path>`)}
-			</g>
-		</svg>
-		${series.length > 1 ? html`<div class="legend">${series.slice(0, 12).map((s, i) => html`<span><i style="background:${seriesColor(i)}"></i>${names[i]} <b>${formatValue(s.points.at(-1)?.[1], unit)}</b></span>`)}</div>` : nothing}
+			</svg>
+			<span></span><div class="times">${times.map(t => html`<span>${clock(t)}</span>`)}</div>
+		</div>
+		${series.length > 1 && options.legend !== false ? html`<div class="legend">${series.slice(0, 12).map((s, i) => html`<span><i style="background:${colorOf(i)}"></i>${names[i]} <b>${formatValue(s.points.at(-1)?.[1], unit)}</b></span>`)}</div>` : nothing}
 	</div>`
 }
 
@@ -47,9 +43,12 @@ export const sparkline = (values: number[], color = seriesColor(0)) => {
 }
 
 export const CHART_STYLES = `
-	.chart svg { width: 100%; height: 150px; display: block; overflow: visible; }
+	.chart .plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: var(--ov-chart-height, 150px) auto; column-gap: 8px; row-gap: 3px; }
+	.chart .ticks { display: flex; flex-direction: column; justify-content: space-between; text-align: right; margin: -6px 0; }
+	.chart .ticks span, .chart .times span { color: var(--ov-muted, #6b7785); font-size: 11px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; line-height: 12px; }
+	.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
 	.chart .grid { stroke: var(--ov-border, #d9dee4); stroke-width: 1; vector-effect: non-scaling-stroke; }
-	.chart .axis { fill: var(--ov-muted, #6b7785); font-size: 10px; font-family: ui-monospace, monospace; }
+	.chart .times { display: flex; justify-content: space-between; }
 	.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin-top: 4px; }
 	.legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
 	.chart-empty { padding: 12px 0; }

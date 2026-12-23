@@ -1,8 +1,8 @@
-// <ov-services>: the element a portal includes for its services screen (docs/OVERSIGHT.md §12). Three tabs: Services
-// (the list by layer, <ov-status>), Resources (what each one uses now, <ov-resources>) and Hosts (<ov-hosts>); the
+// <ov-services>: the element a portal includes for its services screen (docs/OVERSIGHT.md §12). Four tabs: Services
+// (the list by layer, <ov-status>), Diagram (the graph, <ov-topology>), Resources (what each one uses now, <ov-resources>) and Hosts (<ov-hosts>); the
 // service picked in the first two opens next to the list (<ov-node>). Properties: api, opsApi (attribute ops-api, the
 // `oversight ops` for logs and metrics; without it the platform's logs only), getToken, lang, pollInterval (the list's,
-// ms), tab (services | resources | hosts). Below 900 px wide the detail goes under the list. Events: those of the
+// ms), tab (services | diagram | resources | hosts). Below 900 px wide the detail goes under the list. Events: those of the
 // elements, and ov-tab (detail: { tab }).
 import { LitElement, css, html, nothing } from 'lit'
 import type { TokenSource } from './client.ts'
@@ -12,9 +12,10 @@ import './ov-status.ts'
 import './ov-node.ts'
 import './ov-resources.ts'
 import './ov-hosts.ts'
+import './ov-topology.ts'
 
-export type Tab = 'services' | 'resources' | 'hosts'
-const TABS: Tab[] = ['services', 'resources', 'hosts']
+export type Tab = 'services' | 'diagram' | 'resources' | 'hosts'
+const TABS: Tab[] = ['services', 'diagram', 'resources', 'hosts']
 
 export class OvServices extends LitElement {
 	static override properties = {
@@ -41,8 +42,8 @@ export class OvServices extends LitElement {
 		nav button { padding: 6px 14px; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--ov-muted, #6b7785); font: inherit; cursor: pointer; margin-bottom: -1px; }
 		nav button.on { color: var(--ov-fg, #1f2933); border-bottom-color: var(--ov-accent, #2f6fde); font-weight: 600; }
 		.wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-		.wrap.open { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
-		.detail { border-left: 1px solid var(--ov-border, #d9dee4); padding-left: 16px; min-width: 0; }
+		.wrap.open { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); }
+		.detail { border-left: 1px solid var(--ov-border, #d9dee4); padding-left: 20px; min-width: 0; }
 		@media (max-width: 900px) {
 			.wrap.open { grid-template-columns: minmax(0, 1fr); }
 			.detail { border-left: none; padding-left: 0; border-top: 1px solid var(--ov-border, #d9dee4); padding-top: 12px; }
@@ -54,10 +55,13 @@ export class OvServices extends LitElement {
 	private list () {
 		switch (this.tab) {
 			case 'resources':
-				return html`<ov-resources .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
+				return html`<ov-resources .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<{ id: string }>) => this.pick(e.detail.id)}></ov-resources>`
+			case 'diagram':
+				return html`<ov-topology .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
+					.selected=${this.selected} @ov-select=${(e: CustomEvent<ServiceStatus | undefined>) => { this.selected = e.detail?.id }}></ov-topology>`
 			case 'hosts':
-				return html`<ov-hosts .api=${this.api} .lang=${this.lang} .getToken=${this.getToken}></ov-hosts>`
+				return html`<ov-hosts .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-hosts>`
 			default:
 				return html`<ov-status .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<ServiceStatus>) => this.pick(e.detail.id)}></ov-status>`

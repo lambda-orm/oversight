@@ -23,4 +23,4 @@ HEALTHCHECK --interval=30s --timeout=3s CMD ["/usr/local/bin/oversight", "health
 # the binary directly: SIGTERM reaches it, it stops between requests
 ENTRYPOINT ["/usr/local/bin/oversight"]
 CMD ["serve"]
-LABEL org.opencontainers.image.source="https://github.com/lambda-orm/oversight" org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.source="https://github.com/lambda-orm/oversight" org.opencontainers.image.licenses="Elastic-2.0"

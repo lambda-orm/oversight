@@ -16,7 +16,21 @@ const TEXTS = {
 		metrics: 'Metrics', noData: 'No data', of: 'of', received: 'in', sent: 'out', read: 'read', written: 'written',
 		services: 'Services', hosts: 'Hosts', host: 'Host', os: 'OS', kernel: 'Kernel', architecture: 'Architecture',
 		cpus: 'CPUs', runtime: 'Runtime', labels: 'Labels', total: 'Total', noHosts: 'No hosts', notRunning: 'Not running',
-		byCpu: 'by CPU', byMemory: 'by memory', used: 'used by the services'
+		byCpu: 'by CPU', byMemory: 'by memory', used: 'used by the services', observability: 'Observability',
+		hp_cpu: 'CPU', hp_load: 'Load (1, 5, 15 min)', hp_memory: 'Memory', hp_memoryUsed: 'Memory used', hp_swap: 'Swap',
+		hp_diskIo: 'Disk I/O', hp_filesystem: 'Filesystems (used)', hp_network: 'Network',
+		diagram: 'Diagram', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit', png: 'Download as PNG', arrange: 'Arrange',
+		arrangeHint: 'Drag the services; drag a link to bend it, double-click a bend to remove it.', lanesDown: 'Layers in rows',
+		lanesRight: 'Layers in columns', automatic: 'Automatic', save: 'Save', saved: 'Saved in layout.yaml',
+		savedLayout: 'Arranged (layout.yaml)', autoLayout: 'Arranged automatically', optionalLink: 'optional',
+		history: 'History', all: 'All', m_containerCpu: 'CPU (cores)', m_containerMemory: 'Memory', m_containerNetwork: 'Network (in + out)',
+		m_containerDiskIo: 'Disk I/O', m_httpRate: 'HTTP requests', m_httpErrors: 'HTTP 5xx errors', m_httpP95: 'HTTP latency p95',
+		m_cpu: 'CPU (process, OTLP)', m_memory: 'Memory (process, OTLP)', m_up: 'Up',
+		overview: 'Overview', traces: 'Traces', properties: 'Properties', workload: 'Workload', container: 'Container', name: 'Name',
+		ready: 'ready', notSupervised: 'not supervised', noOps: 'Needs an oversight-ops', minDuration: 'Minimum duration',
+		anyDuration: 'Any duration', errorsOnly: 'Errors only', tracesFound: 'traces', noTraces: 'No traces in this range',
+		time: 'Time', operation: 'Operation', duration: 'Duration', spans: 'Spans', status: 'Status', errorsShort: 'errors',
+		backToTraces: 'Traces', started: 'Started', offset: 'Offset', noTracesSource: 'No traces source', healthChecks: 'Health checks'
 	},
 	es: {
 		site: 'Sitio', stages: 'Stages', search: 'Buscar', refresh: 'Actualizar', loading: 'Cargando…', noServices: 'Sin servicios',
@@ -33,11 +47,39 @@ const TEXTS = {
 		metrics: 'Métricas', noData: 'Sin datos', of: 'de', received: 'entrada', sent: 'salida', read: 'leído', written: 'escrito',
 		services: 'Servicios', hosts: 'Hosts', host: 'Host', os: 'SO', kernel: 'Kernel', architecture: 'Arquitectura',
 		cpus: 'CPUs', runtime: 'Runtime', labels: 'Etiquetas', total: 'Total', noHosts: 'Sin hosts', notRunning: 'No está en marcha',
-		byCpu: 'por CPU', byMemory: 'por memoria', used: 'usado por los servicios'
+		byCpu: 'por CPU', byMemory: 'por memoria', used: 'usado por los servicios', observability: 'Observabilidad',
+		hp_cpu: 'CPU', hp_load: 'Carga (1, 5, 15 min)', hp_memory: 'Memoria', hp_memoryUsed: 'Memoria usada', hp_swap: 'Swap',
+		hp_diskIo: 'E/S de disco', hp_filesystem: 'Sistemas de archivos (usado)', hp_network: 'Red',
+		diagram: 'Diagrama', zoomIn: 'Acercar', zoomOut: 'Alejar', fit: 'Ajustar', png: 'Descargar como PNG', arrange: 'Acomodar',
+		arrangeHint: 'Arrastrá los servicios; arrastrá un enlace para doblarlo, doble clic en un quiebre para quitarlo.', lanesDown: 'Capas en filas',
+		lanesRight: 'Capas en columnas', automatic: 'Automático', save: 'Guardar', saved: 'Guardado en layout.yaml',
+		savedLayout: 'Acomodado (layout.yaml)', autoLayout: 'Acomodado automáticamente', optionalLink: 'opcional',
+		history: 'Histórico', all: 'Todos', m_containerCpu: 'CPU (núcleos)', m_containerMemory: 'Memoria', m_containerNetwork: 'Red (entrada + salida)',
+		m_containerDiskIo: 'E/S de disco', m_httpRate: 'Pedidos HTTP', m_httpErrors: 'Errores HTTP 5xx', m_httpP95: 'Latencia HTTP p95',
+		m_cpu: 'CPU (proceso, OTLP)', m_memory: 'Memoria (proceso, OTLP)', m_up: 'Arriba',
+		overview: 'Resumen', traces: 'Trazas', properties: 'Propiedades', workload: 'Carga', container: 'Contenedor', name: 'Nombre',
+		ready: 'listas', notSupervised: 'no supervisado', noOps: 'Necesita un oversight-ops', minDuration: 'Duración mínima',
+		anyDuration: 'Cualquier duración', errorsOnly: 'Solo errores', tracesFound: 'trazas', noTraces: 'Sin trazas en este rango',
+		time: 'Hora', operation: 'Operación', duration: 'Duración', spans: 'Spans', status: 'Estado', errorsShort: 'errores',
+		backToTraces: 'Trazas', started: 'Inicio', offset: 'Desde el inicio', noTracesSource: 'Sin fuente de trazas', healthChecks: 'Health checks'
 	}
 } as const
 
 export type TextKey = keyof typeof TEXTS.en
+
+/** A services' preset's title (`m_<preset>`), else its name */
+export const presetTitle = (lang: string, preset: string): string => {
+	const base = lang.split('-')[0] as keyof typeof TEXTS
+	const texts = (TEXTS[base] ?? TEXTS.en) as Record<string, string>
+	return texts[`m_${preset}`] ?? preset
+}
+
+/** A host preset's title (`hp_<preset>`), else its name */
+export const hostPresetTitle = (lang: string, preset: string): string => {
+	const base = lang.split('-')[0] as keyof typeof TEXTS
+	const texts = (TEXTS[base] ?? TEXTS.en) as Record<string, string>
+	return texts[`hp_${preset}`] ?? preset
+}
 
 export const t = (lang: string, key: TextKey): string => {
 	const base = lang.split('-')[0] as keyof typeof TEXTS

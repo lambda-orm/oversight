@@ -124,8 +124,44 @@ export interface Hosts {
 export interface TelemetrySources {
 	logs: string[]
 	metrics: Record<string, string[]>
+	/** The hosts' presets of the default metrics source */
+	hostPresets?: string[]
 	defaultLogs?: string | null
 	defaultMetrics?: string | null
+	traces?: string[]
+	defaultTraces?: string | null
+}
+
+/** One trace of a search (GET /v1/services/{id}/traces of oversight-ops) */
+export interface TraceSummary {
+	traceId: string
+	rootService: string
+	rootName: string
+	/** Unix ms */
+	startMs: number
+	durationMs: number
+	spans: number
+	errors: number
+}
+
+/** One span of a trace */
+export interface Span {
+	spanId: string
+	parentId?: string | null
+	service: string
+	name: string
+	kind: string
+	startMs: number
+	durationMs: number
+	error: boolean
+	statusMessage?: string | null
+	attributes: Record<string, string>
+}
+
+/** A whole trace (GET /v1/traces/{id}) */
+export interface Trace {
+	traceId: string
+	spans: Span[]
 }
 
 /** One entry of a telemetry backend's logs */
@@ -141,4 +177,48 @@ export interface TelemetryLog {
 export interface Series {
 	labels: Record<string, string>
 	points: [number, number][]
+}
+
+/** What the graph draws (`GET /v1/topology`) */
+export interface Topology {
+	site: string
+	layers: { id: string, name: Text, order: number, description?: Text }[]
+	nodes: TopologyNode[]
+	relations: TopologyRelation[]
+}
+
+export interface TopologyNode {
+	id: string
+	/** service, hardware, device, host, external */
+	kind: string
+	name: string
+	site: string
+	layer?: string | null
+	group?: string | null
+	icon?: string | null
+	criticality?: string | null
+	supervised: boolean
+	derivesFrom?: string | null
+}
+
+export interface TopologyRelation {
+	from: string
+	to: string
+	label?: string | null
+	kind: 'calls' | 'reads' | 'writes' | 'publishes'
+	required: boolean
+}
+
+/** A view's layout of the graph, as kept in oversight's layout.yaml (`/v1/layouts/{view}`) */
+export interface TopologyLayout {
+	/** Where the layers go: right (columns, default) or down (rows) */
+	direction?: 'right' | 'down'
+	/** The layers' order, if not the catalog's */
+	layers?: string[]
+	/** Nodes not drawn */
+	hidden?: string[]
+	/** Each node's place, [x, y] */
+	nodes?: Record<string, [number, number]>
+	/** A link's bends, `from>to` */
+	links?: Record<string, { vertices: [number, number][] }>
 }

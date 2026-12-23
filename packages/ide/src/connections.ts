@@ -4,6 +4,8 @@ export interface Connection {
 	id: string
 	name: string
 	url: string
+	/** Its oversight-ops (logs and metrics), as the backend reaches it */
+	opsUrl?: string
 	remember: boolean
 }
 

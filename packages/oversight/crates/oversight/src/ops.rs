@@ -8,6 +8,14 @@
 //! - `GET /v1/services/{id}/logs?since=SECS&limit=N&contains=TEXT`: the service's logs, oldest first.
 //! - `GET /v1/services/{id}/metrics`: the presets its metrics source answers.
 //! - `GET /v1/services/{id}/metrics/{preset}?range=SECS&step=SECS`: one preset over the last `range`.
+//! - `GET /v1/services/{id}/traces?since=SECS&limit=N&errors=true&minDurationMs=MS&operation=TEXT&health=false`: the
+//!   latest traces a service took part in, newest first (its traces source: `tempo`); `health=false` leaves out health
+//!   checks.
+//! - `GET /v1/traces/{traceId}`: one trace, whole (spans by start, ids in hex).
+//! - `GET /v1/metrics/{preset}?services=ID,ID&range=SECS&step=SECS`: one preset of several services, to compare them
+//!   (each asked of its own source, in parallel; each series labelled `service`; `errors`: who couldn't answer).
+//! - `GET /v1/hosts/{id}/metrics`, `GET /v1/hosts/{id}/metrics/{preset}?range=SECS&step=SECS`: the same of a host
+//!   (`hostPresets` of the default metrics source; the host's `system.*` metrics, by `host.name` = the host's id).
 //!
 //! Permission `telemetry` (§6.3); the credentials are the scenario's `auth`, as for `serve`.
 use std::path::PathBuf;
@@ -24,6 +32,7 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:9481";
 pub fn registry() -> TelemetryRegistry {
     TelemetryRegistry::default()
         .with(Box::new(oversight_telemetry::LokiFactory))
+        .with(Box::new(oversight_telemetry::TempoFactory))
         .with(Box::new(
             oversight_telemetry::PrometheusFactory::prometheus(),
         ))
@@ -82,7 +91,7 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     eprintln!("oversight ops: {} on http://{listen}", config.display());
-    listen_on(&listen, move |method, url, authorization| {
+    listen_on(&listen, move |method, url, authorization, _body| {
         route(&telemetry, &auth, method, url, authorization)
     })
 }
@@ -99,7 +108,7 @@ fn route(
     // the id `<site>/<name>` may come decoded: what lies between `services/` and the operation
     if decoded.len() > 3 && decoded[0] == "v1" && decoded[1] == "services" {
         let n = decoded.len();
-        let end = if decoded[n - 1] == "logs" || decoded[n - 1] == "metrics" {
+        let end = if ["logs", "metrics", "traces"].contains(&decoded[n - 1].as_str()) {
             n - 1
         } else if decoded[n - 2] == "metrics" {
             n - 2
@@ -155,6 +164,52 @@ fn route(
                 &caller,
             )
             .map(|s| json!({ "series": s })),
+        ["v1", "services", id, "traces"] => telemetry
+            .traces(
+                &decode(id),
+                number("since").unwrap_or(3600),
+                number("limit").unwrap_or(40) as u32,
+                oversight_application::TraceFilter {
+                    errors_only: param(query, "errors").is_some_and(|v| v == "true" || v == "1"),
+                    min_duration_ms: number("minDurationMs"),
+                    operation: param(query, "operation").map(decode),
+                    skip_health: param(query, "health").is_some_and(|v| v == "false" || v == "0"),
+                },
+                &caller,
+            )
+            .map(|list| json!({ "traces": list })),
+        ["v1", "traces", trace] => telemetry.trace(trace, &caller).and_then(|t| to_json(&t)),
+        ["v1", "metrics", preset] => {
+            let ids: Vec<String> = param(query, "services")
+                .map(decode)
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            telemetry
+                .compare(
+                    &ids,
+                    preset,
+                    number("range").unwrap_or(3600),
+                    number("step"),
+                    &caller,
+                )
+                .map(|(series, errors)| json!({ "series": series, "errors": errors }))
+        }
+        ["v1", "hosts", _, "metrics"] => telemetry
+            .sources(&caller)
+            .map(|s| json!({ "presets": s.host_presets })),
+        ["v1", "hosts", host, "metrics", preset] => telemetry
+            .host_metrics(
+                host,
+                preset,
+                number("range").unwrap_or(3600),
+                number("step"),
+                &caller,
+            )
+            .map(|s| json!({ "series": s })),
         _ => return (404, json!({ "error": "not found" })),
     };
     match result {
@@ -197,5 +252,28 @@ mod tests {
         // an unknown service
         let (status, _) = route(&t, &auth, &get, "/v1/services/nope/logs", Some("Bearer t"));
         assert_eq!(status, 404);
+        // a comparison: who can't answer is told apart, the rest go on
+        let (status, body) = route(
+            &t,
+            &auth,
+            &get,
+            "/v1/metrics/cpu?services=nope%2Cother&range=600",
+            Some("Bearer t"),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["series"].as_array().map(Vec::len), Some(0));
+        assert!(body["errors"].get("nope").is_some() && body["errors"].get("other").is_some());
+        // a service's traces: the id `site/name` decoded or not reaches the use case (no traces source here)
+        for url in [
+            "/v1/services/s%2Fnope/traces",
+            "/v1/services/s/nope/traces?since=600",
+        ] {
+            let (status, body) = route(&t, &auth, &get, url, Some("Bearer t"));
+            assert_ne!(body["error"], "not found", "{url}");
+            assert!(
+                status == 404 || status == 501 || status == 409,
+                "{url}: {status} {body}"
+            );
+        }
     }
 }

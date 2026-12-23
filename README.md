@@ -53,4 +53,6 @@ Releases: [DEPLOY.md](DEPLOY.md). Icons: `python3 scripts/icons/make-icons.py`.
 
 ## License
 
-[MIT](LICENSE). Everything it includes or links is compatible with MIT (permissive licences; nothing copyleft linked).
+[Elastic License 2.0](LICENSE) (ELv2), as λORM: source-available: you may use, modify and redistribute it for free, also in commercial products and in
+production, but you may not provide it to third parties as a hosted or managed service. To offer it as a managed
+service, contact the author (flaviolrita@proton.me). Everything it includes or links is under permissive licences (nothing copyleft linked).

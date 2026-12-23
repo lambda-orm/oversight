@@ -11,6 +11,9 @@
 //! - `GET /v1/services/{id}/stats`, `GET /v1/stats`: what the running
 //!   instances use now, one service or all (`read`).
 //! - `GET /v1/hosts`: the platforms' hosts or nodes (§6.6, `read`).
+//! - `GET|PUT|DELETE /v1/layouts/{view}`: the graph's layout of a view (`read` / `layout`), all in one YAML document,
+//!   `--layout FILE` (`OVERSIGHT_LAYOUT`), by default `layout.yaml` in `--state DIR`.
+//! - `GET /v1/topology`: what the graph draws — the layers in order, the nodes and their relations (`read`).
 //!
 //! Every request but health carries its credential (`auth`, src/auth.rs).
 //! No async runtime (§13): a few threads answer, requests are short. It
@@ -23,7 +26,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Oversight};
+use oversight_application::{AppError, Layouts, Oversight};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -37,6 +40,10 @@ pub fn run(args: &[String]) -> ExitCode {
         std::env::var("OVERSIGHT_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let mut read_only = false;
     let mut state = std::env::var("OVERSIGHT_STATE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let mut layout = std::env::var("OVERSIGHT_LAYOUT")
         .ok()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
@@ -54,6 +61,10 @@ pub fn run(args: &[String]) -> ExitCode {
             "--state" => match it.next() {
                 Some(f) => state = Some(PathBuf::from(f)),
                 None => return super::usage("--state needs a directory"),
+            },
+            "--layout" => match it.next() {
+                Some(f) => layout = Some(PathBuf::from(f)),
+                None => return super::usage("--layout needs a file"),
             },
             "--read-only" => read_only = true,
             other => return super::usage(&format!("unknown option {other}")),
@@ -74,19 +85,33 @@ pub fn run(args: &[String]) -> ExitCode {
         config.display(),
         if read_only { " (read-only)" } else { "" }
     );
-    listen_on(&listen, move |method, url, authorization| {
-        route(&oversight, &auth, method, url, authorization)
+    let store: Box<dyn oversight_application::LayoutStore> = match (&layout, &state) {
+        (Some(file), _) => Box::new(oversight_application::FileLayoutStore::at(file)),
+        (None, Some(dir)) => Box::new(oversight_application::FileLayoutStore::new(dir)),
+        (None, None) => Box::new(oversight_application::MemoryLayoutStore::default()),
+    };
+    let layouts = Layouts::new(store, read_only);
+    listen_on(&listen, move |method, url, authorization, body| {
+        if url.starts_with("/v1/layouts/") {
+            layout_route(&layouts, &auth, method, url, authorization, body)
+        } else {
+            route(&oversight, &auth, method, url, authorization)
+        }
     })
 }
 
 /// What answers a request: (method, url, Authorization) → status and body.
-pub type Handler = dyn Fn(&tiny_http::Method, &str, Option<&str>) -> (u16, Value) + Send + Sync;
+pub type Handler =
+    dyn Fn(&tiny_http::Method, &str, Option<&str>, &[u8]) -> (u16, Value) + Send + Sync;
+
+/// The most a request's body may weigh (a layout).
+const MAX_BODY: usize = oversight_application::MAX_LAYOUT_BYTES + 1024;
 
 /// Answers on `listen` with a few threads until SIGTERM/SIGINT: each request
-/// is `handler(method, url, Authorization)` → status and JSON body.
+/// is `handler(method, url, Authorization, body)` → status and JSON body.
 pub fn listen_on<F>(listen: &str, handler: F) -> ExitCode
 where
-    F: Fn(&tiny_http::Method, &str, Option<&str>) -> (u16, Value) + Send + Sync + 'static,
+    F: Fn(&tiny_http::Method, &str, Option<&str>, &[u8]) -> (u16, Value) + Send + Sync + 'static,
 {
     let server = match tiny_http::Server::http(listen) {
         Ok(s) => Arc::new(s),
@@ -212,6 +237,7 @@ fn route(
     let result = match parts.as_slice() {
         ["v1", "whoami"] if get => Ok(json!({ "permissions": caller.permissions })),
         ["v1", "status"] if get => to_json(&oversight.status(&caller)),
+        ["v1", "topology"] if get => oversight.topology(&caller).and_then(|t| to_json(&t)),
         ["v1", "hosts"] if get => {
             let (hosts, errors) = oversight.hosts();
             Ok(json!({
@@ -257,6 +283,45 @@ fn route(
             return (405, json!({ "error": "method not allowed" }));
         }
         _ => return (404, json!({ "error": "not found" })),
+    };
+    match result {
+        Ok(v) => (200, v),
+        Err(e) => (code(&e), json!({ "error": e.to_string() })),
+    }
+}
+
+/// `GET|PUT|DELETE /v1/layouts/{view}`: a view's layout of the graph (`read` / `layout`).
+fn layout_route(
+    layouts: &Layouts,
+    auth: &Auth,
+    method: &tiny_http::Method,
+    url: &str,
+    authorization: Option<&str>,
+    body: &[u8],
+) -> (u16, Value) {
+    let path = url.split_once('?').map_or(url, |(p, _)| p);
+    let view = decode(
+        path.trim_start_matches("/v1/layouts/")
+            .trim_end_matches('/'),
+    );
+    let caller = match auth.caller(authorization) {
+        Ok(c) => c,
+        Err(r) => return (r.0, json!({ "error": r.1 })),
+    };
+    let result = match method {
+        tiny_http::Method::Get => layouts
+            .get(&view, &caller)
+            .map(|l| json!({ "view": view, "layout": l })),
+        tiny_http::Method::Put => match serde_json::from_slice::<Value>(body) {
+            Ok(layout) => layouts
+                .put(&view, &layout, &caller)
+                .map(|()| json!({ "ok": true, "view": view })),
+            Err(e) => Err(AppError::Invalid(format!("the layout isn't JSON: {e}"))),
+        },
+        tiny_http::Method::Delete => layouts
+            .delete(&view, &caller)
+            .map(|()| json!({ "ok": true, "view": view })),
+        _ => return (405, json!({ "error": "GET, PUT or DELETE" })),
     };
     match result {
         Ok(v) => (200, v),
@@ -313,13 +378,28 @@ pub fn code(e: &AppError) -> u16 {
     }
 }
 
-fn answer(handler: &Handler, request: tiny_http::Request) {
+fn answer(handler: &Handler, mut request: tiny_http::Request) {
+    use std::io::Read;
     let authorization = request
         .headers()
         .iter()
         .find(|h| h.field.equiv("Authorization"))
         .map(|h| h.value.as_str().to_owned());
-    let (code, body) = handler(request.method(), request.url(), authorization.as_deref());
+    let mut input = Vec::new();
+    let read = request
+        .as_reader()
+        .take(MAX_BODY as u64 + 1)
+        .read_to_end(&mut input);
+    let (code, body) = match read {
+        Err(e) => (400, json!({ "error": format!("body: {e}") })),
+        Ok(_) if input.len() > MAX_BODY => (413, json!({ "error": "body too large" })),
+        Ok(_) => handler(
+            request.method(),
+            request.url(),
+            authorization.as_deref(),
+            &input,
+        ),
+    };
     let mut response = tiny_http::Response::from_string(body.to_string()).with_status_code(code);
     for (k, v) in [
         ("Content-Type", "application/json"),
@@ -450,6 +530,79 @@ mod tests {
         assert_eq!(
             (code, who["permissions"].as_array().map(Vec::len)),
             (200, Some(3))
+        );
+    }
+
+    #[test]
+    fn layouts_by_view() {
+        let layouts = Layouts::new(
+            Box::new(oversight_application::MemoryLayoutStore::default()),
+            false,
+        );
+        let auth = Auth::from(&json!({"credentials": {
+            "editor": {"adapter": "token", "token": "e", "grant": ["read", "layout"]},
+            "viewer": {"adapter": "token", "token": "v", "grant": ["read"]}
+        }}))
+        .unwrap();
+        let (get, put) = (tiny_http::Method::Get, tiny_http::Method::Put);
+        let body = br#"{"nodes":{"cloud/a":[1,2]}}"#;
+        let (code, v) = layout_route(
+            &layouts,
+            &auth,
+            &get,
+            "/v1/layouts/layers",
+            Some("Bearer v"),
+            b"",
+        );
+        assert_eq!((code, &v["layout"]), (200, &Value::Null));
+        assert_eq!(
+            layout_route(
+                &layouts,
+                &auth,
+                &put,
+                "/v1/layouts/layers",
+                Some("Bearer v"),
+                body
+            )
+            .0,
+            403
+        );
+        assert_eq!(
+            layout_route(
+                &layouts,
+                &auth,
+                &put,
+                "/v1/layouts/layers",
+                Some("Bearer e"),
+                body
+            )
+            .0,
+            200
+        );
+        let (_, v) = layout_route(
+            &layouts,
+            &auth,
+            &get,
+            "/v1/layouts/layers",
+            Some("Bearer v"),
+            b"",
+        );
+        assert_eq!(v["layout"]["nodes"]["cloud/a"][0], 1);
+        assert_eq!(
+            layout_route(
+                &layouts,
+                &auth,
+                &put,
+                "/v1/layouts/layers",
+                Some("Bearer e"),
+                b"{x"
+            )
+            .0,
+            400
+        );
+        assert_eq!(
+            layout_route(&layouts, &auth, &get, "/v1/layouts/layers", None, b"").0,
+            401
         );
     }
 }

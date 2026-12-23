@@ -138,6 +138,77 @@ impl Oversight {
     }
 
     /// One read per platform (§6.7), every service of the catalog.
+    /// What the graph draws (§12): the layers in order, every node (services, and the hosts, devices and externals
+    /// they relate to) with its layer, and the relations between them. States come from `status`.
+    pub fn topology(&self, caller: &Caller) -> AppResult<Topology> {
+        if !caller.local && !caller.may("read") {
+            return Err(AppError::Forbidden("topology: permission `read`".into()));
+        }
+        let c = &self.catalog;
+        let layer = |l: Option<&str>, g: Option<&str>| c.layer_of(l, g).map(|l| l.id.clone());
+        let mut nodes = vec![];
+        let mut relations = vec![];
+        let mut relate = |from: &NodeId, list: &[oversight_domain::Relation]| {
+            for r in list {
+                relations.push(TopologyRelation {
+                    from: from.to_string(),
+                    to: r.to.to_string(),
+                    label: r.label.clone(),
+                    kind: r.kind,
+                    required: r.required,
+                });
+            }
+        };
+        for s in c.services.values() {
+            nodes.push(TopologyNode {
+                id: s.id.to_string(),
+                kind: "service".into(),
+                name: s.id.name.clone(),
+                site: s.id.site.clone(),
+                layer: layer(s.layer.as_deref(), s.group.as_deref()),
+                group: s.group.clone(),
+                icon: s.icon.clone(),
+                criticality: s.criticality.clone(),
+                supervised: s.supervised,
+                derives_from: None,
+            });
+            relate(&s.id, &s.relations);
+        }
+        for n in c.nodes.values() {
+            nodes.push(TopologyNode {
+                id: n.id.to_string(),
+                kind: serde_json::to_value(n.kind)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                name: n.id.name.clone(),
+                site: n.id.site.clone(),
+                layer: layer(n.layer.as_deref(), None),
+                group: None,
+                icon: n.icon.clone(),
+                criticality: None,
+                supervised: false,
+                derives_from: n.derives_from.as_ref().map(ToString::to_string),
+            });
+            relate(&n.id, &n.relations);
+        }
+        Ok(Topology {
+            site: c.site.clone(),
+            layers: c
+                .layers
+                .iter()
+                .map(|l| TopologyLayer {
+                    id: l.id.clone(),
+                    name: l.name.clone(),
+                    order: l.order,
+                    description: l.description.clone(),
+                })
+                .collect(),
+            nodes,
+            relations,
+        })
+    }
+
     pub fn status(&self, caller: &Caller) -> Status {
         let (snapshots, platform_errors) = self.read();
         let desired = self.desired();
@@ -700,4 +771,49 @@ fn control<'a>(p: &'a Platform, op: &str) -> AppResult<&'a dyn crate::ports::Wor
         op: op.to_owned(),
         reason: format!("platform `{}` has no control", p.name),
     })
+}
+
+/// What the graph draws (`GET /v1/topology`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Topology {
+    pub site: String,
+    pub layers: Vec<TopologyLayer>,
+    pub nodes: Vec<TopologyNode>,
+    pub relations: Vec<TopologyRelation>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyLayer {
+    pub id: String,
+    pub name: oversight_domain::Text,
+    pub order: i64,
+    pub description: oversight_domain::Text,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyNode {
+    pub id: String,
+    /// `service`, `hardware`, `device`, `host`, `external`.
+    pub kind: String,
+    pub name: String,
+    pub site: String,
+    pub layer: Option<String>,
+    pub group: Option<String>,
+    pub icon: Option<String>,
+    pub criticality: Option<String>,
+    pub supervised: bool,
+    pub derives_from: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyRelation {
+    pub from: String,
+    pub to: String,
+    pub label: Option<String>,
+    pub kind: oversight_domain::RelationKind,
+    pub required: bool,
 }

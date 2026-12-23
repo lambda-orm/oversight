@@ -1,6 +1,6 @@
 //! Telemetry adapters (docs/OVERSIGHT.md §7.3): each speaks one backend's HTTP query API, never links its code.
-//! Built so far: `loki` (logs) and `prometheus` (metrics; VictoriaMetrics, Mimir and Thanos answer the same API, so
-//! `victoriametrics` is the same adapter). A source's block (§7.1):
+//! Built so far: `loki` (logs), `prometheus` (metrics; VictoriaMetrics, Mimir and Thanos answer the same API, so
+//! `victoriametrics` is the same adapter) and `tempo` (traces: TraceQL search, a trace by id). A source's block (§7.1):
 //!
 //! - `url`: `http://host:port[/prefix]` (no TLS: the environment's internal network, §8);
 //! - `headers`: sent with each query (an empty value is left out: `X-Scope-OrgID: "${tenant:}"`);
@@ -10,13 +10,14 @@
 //! - `scope`: labels always added to the filter;
 //! - logs: `maxLines`; metrics: `presets`, the name of a set in `observability.presets` (`promql`) whose queries take
 //!   `{{matchers}}` and `{{window}}` (four steps, never under `minWindow`, default `5m`: a rate needs two samples, and
-//!   metrics pushed by OTLP come once a minute).
+//!   metrics pushed by OTLP come once a minute); `hostPresets`, the same of a host (OpenTelemetry's `system.*` metrics,
+//!   found by `host.name`).
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oversight_application::{
-    AppError, AppResult, LogQuery, LogSource, MetricQuery, MetricSource, Selector, Series,
-    TelemetryFactory, TelemetryLog,
+    AppError, AppResult, LogQuery, LogSource, MetricQuery, MetricSource, Selector, Series, Span,
+    TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary,
 };
 use oversight_http::{self as http, Endpoint};
 use serde_json::{Map, Value};
@@ -363,24 +364,13 @@ impl TelemetryFactory for PrometheusFactory {
         } else {
             "http://prometheus:9090"
         };
-        let set = match s.get("presets") {
-            None => BTreeMap::new(),
-            Some(Value::String(set)) => match presets.get(set).and_then(Value::as_object) {
-                Some(m) => m
-                    .iter()
-                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                    .collect(),
-                None => {
-                    return Some(Err(format!(
-                        "presets `{set}` isn't in observability.presets"
-                    )));
-                }
-            },
-            Some(Value::Object(m)) => m
-                .iter()
-                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                .collect(),
-            Some(other) => return Some(Err(format!("presets `{other}`: a set's name or a map"))),
+        let set = match preset_set(s, "presets", presets) {
+            Ok(set) => set,
+            Err(e) => return Some(Err(e)),
+        };
+        let host_set = match preset_set(s, "hostPresets", presets) {
+            Ok(set) => set,
+            Err(e) => return Some(Err(e)),
         };
         let min_window = match s.get("minWindow") {
             None => 300,
@@ -393,15 +383,40 @@ impl TelemetryFactory for PrometheusFactory {
             Box::new(Prometheus {
                 backend: b,
                 presets: set,
+                host_presets: host_set,
                 min_window,
             }) as Box<dyn MetricSource>
         }))
     }
 }
 
+/// A source's set of presets (`presets`, `hostPresets`): a set's name in `observability.presets`, or the map itself.
+fn preset_set(
+    s: &Map<String, Value>,
+    key: &str,
+    presets: &Map<String, Value>,
+) -> Result<BTreeMap<String, String>, String> {
+    let strings = |m: &Map<String, Value>| {
+        m.iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+            .collect()
+    };
+    match s.get(key) {
+        None => Ok(BTreeMap::new()),
+        Some(Value::String(set)) => presets
+            .get(set)
+            .and_then(Value::as_object)
+            .map(strings)
+            .ok_or_else(|| format!("{key} `{set}` isn't in observability.presets")),
+        Some(Value::Object(m)) => Ok(strings(m)),
+        Some(other) => Err(format!("{key} `{other}`: a set's name or a map")),
+    }
+}
+
 struct Prometheus {
     backend: Backend,
     presets: BTreeMap<String, String>,
+    host_presets: BTreeMap<String, String>,
     /// Seconds.
     min_window: u64,
 }
@@ -428,9 +443,17 @@ impl MetricSource for Prometheus {
         self.presets.keys().cloned().collect()
     }
 
+    fn host_presets(&self) -> Vec<String> {
+        self.host_presets.keys().cloned().collect()
+    }
+
     fn query(&self, q: &MetricQuery) -> AppResult<Vec<Series>> {
-        let template = self
-            .presets
+        let set = if q.host {
+            &self.host_presets
+        } else {
+            &self.presets
+        };
+        let template = set
             .get(&q.preset)
             .ok_or_else(|| AppError::NotFound(format!("preset `{}`", q.preset)))?;
         let end = now().as_secs();
@@ -473,6 +496,272 @@ fn prometheus_series(v: &Value) -> Vec<Series> {
                 .collect(),
         })
         .collect()
+}
+
+// ---------------------------------------------------------------- tempo
+
+pub struct TempoFactory;
+
+impl TelemetryFactory for TempoFactory {
+    fn adapter(&self) -> &'static str {
+        "tempo"
+    }
+
+    fn traces(
+        &self,
+        name: &str,
+        s: &Map<String, Value>,
+    ) -> Option<Result<Box<dyn TraceSource>, String>> {
+        Some(
+            Backend::from(name, s, "http://tempo:3200")
+                .map(|backend| Box::new(Tempo { backend }) as Box<dyn TraceSource>),
+        )
+    }
+}
+
+struct Tempo {
+    backend: Backend,
+}
+
+impl Tempo {
+    /// The TraceQL of a search: the service's attributes (`fields`: `service.name: resource.service.name`), and the
+    /// filters asked for.
+    fn traceql(&self, q: &TraceQuery) -> String {
+        let mut conditions: Vec<String> = self
+            .backend
+            .labels(&q.selector)
+            .iter()
+            .map(|(k, v)| format!("{k}={}", quoted(v)))
+            .collect();
+        if q.errors_only {
+            conditions.push("status = error".into());
+        }
+        if let Some(ms) = q.min_duration_ms {
+            conditions.push(format!("duration >= {ms}ms"));
+        }
+        if let Some(op) = &q.operation {
+            conditions.push(format!(
+                "name =~ {}",
+                quoted(&format!("(?i).*{}.*", regex_escape(op)))
+            ));
+        }
+        if q.skip_health {
+            // the root span's name says what was asked: health checks out
+            conditions
+                .push(r#"trace:rootName !~ "(?i).*(/health|/ready|/live|healthcheck).*""#.into());
+        }
+        format!("{{ {} }}", conditions.join(" && "))
+    }
+}
+
+impl TraceSource for Tempo {
+    fn search(&self, q: &TraceQuery) -> AppResult<Vec<TraceSummary>> {
+        let end = now().as_secs();
+        let start = end.saturating_sub(q.since_secs);
+        let v = self.backend.get(&format!(
+            "/api/search?q={}&start={start}&end={end}&limit={}&spss=1",
+            http::encode(&self.traceql(q)),
+            q.limit
+        ))?;
+        Ok(tempo_summaries(&v))
+    }
+
+    fn trace(&self, id: &str) -> AppResult<Trace> {
+        let v = self.backend.get(&format!("/api/traces/{id}"))?;
+        Ok(tempo_trace(id, &v))
+    }
+}
+
+fn number_of(v: Option<&Value>) -> f64 {
+    match v {
+        Some(Value::String(s)) => s.parse().unwrap_or(0.0),
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
+        _ => 0.0,
+    }
+}
+
+/// Text as a literal inside a regular expression.
+fn regex_escape(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| {
+            let special = "\\.+*?()|[]{}^$".contains(c);
+            special.then_some('\\').into_iter().chain([c])
+        })
+        .collect()
+}
+
+/// Tempo's search answer as summaries (its root, its size, its errors by `serviceStats`).
+fn tempo_summaries(v: &Value) -> Vec<TraceSummary> {
+    v.get("traces")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            let stats = t.get("serviceStats").and_then(Value::as_object);
+            let sum = |key: &str| {
+                stats
+                    .into_iter()
+                    .flatten()
+                    .map(|(_, s)| number_of(s.get(key)) as u32)
+                    .sum()
+            };
+            let text = |key: &str| t.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
+            // under a millisecond Tempo leaves durationMs out: the longest span found tells it
+            let longest = t
+                .get("spanSets")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .chain(t.get("spanSet"))
+                .flat_map(|set| {
+                    set.get("spans")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                })
+                .map(|sp| number_of(sp.get("durationNanos")) / 1e6)
+                .fold(0.0, f64::max);
+            let duration = number_of(t.get("durationMs"));
+            TraceSummary {
+                // Tempo drops leading zeros: an id is 32 hex digits
+                trace_id: format!("{:0>32}", text("traceID")),
+                root_service: text("rootServiceName"),
+                root_name: text("rootTraceName"),
+                start_ms: number_of(t.get("startTimeUnixNano")) / 1e6,
+                duration_ms: if duration > 0.0 { duration } else { longest },
+                spans: sum("spanCount"),
+                errors: sum("errorCount"),
+            }
+        })
+        .collect()
+}
+
+/// An OTLP/JSON trace (Tempo's `batches`, or `resourceSpans`) as spans by start; ids as hex.
+fn tempo_trace(id: &str, v: &Value) -> Trace {
+    let mut spans = vec![];
+    let batches = v
+        .get("batches")
+        .or_else(|| v.get("resourceSpans"))
+        .or_else(|| v.pointer("/trace/resourceSpans"))
+        .and_then(Value::as_array);
+    for b in batches.into_iter().flatten() {
+        let resource = attributes(b.pointer("/resource/attributes"));
+        let service = resource.get("service.name").cloned().unwrap_or_default();
+        let scopes = b
+            .get("scopeSpans")
+            .or_else(|| b.get("instrumentationLibrarySpans"))
+            .and_then(Value::as_array);
+        for scope in scopes.into_iter().flatten() {
+            for sp in scope
+                .get("spans")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let start = number_of(sp.get("startTimeUnixNano"));
+                let end = number_of(sp.get("endTimeUnixNano"));
+                let code = sp.pointer("/status/code");
+                let error = matches!(code, Some(Value::String(c)) if c.ends_with("ERROR"))
+                    || matches!(code, Some(Value::Number(n)) if n.as_u64() == Some(2));
+                let kind = sp
+                    .get("kind")
+                    .map(|k| match k {
+                        Value::String(k) => k.trim_start_matches("SPAN_KIND_").to_ascii_lowercase(),
+                        Value::Number(n) => match n.as_u64() {
+                            Some(2) => "server",
+                            Some(3) => "client",
+                            Some(4) => "producer",
+                            Some(5) => "consumer",
+                            _ => "internal",
+                        }
+                        .to_owned(),
+                        _ => String::new(),
+                    })
+                    .unwrap_or_default();
+                spans.push(Span {
+                    span_id: hex_id(sp.get("spanId")),
+                    parent_id: Some(hex_id(sp.get("parentSpanId"))).filter(|p| !p.is_empty()),
+                    service: service.clone(),
+                    name: sp
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    kind,
+                    start_ms: start / 1e6,
+                    duration_ms: (end - start).max(0.0) / 1e6,
+                    error,
+                    status_message: sp
+                        .pointer("/status/message")
+                        .and_then(Value::as_str)
+                        .filter(|m| !m.is_empty())
+                        .map(str::to_owned),
+                    attributes: attributes(sp.get("attributes")),
+                });
+            }
+        }
+    }
+    spans.sort_by(|a, b| a.start_ms.total_cmp(&b.start_ms));
+    Trace {
+        trace_id: id.to_owned(),
+        spans,
+    }
+}
+
+/// OTLP's `[{key, value: {stringValue|intValue|…}}]` as text.
+fn attributes(v: Option<&Value>) -> BTreeMap<String, String> {
+    v.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let key = a.get("key")?.as_str()?.to_owned();
+            let value = a.get("value")?.as_object()?.values().next()?;
+            let text = match value {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            Some((key, text))
+        })
+        .collect()
+}
+
+/// An OTLP/JSON id: hex as it is, else base64 (Tempo's) as hex.
+fn hex_id(v: Option<&Value>) -> String {
+    let Some(text) = v.and_then(Value::as_str) else {
+        return String::new();
+    };
+    if (text.len() == 16 || text.len() == 32) && text.chars().all(|c| c.is_ascii_hexdigit()) {
+        return text.to_ascii_lowercase();
+    }
+    base64(text)
+        .map(|bytes| bytes.iter().map(|b| format!("{b:02x}")).collect())
+        .unwrap_or_else(|| text.to_owned())
+}
+
+/// Standard base64 (with or without padding) to bytes.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let mut out = vec![];
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes().filter(|c| *c != b'=') {
+        acc = (acc << 6) | value(c)?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -578,11 +867,13 @@ mod tests {
             backend: Backend::from("p", &Map::new(), "http://prometheus:9090")
                 .unwrap_or_else(|e| panic!("{e}")),
             presets: BTreeMap::new(),
+            host_presets: BTreeMap::new(),
             min_window: 60,
         };
         let q = MetricQuery {
             selector: selector(),
             preset: "rate".into(),
+            host: false,
             range_secs: 3600,
             step_secs: 30,
         };
@@ -594,6 +885,18 @@ mod tests {
             f.metrics("prom", &settings(json!({ "presets": "nope" })), &presets),
             Some(Err(_))
         ));
+        let with_host = match f.metrics(
+            "prom",
+            &settings(
+                json!({ "presets": "promql", "hostPresets": { "load": "x{ {{matchers}} }" } }),
+            ),
+            &presets,
+        ) {
+            Some(Ok(s)) => s,
+            _ => panic!("no source"),
+        };
+        assert_eq!(with_host.host_presets(), ["load"]);
+        assert!(source.host_presets().is_empty());
     }
 
     #[test]
@@ -604,5 +907,90 @@ mod tests {
         let s = prometheus_series(&v);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].points, [(1.0, 2.5), (3.0, 4.0)]);
+    }
+
+    #[test]
+    fn tempo_search_and_trace() {
+        let f = TempoFactory;
+        let src = f.traces(
+            "t",
+            &settings(json!({ "fields": { "service.name": "resource.service.name" } })),
+        );
+        assert!(matches!(src, Some(Ok(_))));
+        let t = Tempo {
+            backend: Backend::from(
+                "t",
+                &settings(json!({ "fields": { "service.name": "resource.service.name" } })),
+                "http://tempo:3200",
+            )
+            .unwrap_or_else(|e| panic!("{e}")),
+        };
+        let q = TraceQuery {
+            selector: Selector {
+                attributes: BTreeMap::from([("service.name".into(), "api".into())]),
+            },
+            since_secs: 3600,
+            limit: 20,
+            errors_only: true,
+            min_duration_ms: Some(50),
+            operation: None,
+            skip_health: false,
+        };
+        assert_eq!(
+            t.traceql(&q),
+            r#"{ resource.service.name="api" && status = error && duration >= 50ms }"#
+        );
+        let q = TraceQuery {
+            errors_only: false,
+            min_duration_ms: None,
+            operation: Some("GET /a.b".into()),
+            skip_health: true,
+            ..q
+        };
+        assert_eq!(
+            t.traceql(&q),
+            r#"{ resource.service.name="api" && name =~ "(?i).*GET /a\\.b.*" && trace:rootName !~ "(?i).*(/health|/ready|/live|healthcheck).*" }"#
+        );
+        let found = tempo_summaries(&json!({ "traces": [{
+            "traceID": "5a38", "rootServiceName": "api", "rootTraceName": "GET /x",
+            "startTimeUnixNano": "1797874341645759055", "durationMs": 3,
+            "serviceStats": { "api": { "spanCount": 2, "errorCount": 1 }, "db": { "spanCount": 1 } }
+        }] }));
+        assert_eq!(
+            (found[0].spans, found[0].errors, found[0].duration_ms),
+            (3, 1, 3.0)
+        );
+        let trace = tempo_trace(
+            "5a38",
+            &json!({ "batches": [{
+            "resource": { "attributes": [{ "key": "service.name", "value": { "stringValue": "api" } }] },
+            "scopeSpans": [{ "spans": [
+                { "spanId": "zQKoohbGihM=", "name": "GET", "kind": "SPAN_KIND_SERVER",
+                  "startTimeUnixNano": "2000000", "endTimeUnixNano": "5000000",
+                  "status": { "code": "STATUS_CODE_ERROR", "message": "boom" },
+                  "attributes": [{ "key": "http.response.status_code", "value": { "intValue": "500" } }] },
+                { "spanId": "aaaaaaaaaaaaaaaa", "parentSpanId": "zQKoohbGihM=", "name": "SELECT", "kind": 3,
+                  "startTimeUnixNano": "1000000", "endTimeUnixNano": "1500000" }
+            ] }]
+        }] }),
+        );
+        assert_eq!(trace.spans.len(), 2);
+        let root = &trace.spans[1];
+        assert_eq!(root.span_id, "cd02a8a216c68a13");
+        assert_eq!(
+            (root.kind.as_str(), root.error, root.duration_ms),
+            ("server", true, 3.0)
+        );
+        assert_eq!(
+            root.attributes
+                .get("http.response.status_code")
+                .map(String::as_str),
+            Some("500")
+        );
+        assert_eq!(
+            trace.spans[0].parent_id.as_deref(),
+            Some("cd02a8a216c68a13")
+        );
+        assert_eq!(trace.spans[0].kind, "client");
     }
 }

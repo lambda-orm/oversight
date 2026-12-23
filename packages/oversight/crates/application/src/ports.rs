@@ -250,12 +250,14 @@ pub trait LogSource: Send + Sync {
     fn logs(&self, q: &LogQuery) -> AppResult<Vec<TelemetryLog>>;
 }
 
-/// A query of a service's metrics: a named preset of the source (`cpu`,
-/// `httpRate`, …) over a range ending now.
+/// A query of a service's metrics (or a host's, `host`): a named preset of the
+/// source (`cpu`, `httpRate`, …) over a range ending now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MetricQuery {
     pub selector: Selector,
     pub preset: String,
+    /// A host's preset (`hostPresets`), the selector naming the host (`host.name`).
+    pub host: bool,
     pub range_secs: u64,
     pub step_secs: u64,
 }
@@ -271,7 +273,76 @@ pub struct Series {
 pub trait MetricSource: Send + Sync {
     /// The presets it can answer.
     fn presets(&self) -> Vec<String>;
+    /// The presets it can answer of a host (OpenTelemetry's `system.*` metrics, §6.6).
+    fn host_presets(&self) -> Vec<String> {
+        vec![]
+    }
     fn query(&self, q: &MetricQuery) -> AppResult<Vec<Series>>;
+}
+
+/// A query of a service's traces in a telemetry backend: the latest ones it took part in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TraceQuery {
+    pub selector: Selector,
+    /// Seconds back from now.
+    pub since_secs: u64,
+    pub limit: u32,
+    /// Only traces with an error.
+    pub errors_only: bool,
+    /// Only traces at least this long.
+    pub min_duration_ms: Option<u64>,
+    /// Only traces with a span whose name has this text (case ignored).
+    pub operation: Option<String>,
+    /// Leave out traces whose root is a health check (`/health…`, `/ready`, `/live`).
+    pub skip_health: bool,
+}
+
+/// One trace of a search: its root and its size.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraceSummary {
+    pub trace_id: String,
+    pub root_service: String,
+    pub root_name: String,
+    /// Unix milliseconds.
+    pub start_ms: f64,
+    pub duration_ms: f64,
+    pub spans: u32,
+    pub errors: u32,
+}
+
+/// One span of a trace.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Span {
+    pub span_id: String,
+    pub parent_id: Option<String>,
+    pub service: String,
+    pub name: String,
+    /// server, client, internal, producer, consumer.
+    pub kind: String,
+    /// Unix milliseconds.
+    pub start_ms: f64,
+    pub duration_ms: f64,
+    pub error: bool,
+    pub status_message: Option<String>,
+    pub attributes: BTreeMap<String, String>,
+}
+
+/// A whole trace, its spans by start.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trace {
+    pub trace_id: String,
+    pub spans: Vec<Span>,
+}
+
+/// A telemetry backend's traces (Tempo, Jaeger…).
+pub trait TraceSource: Send + Sync {
+    /// The latest traces of a service.
+    fn search(&self, q: &TraceQuery) -> AppResult<Vec<TraceSummary>>;
+    /// One trace by its id (hex).
+    fn trace(&self, id: &str) -> AppResult<Trace>;
 }
 
 /// Builds a telemetry source from its block of `observability` (§7.1): it
@@ -283,6 +354,13 @@ pub trait TelemetryFactory: Send + Sync {
         _name: &str,
         _settings: &Map<String, Value>,
     ) -> Option<Result<Box<dyn LogSource>, String>> {
+        None
+    }
+    fn traces(
+        &self,
+        _name: &str,
+        _settings: &Map<String, Value>,
+    ) -> Option<Result<Box<dyn TraceSource>, String>> {
         None
     }
     fn metrics(

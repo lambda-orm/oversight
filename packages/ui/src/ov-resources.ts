@@ -1,5 +1,6 @@
 // <ov-resources>: what every service supervised by an oversight uses now (the platform's stats, docs/OVERSIGHT.md §6.5,
-// §12), the heaviest first, by CPU or by memory, each with its share as a bar. Properties: api, getToken, lang,
+// §12), the heaviest first, by CPU or by memory, each with its share as a bar; with opsApi, their history below
+// (<ov-history>: a metric over time, the services checked). Properties: api, opsApi (attribute ops-api), getToken, lang,
 // pollInterval (ms; 0 = never), selected (an id shown as picked). Events: ov-select (detail: { id }), ov-error.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, type OversightError, type TokenSource } from './client.ts'
@@ -7,10 +8,12 @@ import { t } from './texts.ts'
 import { CHART_STYLES } from './chart.ts'
 import { formatBytes, formatValue, rankStats } from './format.ts'
 import type { AllStats } from './types.ts'
+import './ov-history.ts'
 
 export class OvResources extends LitElement {
 	static override properties = {
 		api: { type: String },
+		opsApi: { type: String, attribute: 'ops-api' },
 		lang: { type: String },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
@@ -21,6 +24,7 @@ export class OvResources extends LitElement {
 	}
 
 	api = ''
+	opsApi = ''
 	lang = 'en'
 	pollInterval = 10000
 	getToken?: TokenSource
@@ -76,6 +80,16 @@ export class OvResources extends LitElement {
 		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
 	}
 
+	private idsCache?: { key: string, ids: string[] }
+
+	/** Every service with stats, by name (one array while they don't change: <ov-history> keeps its colours) */
+	private ids () {
+		const ids = Object.keys(this.stats?.services ?? {}).sort()
+		const key = ids.join(',')
+		if (this.idsCache?.key !== key) this.idsCache = { key, ids }
+		return this.idsCache.ids
+	}
+
 	override render () {
 		const lang = this.lang
 		if (!this.stats) return this.error ? html`<div class="error">${this.error}</div>` : html`<div class="muted">${t(lang, 'loading')}</div>`
@@ -109,7 +123,9 @@ export class OvResources extends LitElement {
 					<td class="n">${s.pids ?? '—'}</td>
 				</tr>`)}</tbody>
 			</table>
-			${errors.length ? html`<div class="muted">${errors.map(([id, e]) => html`<div><span class="id">${id}</span>: ${e}</div>`)}</div>` : nothing}`
+			${errors.length ? html`<div class="muted">${errors.map(([id, e]) => html`<div><span class="id">${id}</span>: ${e}</div>`)}</div>` : nothing}
+			${this.opsApi ? html`<ov-history .opsApi=${this.opsApi} .lang=${lang} .getToken=${this.getToken}
+				.services=${this.ids()} .initial=${rankStats(this.stats, 'cpuPercent').slice(0, 5).map(([id]) => id)}></ov-history>` : nothing}`
 	}
 }
 

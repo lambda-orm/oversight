@@ -1,9 +1,9 @@
 {
 	"name": "@lambdaorm/oversight-ide",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"private": true,
 	"description": "oversight IDE: connects to oversight daemons and shows their services with @lambdaorm/oversight-ui. Its backend serves the app and is its proxy to the daemons.",
-	"license": "MIT",
+	"license": "Elastic-2.0",
 	"author": "Flavio Lionel Rita",
 	"repository": { "type": "git", "url": "git+https://github.com/lambda-orm/oversight.git", "directory": "packages/ide" },
 	"homepage": "https://github.com/lambda-orm/oversight/tree/main/packages/ide#readme",
