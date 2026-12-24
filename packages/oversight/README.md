@@ -46,7 +46,7 @@ docker run -p 127.0.0.1:9480:9480 -e OVERSIGHT_CONFIG=/usr/share/oversight/examp
 curl -s http://127.0.0.1:9480/v1/status
 ```
 
-The image (distroless, non-root, ~60 MB) has the binaries `oversight` and `oversight-ops`, the fragments in `/etc/oversight/fragments` and the examples
+The image (distroless, non-root, ~72 MB) has the binaries `oversight` and `oversight-ops`, the fragments in `/etc/oversight/fragments` and the examples
 in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 ## Configuration
