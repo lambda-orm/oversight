@@ -2,7 +2,8 @@ name: oversight image
 # Publishes flaviorita/oversight when a new version of packages/oversight reaches main: the version is the workspace's
 # (packages/oversight/Cargo.toml, [workspace.package] version, bumped with its CHANGELOG entry). A version already on
 # Docker Hub is skipped; a prerelease doesn't move latest. Before pushing, the image must serve the plant example and
-# answer its healthcheck. Multi-architecture (amd64, arm64).
+# answer its healthcheck. Multi-architecture (amd64, arm64): the Dockerfile cross-compiles, and QEMU is only for running
+# the arm64 image once before it is pushed.
 # Secret: DOCKERHUB_TOKEN (a Docker Hub access token, Read & Write, of the user in IMAGE).
 on:
   push:
@@ -62,6 +63,24 @@ jobs:
         with:
           username: flaviorita
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build the arm64 image
+        if: steps.version.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: packages/oversight
+          platforms: linux/arm64
+          load: true
+          tags: oversight-test:arm64
+      - name: Test the arm64 image
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          docker run -d --name ov-arm64 --platform linux/arm64 -p 127.0.0.1:19480:9480 -e OVERSIGHT_CONFIG=/usr/share/oversight/examples/plant/scenario-plant.yaml oversight-test:arm64
+          up=0
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:19480/health/ready > /dev/null && up=1 && break; sleep 1; done
+          [ "$up" = 1 ] || { echo "::error::the arm64 image did not answer /health/ready"; docker logs ov-arm64; exit 1; }
+          docker exec ov-arm64 /usr/local/bin/oversight-ops --help > /dev/null || { echo "::error::oversight-ops does not run on arm64"; exit 1; }
+          docker rm -f ov-arm64
+      # the arm64 half comes from the builder's cache
       - name: Push
         if: steps.version.outputs.exists == 'false'
         uses: docker/build-push-action@v6
