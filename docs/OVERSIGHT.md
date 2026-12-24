@@ -672,7 +672,7 @@ portal**, whatever its framework.
 - Targets:
   - daemon < 4 MB and < 10 MB of RSS at rest;
   - one pass over 30 services < 50 ms;
-  - `oversight-ops` < 8 MB (with λORM it is 20 MB, and 20-30 MB of RSS: to be reviewed);
+  - `oversight-ops`: 20 MB and 20-30 MB of RSS, with λORM (accepted for now, 2026-12-24; the target was < 8 MB);
   - `@lambdaorm/oversight-ui` < 250 KB gzip without JointJS.
 
 ## 14. Stages (Part A)
