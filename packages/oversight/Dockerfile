@@ -4,11 +4,30 @@
 # Try it without a scenario of your own (the plant example, on the fake platform):
 #   docker run -p 127.0.0.1:9480:9480 -e OVERSIGHT_CONFIG=/usr/share/oversight/examples/plant/scenario-plant.yaml flaviorita/oversight
 # Build: docker build -t flaviorita/oversight:<version> packages/oversight
-FROM rust:1.99-bookworm AS build
+# Another architecture (docker buildx build --platform linux/arm64) is cross-compiled, never emulated: emulating it took
+# ten times longer.
+FROM --platform=$BUILDPLATFORM rust:1.99-bookworm AS build
+ARG TARGETARCH
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked --bins \
-	&& cp target/release/oversight target/release/oversight-ops /usr/local/bin/
+RUN set -eu; \
+	host="$(dpkg --print-architecture)"; arch="${TARGETARCH:-$host}"; \
+	case "$arch" in \
+		amd64) cpu=x86_64; package=x86-64-linux-gnu ;; \
+		arm64) cpu=aarch64; package=aarch64-linux-gnu ;; \
+		*) echo "no build for $arch" >&2; exit 1 ;; \
+	esac; \
+	target="$cpu-unknown-linux-gnu"; \
+	if [ "$arch" != "$host" ]; then \
+		apt-get update -qq; \
+		apt-get install -y -qq --no-install-recommends "gcc-$package" "g++-$package" "libc6-dev-$arch-cross" > /dev/null; \
+		rustup target add "$target"; \
+		env="$(echo "$target" | tr - _)"; \
+		export "CC_$env=$cpu-linux-gnu-gcc" "CXX_$env=$cpu-linux-gnu-g++" "AR_$env=$cpu-linux-gnu-ar"; \
+		export "CARGO_TARGET_$(echo "$env" | tr a-z A-Z)_LINKER=$cpu-linux-gnu-gcc"; \
+	fi; \
+	cargo build --release --locked --bins --target "$target"; \
+	cp "target/$target/release/oversight" "target/$target/release/oversight-ops" /usr/local/bin/
 
 # distroless (Apache-2.0): glibc and CA certificates, no shell; nonroot. A platform that needs a socket (Docker) gets
 # it mounted with its group (--group-add).
