@@ -351,15 +351,20 @@ adapter with its connection.
   because it can bypass network segmentation.
 - **`fields`**: what each OpenTelemetry attribute (§7.2) is called in that backend. With that, the adapter builds the filter
   in its language:
-  - Loki `{service_name="x"}`;
-  - VictoriaLogs `_stream:{service="x"}`;
+  - Loki `{service_name="x"}`, VictoriaLogs, Prometheus, Tempo…: written by λORM's dialect of each one (§7.3);
   - Elasticsearch `term service.name`;
   - InfluxDB `"service" = 'x'`;
   - Sentry `project:x`.
 - **`scope`**: attributes that are **always** added to that source's filter (for example `tenant: ${TENANT}`). Useful when
   the backend is shared; it does not replace the backend enforcing its own isolation.
-- **`presets`**: named queries (`up`, `cpu`, `memory`, `httpRate`, `httpErrors`, `httpP95`) in the fragment's language, as
-  literal blocks. Placeholders `{{matchers}}` (PromQL, without braces), `{{filter}}` (KQL, ES|QL, SQL) and `{{window}}`.
+- **`entities`**: what the metrics' presets read, a λORM entity by metric (`metric`, with `*` for several) and what its
+  labels and values are called (`properties`: a label, `value`, `rate`, `_count:rate`, `_bucket:rate`). Each one has also
+  `time` and `labels`.
+- **`presets`**: named queries (`up`, `cpu`, `memory`, `httpRate`, `httpErrors`, `httpP95`). In `lgtm` and `victoria` they are
+  λORM's, the same for both: `{{matchers}}` in the filter is the service, the range, the step and the window of `rate`; of
+  each row, `value` is the series' value, `labels` all of its labels, and any other column a label. **A native query
+  (PromQL…) is not accepted**: a wrong preset leaves its source out with a warning that names it. In the stacks without an
+  adapter yet they are in the backend's language (`{{filter}}`, `{{window}}`).
 - **`ui`**: Grafana, vmui, the VictoriaLogs UI, Jaeger UI, Kibana, OpenSearch Dashboards, Sentry. It builds the node's URL
   with the same `fields`. A node picks one tool for everything or one per signal.
 
@@ -395,6 +400,11 @@ in the backends.
 | ui | `grafana`, `vmui`, `victorialogs-ui`, `jaeger-ui`, `kibana`, `opensearch-dashboards`, `sentry-ui` | — |
 | logs, stats (platform) | from the daemon (`docker logs`, `pods/log`, stats) | all |
 
+Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo` and `victoriatraces`, **by λORM** (crate
+`oversight-telemetry-lambdaorm`): one domain and one query for every backend, whose dialect writes PromQL, LogQL, TraceQL or
+LogsQL. Values are parameters, never text of a query. `victoriatraces` doesn't give the spans of the last 30 seconds (its
+`-search.latencyOffset`), and VictoriaMetrics needs `-opentelemetry.usePrometheusNaming` for the names of `entities`.
+
 Families with the same API share code:
 - `prometheus` / `victoriametrics`;
 - `jaeger` / `victoriatraces`;
@@ -416,7 +426,7 @@ The adapters only speak each backend's HTTP API: they do not link or distribute 
 | Sentry / GlitchTip | Sentry self-hosted: Functional Source License — GlitchTip: MIT |
 
 Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit, uPlot — §12), except JointJS
-(MPL-2.0, copyleft per file), used unmodified.
+(MPL-2.0, copyleft per file), used unmodified, and λORM (ELv2, as oversight).
 
 ## 8. Platforms
 
@@ -449,7 +459,8 @@ Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit,
 - `oversight-config`: scenario, fragments, merge, interpolation, validation.
 - `oversight-application`: ports, use cases, Facade with its guard (§11).
 - `oversight-platform-docker`, `oversight-platform-kubernetes` (feature).
-- `oversight-telemetry`: one feature per stack; `UiLinks` (pure) also for the daemon.
+- `oversight-telemetry-lambdaorm`: the telemetry adapters, by λORM (§7.3); only `oversight-ops` has it. `oversight-telemetry`
+  is the former ones (PromQL, LogQL and TraceQL by hand): only what the tests compare with, in no binary.
 - `oversight-federation`: peer client.
 - Binaries `oversight` (daemon + CLI) and `oversight-ops`.
 - A product adds its extensions in a crate of its own and builds its binary (§9.4).
@@ -651,7 +662,7 @@ portal**, whatever its framework.
 
 ## 13. Lightweight and fast
 
-- No async runtime: std threads, one reconciliation loop.
+- No async runtime in the daemon: std threads, one reconciliation loop. `oversight-ops` has λORM's, two threads.
 - The topology is built once at load time. Each pass only lays the state on top.
 - One read per platform per pass. Events wake the pass.
 - State cache (`statusCacheTtl`) for HTTP readers and peers.
@@ -661,7 +672,7 @@ portal**, whatever its framework.
 - Targets:
   - daemon < 4 MB and < 10 MB of RSS at rest;
   - one pass over 30 services < 50 ms;
-  - `oversight-ops` < 8 MB;
+  - `oversight-ops`: 20 MB and 20-30 MB of RSS, with λORM (accepted for now, 2026-12-24; the target was < 8 MB);
   - `@lambdaorm/oversight-ui` < 250 KB gzip without JointJS.
 
 ## 14. Stages (Part A)

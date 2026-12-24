@@ -345,8 +345,16 @@ pub trait TraceSource: Send + Sync {
     fn trace(&self, id: &str) -> AppResult<Trace>;
 }
 
+/// What the scenario says of its metrics, for every source: the named query sets
+/// (`observability.presets`) and what they read (`observability.entities`).
+#[derive(Clone, Debug, Default)]
+pub struct MetricModel {
+    pub presets: Map<String, Value>,
+    pub entities: Map<String, Value>,
+}
+
 /// Builds a telemetry source from its block of `observability` (§7.1): it
-/// checks its own keys; `presets` are the scenario's named query sets.
+/// checks its own keys.
 pub trait TelemetryFactory: Send + Sync {
     fn adapter(&self) -> &'static str;
     fn logs(
@@ -367,7 +375,7 @@ pub trait TelemetryFactory: Send + Sync {
         &self,
         _name: &str,
         _settings: &Map<String, Value>,
-        _presets: &Map<String, Value>,
+        _model: &MetricModel,
     ) -> Option<Result<Box<dyn MetricSource>, String>> {
         None
     }

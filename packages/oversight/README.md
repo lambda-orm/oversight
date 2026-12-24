@@ -12,7 +12,8 @@ oversight config check [--config FILE] [--show] [--json]   check a scenario; --s
 oversight status [--config FILE] [--json]                  the state of every service (platforms fake and docker)
 oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
                                                            the HTTP API (below)
-oversight ops serve [--config FILE] [--listen ADDR]        the telemetry API: logs and metrics from the scenario's backends
+oversight ops serve [--config FILE] [--listen ADDR]        the telemetry API: logs, metrics and traces from the scenario's
+                                                           backends (runs the binary oversight-ops, next to this one)
 oversight health [--listen ADDR]                           exit 0 if serve answers (a healthcheck)
 ```
 
@@ -31,7 +32,8 @@ node: [deploy/](deploy/README.md).
 `ops serve` is the telemetry half (docs/OVERSIGHT.md §3, §7): the same image and scenario, no platform and no socket — run it
 apart, unprivileged, next to the backends (`$OVERSIGHT_OPS_LISTEN`, default `127.0.0.1:9481`). It answers `/v1/telemetry`,
 `/v1/services/{id}/logs?since=SECS&limit=N&contains=TEXT` and `/v1/services/{id}/metrics[/{preset}]?range=SECS` from the
-scenario's `observability` sources (`loki`, `prometheus`, `victoriametrics` so far), each service found by its
+scenario's `observability` sources (`loki`, `prometheus`, `tempo`, `victorialogs`, `victoriametrics` and `victoriatraces`, by
+λORM), each service found by its
 OpenTelemetry `service.name`; permission `telemetry`. Its healthcheck: `oversight health --listen 127.0.0.1:9481`.
 
 ### The image
@@ -44,7 +46,7 @@ docker run -p 127.0.0.1:9480:9480 -e OVERSIGHT_CONFIG=/usr/share/oversight/examp
 curl -s http://127.0.0.1:9480/v1/status
 ```
 
-The image (distroless, non-root, ~40 MB) has the binary, the fragments in `/etc/oversight/fragments` and the examples
+The image (distroless, non-root, ~72 MB) has the binaries `oversight` and `oversight-ops`, the fragments in `/etc/oversight/fragments` and the examples
 in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 ## Configuration

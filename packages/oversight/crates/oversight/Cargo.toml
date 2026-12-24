@@ -9,7 +9,12 @@ publish.workspace = true
 
 [[bin]]
 name = "oversight"
-path = "src/main.rs"
+path = "src/bin/oversight.rs"
+
+# apart: λORM and its runtime are only here, never in the privileged daemon (§3, §13)
+[[bin]]
+name = "oversight-ops"
+path = "src/bin/oversight-ops.rs"
 
 [dependencies]
 oversight-config.workspace = true
@@ -17,7 +22,7 @@ oversight-domain.workspace = true
 oversight-application.workspace = true
 oversight-platform-fake.workspace = true
 oversight-platform-docker.workspace = true
-oversight-telemetry.workspace = true
+oversight-telemetry-lambdaorm.workspace = true
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 serde.workspace = true
 serde_json.workspace = true

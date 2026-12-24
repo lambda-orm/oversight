@@ -27,4 +27,5 @@ They are looked up next to the scenario and, if not there, in `instance.fragment
 
 Services are identified in the telemetry by their OpenTelemetry attributes (§7.2): `service.name` (by default the service's
 name, `{{service}}`), `service.namespace`, `deployment.environment.name`. `fields` says what each one is called in the
-backend; the presets use `{{matchers}}` (PromQL, without braces), `{{filter}}` (KQL, SQL) and `{{window}}`.
+backend. In `lgtm` and `victoria` the presets are λORM queries over `entities`, with `{{matchers}}` in their filter; in the
+stacks without an adapter yet, the backend's language with `{{filter}}` (KQL, SQL) and `{{window}}`.

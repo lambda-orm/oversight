@@ -1,0 +1,28 @@
+# The backends of the stacks `lgtm` and `victoria`, both fed by one Collector (tests/stacks.rs).
+name: oversight-stacks
+services:
+  loki: { image: "grafana/loki:3.4.2", ports: ["127.0.0.1:57100:3100"] }
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./tempo.yaml:/etc/tempo.yaml:ro"]
+    ports: ["127.0.0.1:57200:3200"]
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prom.yml", "--web.enable-otlp-receiver"]
+    volumes: ["./prom.yml:/etc/prom.yml:ro"]
+    ports: ["127.0.0.1:57090:9090"]
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.158.0
+    command: ["-opentelemetry.usePrometheusNaming"]
+    ports: ["127.0.0.1:57428:8428"]
+  victorialogs: { image: "victoriametrics/victoria-logs:v1.56.0", ports: ["127.0.0.1:57928:9428"] }
+  victoriatraces:
+    image: victoriametrics/victoria-traces:v0.13.0
+    command: ["-search.latencyOffset=0s"]
+    ports: ["127.0.0.1:57028:10428"]
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.118.0
+    command: ["--config=/etc/col.yaml"]
+    volumes: ["./col.yaml:/etc/col.yaml:ro"]
+    ports: ["127.0.0.1:57318:4318"]

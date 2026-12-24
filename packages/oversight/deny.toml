@@ -1,5 +1,5 @@
 # cargo-deny: only permissive licences oversight can link (no copyleft,
-# no source-available, nothing non-commercial) and no known advisories.
+# no source-available but λORM, nothing non-commercial) and no known advisories.
 
 [graph]
 all-features = false
@@ -17,6 +17,16 @@ allow = [
     "Unicode-3.0",
     # webpki-roots' data (Mozilla's CA certificates): a permissive data licence.
     "CDLA-Permissive-2.0",
+    # foldhash (λORM's hash maps): permissive.
+    "Zlib",
+]
+# λORM, of the same author and under oversight's own licence.
+exceptions = [
+    { allow = ["Elastic-2.0"], crate = "expr3" },
+    { allow = ["Elastic-2.0"], crate = "h3lp" },
+    { allow = ["Elastic-2.0"], crate = "lambdaorm" },
+    { allow = ["Elastic-2.0"], crate = "lambdaorm-base" },
+    { allow = ["Elastic-2.0"], crate = "typ3s" },
 ]
 confidence-threshold = 0.9
 # Allowed before any crate uses them.

@@ -7,8 +7,8 @@ observability:
       url: ${victoriametricsUrl:http://victoriametrics:8428}
       timeout: 5s
       fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      presets: promql
-      hostPresets: promql-host
+      presets: otel
+      hostPresets: otel-host
   logs:
     victorialogs:
       adapter: victorialogs
@@ -24,33 +24,55 @@ observability:
       default: true
       url: ${victoriatracesUrl:http://victoriatraces:10428}
       timeout: 10s
-      fields: { service.name: resource_attr:service.name }
+      fields: { service.name: resource.service.name }
   ui:
     vmui:
       adapter: vmui
       default: true
       url: ${vmuiUrl:http://victoriametrics:8428/vmui}
-  presets:
-    promql:
-      up: 'up{ {{matchers}} }'
-      cpu: 'rate(process_cpu_time_seconds_total{ {{matchers}} }[{{window}}])'
-      memory: 'process_memory_usage_bytes{ {{matchers}} }'
-      httpRate: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}} }[{{window}}]))'
-      httpErrors: 'sum(rate(http_server_request_duration_seconds_count{ {{matchers}}, http_response_status_code=~"5.." }[{{window}}]))'
-      httpP95: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{ {{matchers}} }[{{window}}])))'
-      # Each container's resources (OpenTelemetry's container.* metrics, the Collector's docker_stats receiver: a
-      # service's history whether it sends OTLP or not)
-      containerCpu: 'sum(rate(container_cpu_usage_nanoseconds_total{ {{matchers}} }[{{window}}])) / 1e9'
-      containerMemory: 'sum(container_memory_usage_total_bytes{ {{matchers}} })'
-      containerNetwork: 'sum(rate(container_network_io_usage_rx_bytes_total{ {{matchers}} }[{{window}}]) + rate(container_network_io_usage_tx_bytes_total{ {{matchers}} }[{{window}}]))'
-      containerDiskIo: 'sum(rate(container_blockio_io_service_bytes_recursive_total{ {{matchers}} }[{{window}}]))'
+  # What the presets read, as λORM entities: a metric by its OpenTelemetry meaning, and what its labels and values are called
+  # in Prometheus' naming. Every one has also `time` and `labels`.
+  entities:
+    Up: { metric: up, properties: { value: value } }
+    ProcessCpu: { metric: process_cpu_time_seconds_total, properties: { perSecond: rate } }
+    ProcessMemory: { metric: process_memory_usage_bytes, properties: { bytes: value } }
+    HttpRequests:
+      metric: http_server_request_duration_seconds
+      properties: { status: http_response_status_code, perSecond: "_count:rate", duration: "_bucket:rate" }
+    # Each container's resources (OpenTelemetry's container.* metrics, the Collector's docker_stats receiver: a service's
+    # history whether it sends OTLP or not)
+    ContainerCpu: { metric: container_cpu_usage_nanoseconds_total, properties: { perSecond: rate } }
+    ContainerMemory: { metric: container_memory_usage_total_bytes, properties: { bytes: value } }
+    ContainerNetwork: { metric: "container_network_io_usage_*", properties: { metric: __name__, perSecond: rate } }
+    ContainerDiskIo: { metric: container_blockio_io_service_bytes_recursive_total, properties: { perSecond: rate } }
     # A host's (§6.6): OpenTelemetry's system.* metrics (the Collector's hostmetrics receiver), found by host.name.
-    promql-host:
-      cpu: '1 - avg(system_cpu_utilization_ratio{ {{matchers}}, state="idle" })'
-      load: 'max by (window) (label_replace({__name__=~"system_cpu_load_average_(1m|5m|15m)", {{matchers}} }, "window", "$1", "__name__", "system_cpu_load_average_(.*)"))'
-      memory: 'sum by (state) (system_memory_usage_bytes{ {{matchers}}, state=~"used|cached|buffered|free" })'
-      memoryUsed: 'max(system_memory_utilization_ratio{ {{matchers}}, state="used" })'
-      swap: 'sum by (state) (system_paging_usage_bytes{ {{matchers}} })'
-      diskIo: 'sum by (direction) (rate(system_disk_io_bytes_total{ {{matchers}} }[{{window}}]))'
-      filesystem: 'max by (mountpoint) (system_filesystem_utilization_ratio{ {{matchers}} })'
-      network: 'sum by (direction) (rate(system_network_io_bytes_total{ {{matchers}}, device!~"lo|veth.*|br-.*|docker.*" }[{{window}}]))'
+    HostCpu: { metric: system_cpu_utilization_ratio, properties: { state: state, ratio: value } }
+    HostLoad: { metric: "system_cpu_load_average_*", properties: { metric: __name__, load: value } }
+    HostMemory: { metric: system_memory_usage_bytes, properties: { state: state, bytes: value } }
+    HostMemoryUse: { metric: system_memory_utilization_ratio, properties: { state: state, ratio: value } }
+    HostSwap: { metric: system_paging_usage_bytes, properties: { state: state, bytes: value } }
+    HostDiskIo: { metric: system_disk_io_bytes_total, properties: { direction: direction, perSecond: rate } }
+    HostFilesystem: { metric: system_filesystem_utilization_ratio, properties: { mountpoint: mountpoint, ratio: value } }
+    HostNetwork: { metric: system_network_io_bytes_total, properties: { device: device, direction: direction, perSecond: rate } }
+  # λORM queries: `value` is the series' value, `labels` all of its labels, any other column a label.
+  presets:
+    otel:
+      up: 'Up.filter(p => {{matchers}}).map(p => { time: p.time, value: p.value, labels: p.labels })'
+      cpu: 'ProcessCpu.filter(p => {{matchers}}).map(p => { time: p.time, value: p.perSecond, labels: p.labels })'
+      memory: 'ProcessMemory.filter(p => {{matchers}}).map(p => { time: p.time, value: p.bytes, labels: p.labels })'
+      httpRate: 'HttpRequests.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.perSecond) })'
+      httpErrors: "HttpRequests.filter(p => {{matchers}} && startsWith(p.status, '5')).map(p => { time: p.time, value: sum(p.perSecond) })"
+      httpP95: 'HttpRequests.filter(p => {{matchers}}).map(p => { time: p.time, value: quantile(p.duration, 0.95) })'
+      containerCpu: 'ContainerCpu.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.perSecond) / 1000000000 })'
+      containerMemory: 'ContainerMemory.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.bytes) })'
+      containerNetwork: "ContainerNetwork.filter(p => {{matchers}} && includes(p.metric, '_bytes')).map(p => { time: p.time, value: sum(p.perSecond) })"
+      containerDiskIo: 'ContainerDiskIo.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.perSecond) })'
+    otel-host:
+      cpu: "HostCpu.filter(p => {{matchers}} && p.state == 'idle').map(p => { time: p.time, value: 1 - avg(p.ratio) })"
+      load: 'HostLoad.filter(p => {{matchers}}).map(p => { time: p.time, window: replace(p.metric, "system_cpu_load_average_", ""), value: max(p.load) })'
+      memory: "HostMemory.filter(p => {{matchers}} && in(p.state, ['used', 'cached', 'buffered', 'free'])).map(p => { time: p.time, state: p.state, value: sum(p.bytes) })"
+      memoryUsed: "HostMemoryUse.filter(p => {{matchers}} && p.state == 'used').map(p => { time: p.time, value: max(p.ratio) })"
+      swap: 'HostSwap.filter(p => {{matchers}}).map(p => { time: p.time, state: p.state, value: sum(p.bytes) })'
+      diskIo: 'HostDiskIo.filter(p => {{matchers}}).map(p => { time: p.time, direction: p.direction, value: sum(p.perSecond) })'
+      filesystem: 'HostFilesystem.filter(p => {{matchers}}).map(p => { time: p.time, mountpoint: p.mountpoint, value: max(p.ratio) })'
+      network: "HostNetwork.filter(p => {{matchers}} && p.device != 'lo' && !startsWith(p.device, 'veth') && !startsWith(p.device, 'br-') && !startsWith(p.device, 'docker')).map(p => { time: p.time, direction: p.direction, value: sum(p.perSecond) })"
