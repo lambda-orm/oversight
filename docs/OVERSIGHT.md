@@ -740,7 +740,9 @@ in `packages/oversight`, a Cargo workspace:
   the default one, `default: true` or the only one; limits: 5000 lines, 7 days, 1500 points). Crate `oversight-telemetry`:
   `loki` (LogQL from `fields` + `scope`, severity and trace id read from each entry, structured metadata included) and
   `prometheus`/`victoriametrics` (the `presets` set with `{{matchers}}` and `{{window}}`, never under `minWindow`, default
-  5 min). Pending of A7/A8: the other adapters, traces and errors, `ui` links.
+  5 min).
+- 0.5.0: the telemetry by λORM (§7.3), in the binary `oversight-ops`; `victorialogs` and `victoriatraces`; presets as λORM
+  queries over `entities`. Pending of A7/A8: `elasticsearch`, `opensearch`, `influxdb`, `jaeger`, `zipkin`, errors, `ui` links.
 - `packages/oversight/deploy/`: a systemd unit (Linux daemon), a compose example (container), and Kubernetes manifests for a
   pod (Deployment) and a daemon per node (DaemonSet). The release `oversight-v<version>` carries the Linux binaries.
 - `packages/oversight/fragments/`: platforms `docker-compose`, `kubernetes` and `fake`; stacks `victoria`, `lgtm`, `elk`,

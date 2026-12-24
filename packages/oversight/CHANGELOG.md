@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.5.0 (2026-12-24)
 
 - **The telemetry is read by λORM** (crate `oversight-telemetry-lambdaorm`): one domain and one query for every backend, in
   place of PromQL, LogQL and TraceQL by hand. New: `victorialogs` and `victoriatraces`, so the stack `victoria` has its
@@ -14,6 +14,15 @@
   the backend as written, and nothing was found.
 - Logs with a text that has a line break, and the traces of a service with `service.namespace`, answered an error.
 - An unknown trace is a `404`.
+
+### 0.4.0 (2026-12-23)
+
+- `serve`: `GET /v1/topology` (layers, nodes and relations) and `GET|PUT|DELETE /v1/layouts/{view}` (permissions `read` /
+  `layout`), kept in one YAML document (`--layout FILE`, `OVERSIGHT_LAYOUT`; by default `layout.yaml` in `--state DIR`).
+- `ops serve`: traces of a service and a whole trace (adapter `tempo`), one preset of several services to compare them
+  (`/v1/metrics/{preset}`) and the hosts' metrics (`/v1/hosts/{id}/metrics[/{preset}]`, `hostPresets`).
+- Stacks `lgtm` and `victoria`: presets for containers and hosts.
+- Licence: from MIT to Elastic License 2.0.
 
 ### 0.3.0 (2026-12-21)
 
