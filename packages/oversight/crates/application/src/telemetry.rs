@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    LogQuery, LogSource, MetricQuery, MetricSource, Selector, Series, TelemetryFactory,
-    TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary,
+    LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector, Series,
+    TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary,
 };
 use crate::status::Caller;
 
@@ -84,11 +84,16 @@ impl Telemetry {
     pub fn new(scenario: &Scenario, registry: &TelemetryRegistry) -> (Self, Vec<String>) {
         let mut warnings = vec![];
         let obs = &scenario.observability;
-        let presets = obs
-            .get("presets")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let block = |key: &str| {
+            obs.get(key)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let model = MetricModel {
+            presets: block("presets"),
+            entities: block("entities"),
+        };
         let mut logs = BTreeMap::new();
         let mut metrics = BTreeMap::new();
         let mut traces = BTreeMap::new();
@@ -128,7 +133,7 @@ impl Telemetry {
                         })
                     })
                 } else {
-                    factory.metrics(name, settings, &presets).map(|r| {
+                    factory.metrics(name, settings, &model).map(|r| {
                         r.map(|s| {
                             metrics.insert(name.clone(), s);
                         })
@@ -442,8 +447,19 @@ fn unsupported(signal: &str, source: &str) -> AppError {
     }
 }
 
-/// A service's OpenTelemetry identity (§7.2).
+/// A service's OpenTelemetry identity (§7.2), its `{{name}}`, `{{site}}`, `{{attributes.x}}`… resolved (§4.3).
 pub fn selector(s: &Service) -> Selector {
+    let values = |name: &str| match name {
+        "name" => Some(s.id.name.clone()),
+        "id" => Some(s.id.to_string()),
+        "site" => Some(s.id.site.clone()),
+        "workload" => Some(s.workload.clone()),
+        other => match s.attributes.get(other.strip_prefix("attributes.")?)? {
+            Value::String(v) => Some(v.clone()),
+            v => Some(v.to_string()),
+        },
+    };
+    let fill = |text: &str| oversight_config::fill(text, &values);
     let obs = s
         .observability
         .as_object()
@@ -453,14 +469,14 @@ pub fn selector(s: &Service) -> Selector {
     if let Some(Value::Object(a)) = obs.get("attributes") {
         for (k, v) in a {
             if let Some(v) = v.as_str() {
-                attributes.insert(k.clone(), v.to_owned());
+                attributes.insert(k.clone(), fill(v));
             }
         }
     }
     let name = obs
         .get("service")
         .and_then(Value::as_str)
-        .map_or_else(|| s.id.name.clone(), str::to_owned);
+        .map_or_else(|| s.id.name.clone(), fill);
     attributes.insert("service.name".into(), name);
     Selector { attributes }
 }

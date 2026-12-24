@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use oversight_application::{AppError, Telemetry, TelemetryRegistry};
+use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, TracesFactory};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -31,14 +32,12 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:9481";
 
 pub fn registry() -> TelemetryRegistry {
     TelemetryRegistry::default()
-        .with(Box::new(oversight_telemetry::LokiFactory))
-        .with(Box::new(oversight_telemetry::TempoFactory))
-        .with(Box::new(
-            oversight_telemetry::PrometheusFactory::prometheus(),
-        ))
-        .with(Box::new(
-            oversight_telemetry::PrometheusFactory::victoriametrics(),
-        ))
+        .with(Box::new(LogsFactory::loki()))
+        .with(Box::new(LogsFactory::victorialogs()))
+        .with(Box::new(TracesFactory::tempo()))
+        .with(Box::new(TracesFactory::victoriatraces()))
+        .with(Box::new(MetricsFactory::prometheus()))
+        .with(Box::new(MetricsFactory::victoriametrics()))
 }
 
 /// Loads the scenario and builds its telemetry sources.
@@ -62,6 +61,11 @@ pub fn build(config: &std::path::Path) -> Option<(Telemetry, Value)> {
     Some((telemetry, loaded.scenario.auth.clone()))
 }
 
+fn usage(message: &str) -> ExitCode {
+    eprintln!("{message}\n{}", super::OPS_USAGE);
+    ExitCode::from(2)
+}
+
 pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
     let mut listen =
@@ -71,13 +75,13 @@ pub fn run(args: &[String]) -> ExitCode {
         match a.as_str() {
             "--config" => match it.next() {
                 Some(f) => config = PathBuf::from(f),
-                None => return super::usage("--config needs a file"),
+                None => return usage("--config needs a file"),
             },
             "--listen" => match it.next() {
                 Some(l) => listen = l.clone(),
-                None => return super::usage("--listen needs an address"),
+                None => return usage("--listen needs an address"),
             },
-            other => return super::usage(&format!("unknown option {other}")),
+            other => return usage(&format!("unknown option {other}")),
         }
     }
     let Some((telemetry, auth)) = build(&config) else {

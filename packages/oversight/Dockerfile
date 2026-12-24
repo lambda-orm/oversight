@@ -1,4 +1,4 @@
-# oversight (image flaviorita/oversight): the daemon and its CLI in one static binary, the distribution's fragments in
+# oversight (image flaviorita/oversight): the daemon and its CLI, the telemetry reader (oversight-ops), the distribution's fragments in
 # /etc/oversight/fragments and the examples in /usr/share/oversight/examples. The scenario is mounted, never baked in:
 #   docker run -v ./scenario.yaml:/etc/oversight/config.yaml:ro -p 127.0.0.1:9480:9480 flaviorita/oversight
 # Try it without a scenario of your own (the plant example, on the fake platform):
@@ -7,13 +7,13 @@
 FROM rust:1.99-bookworm AS build
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked --bin oversight \
-	&& cp target/release/oversight /usr/local/bin/oversight
+RUN cargo build --release --locked --bins \
+	&& cp target/release/oversight target/release/oversight-ops /usr/local/bin/
 
 # distroless (Apache-2.0): glibc and CA certificates, no shell; nonroot. A platform that needs a socket (Docker) gets
 # it mounted with its group (--group-add).
 FROM gcr.io/distroless/cc-debian12:nonroot
-COPY --from=build /usr/local/bin/oversight /usr/local/bin/oversight
+COPY --from=build /usr/local/bin/oversight /usr/local/bin/oversight-ops /usr/local/bin/
 COPY fragments/ /etc/oversight/fragments/
 COPY fragments/ /usr/share/oversight/fragments/
 COPY examples/ /usr/share/oversight/examples/

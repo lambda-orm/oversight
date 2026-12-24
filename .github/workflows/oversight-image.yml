@@ -51,6 +51,7 @@ jobs:
           [ "$up" = 1 ] || { echo "::error::the image did not answer /health/ready"; docker logs ov; exit 1; }
           curl -sf http://127.0.0.1:19480/v1/status | grep -q '"site":"plant"' || { echo "::error::the status is not served"; exit 1; }
           docker exec ov /usr/local/bin/oversight health || { echo "::error::the healthcheck fails"; exit 1; }
+          docker exec ov /usr/local/bin/oversight-ops --help > /dev/null || { echo "::error::oversight-ops does not run"; exit 1; }
           docker rm -f ov
       - uses: docker/setup-qemu-action@v3
         if: steps.version.outputs.exists == 'false'
@@ -94,6 +95,7 @@ jobs:
             docker pull -q --platform linux/$a ${{ env.IMAGE }}:$V
             id=$(docker create --platform linux/$a ${{ env.IMAGE }}:$V)
             docker cp "$id:/usr/local/bin/oversight" "dist/oversight-$V-linux-$a"
+            docker cp "$id:/usr/local/bin/oversight-ops" "dist/oversight-ops-$V-linux-$a"
             docker rm "$id" > /dev/null
           done
           (cd dist && sha256sum oversight-* > SHA256SUMS)

@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oversight_application::{
-    AppError, AppResult, LogQuery, LogSource, MetricQuery, MetricSource, Selector, Series, Span,
-    TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary,
+    AppError, AppResult, LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector,
+    Series, Span, TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary,
 };
 use oversight_http::{self as http, Endpoint};
 use serde_json::{Map, Value};
@@ -357,8 +357,9 @@ impl TelemetryFactory for PrometheusFactory {
         &self,
         name: &str,
         s: &Map<String, Value>,
-        presets: &Map<String, Value>,
+        model: &MetricModel,
     ) -> Option<Result<Box<dyn MetricSource>, String>> {
+        let presets = &model.presets;
         let default_url = if self.adapter == "victoriametrics" {
             "http://victoriametrics:8428"
         } else {
@@ -854,9 +855,12 @@ mod tests {
 
     #[test]
     fn promql_presets() {
-        let presets = settings(
-            json!({ "promql": { "up": "up{ {{matchers}} }", "rate": "rate(x{ {{matchers}} }[{{window}}])" } }),
-        );
+        let presets = MetricModel {
+            presets: settings(
+                json!({ "promql": { "up": "up{ {{matchers}} }", "rate": "rate(x{ {{matchers}} }[{{window}}])" } }),
+            ),
+            ..MetricModel::default()
+        };
         let f = PrometheusFactory::prometheus();
         let source = match f.metrics("prom", &settings(json!({ "presets": "promql" })), &presets) {
             Some(Ok(s)) => s,

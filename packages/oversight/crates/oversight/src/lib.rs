@@ -1,6 +1,6 @@
 //! `oversight`: environment-agnostic supervision (docs/OVERSIGHT.md). Today
 //! the scenario's check, the status over the fake platform and a read-only
-//! HTTP API (`serve`, the start of A2).
+//! HTTP API (`serve`, the start of A2). Two binaries: `oversight` and `oversight-ops`, the telemetry reader.
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -13,7 +13,7 @@ const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--j
        oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--layout FILE] [--read-only]
                                                         the HTTP API: status, topology, control, logs, hosts, layouts (auth from the scenario)
        oversight ops serve [--config FILE] [--listen ADDR]
-                                                        the telemetry API: logs and metrics from the scenario's backends (no platform)
+                                                        the telemetry API, by the binary oversight-ops next to this one
        oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)
 
   --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
@@ -24,13 +24,49 @@ const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--j
   --state DIR    where serve keeps the desired state (DIR/desired.json) (default $OVERSIGHT_STATE, else memory)
   --read-only    serve says what it would do and changes nothing";
 
-fn main() -> ExitCode {
+const OPS_USAGE: &str = "usage: oversight-ops serve [--config FILE] [--listen ADDR]
+                                                        the telemetry API: logs, metrics and traces from the scenario's backends (no platform)
+
+  --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
+  --listen ADDR  where it listens (default $OVERSIGHT_OPS_LISTEN, else 127.0.0.1:9481)";
+
+/// The binary `oversight-ops`.
+pub fn ops_cli() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("serve") => ops::run(&args[1..]),
+        Some("-h" | "--help") => {
+            println!("{OPS_USAGE}");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("{OPS_USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// `oversight ops …`: this process becomes `oversight-ops`, the one next to it or the one in the PATH.
+fn become_ops(args: &[String]) -> ExitCode {
+    use std::os::unix::process::CommandExt;
+    let beside = std::env::current_exe()
+        .map(|p| p.with_file_name("oversight-ops"))
+        .ok()
+        .filter(|p| p.is_file());
+    let program = beside.unwrap_or_else(|| PathBuf::from("oversight-ops"));
+    let e = std::process::Command::new(&program).args(args).exec();
+    eprintln!("error: {}: {e}", program.display());
+    ExitCode::FAILURE
+}
+
+/// The binary `oversight`.
+pub fn cli() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("config") if args.get(1).map(String::as_str) == Some("check") => check(&args[2..]),
         Some("status") => status(&args[1..]),
         Some("serve") => serve::run(&args[1..]),
-        Some("ops") if args.get(1).map(String::as_str) == Some("serve") => ops::run(&args[2..]),
+        Some("ops") if args.get(1).map(String::as_str) == Some("serve") => become_ops(&args[1..]),
         Some("health") => serve::health(&args[1..]),
         Some("-h" | "--help") => {
             println!("{USAGE}");

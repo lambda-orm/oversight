@@ -388,3 +388,57 @@ fn an_unknown_adapter_or_bad_settings_fail_the_build() {
     .unwrap();
     assert!(e[0].contains("colour"), "{e:?}");
 }
+
+/// A logs source that answers how the service was looked for.
+struct Echo;
+impl oversight_application::LogSource for Echo {
+    fn logs(
+        &self,
+        q: &oversight_application::LogQuery,
+    ) -> oversight_application::AppResult<Vec<oversight_application::TelemetryLog>> {
+        Ok(vec![oversight_application::TelemetryLog {
+            labels: q.selector.attributes.clone(),
+            ..Default::default()
+        }])
+    }
+}
+struct EchoFactory;
+impl oversight_application::TelemetryFactory for EchoFactory {
+    fn adapter(&self) -> &'static str {
+        "loki"
+    }
+    fn logs(
+        &self,
+        _: &str,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<Result<Box<dyn oversight_application::LogSource>, String>> {
+        Some(Ok(Box::new(Echo)))
+    }
+}
+
+#[test]
+fn a_service_is_looked_for_with_its_placeholders_resolved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = scenario(dir.path(), "shop", "main", "", "");
+    s.observability = serde_json::json!({ "logs": { "l": { "adapter": "loki" } } });
+    let api = s
+        .catalog
+        .services
+        .values_mut()
+        .find(|s| s.id.name == "api")
+        .unwrap();
+    // the example's own: `service: "{{name}}"`
+    assert_eq!(api.observability["service"], "{{name}}");
+    api.attributes.insert("tenant".into(), "t1".into());
+    api.observability["attributes"] = serde_json::json!({ "service.namespace": "{{site}}-{{attributes.tenant}}", "x": "{{other}}" });
+    let registry = oversight_application::TelemetryRegistry::default().with(Box::new(EchoFactory));
+    let (telemetry, warnings) = oversight_application::Telemetry::new(&s, &registry);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let found = telemetry
+        .logs("api", 60, 1, None, &Caller::local())
+        .unwrap();
+    let label = |k: &str| found[0].labels[k].clone();
+    assert_eq!(label("service.name"), "api");
+    assert_eq!(label("service.namespace"), "main-t1");
+    assert_eq!(label("x"), "{{other}}");
+}

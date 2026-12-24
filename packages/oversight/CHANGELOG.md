@@ -1,5 +1,20 @@
 # Changelog
 
+### Unreleased
+
+- **The telemetry is read by λORM** (crate `oversight-telemetry-lambdaorm`): one domain and one query for every backend, in
+  place of PromQL, LogQL and TraceQL by hand. New: `victorialogs` and `victoriatraces`, so the stack `victoria` has its
+  logs and traces.
+- **Breaking: the presets of metrics are λORM queries** over `observability.entities` (docs/OVERSIGHT.md §7.1). A scenario with
+  its own presets in PromQL has to write them again: its source is left out, with a warning that names the preset. The
+  stacks' sets are now `otel` and `otel-host`.
+- **Breaking: `oversight-ops` is a binary of its own**, next to `oversight` in the image and the release: λORM is only there, not
+  in the daemon. `oversight ops serve` runs it.
+- `{{name}}`, `{{site}}`, `{{attributes.x}}`… in a node's `observability.service` and `attributes` are resolved: they reached
+  the backend as written, and nothing was found.
+- Logs with a text that has a line break, and the traces of a service with `service.namespace`, answered an error.
+- An unknown trace is a `404`.
+
 ### 0.3.0 (2026-12-21)
 
 - `oversight ops serve`: the services' telemetry from the scenario's backends, without a platform (permission

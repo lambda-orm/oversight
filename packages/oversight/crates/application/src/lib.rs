@@ -17,7 +17,7 @@ pub use oversight::{
 };
 pub use ports::{
     Devices, Host, HostDevices, HostReader, Instance, InstanceStats, LogLine, LogQuery, LogReader,
-    LogSource, MetricQuery, MetricSource, NetworkAddress, Platform, PlatformFactory,
+    LogSource, MetricModel, MetricQuery, MetricSource, NetworkAddress, Platform, PlatformFactory,
     PlatformSnapshot, Scaler, Selector, Series, ServiceRef, Span, StateStore, StatsReader,
     TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary, Workload,
     WorkloadControl, WorkloadReader,
