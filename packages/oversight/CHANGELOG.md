@@ -1,5 +1,13 @@
 # Changelog
 
+### 0.5.1 (2026-12-25)
+
+- λORM 0.3.1 (it was 0.1.25) in `oversight-ops`. Nothing changes in the configuration or the API.
+- `docker`: `/v1/stats` and `/v1/services/{id}/stats` answer at once instead of in over a second: the CPU is measured against
+  the sample read before, and reading the services takes one. A container not read in the last minute comes without
+  `cpuPercent`; it has it a second later.
+- The arm64 image is cross-compiled instead of emulated.
+
 ### 0.5.0 (2026-12-24)
 
 - **The telemetry is read by λORM** (crate `oversight-telemetry-lambdaorm`): one domain and one query for every backend, in

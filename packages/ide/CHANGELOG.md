@@ -1,7 +1,8 @@
 # Changelog
 
-### Unreleased
+### 0.3.0 (2026-12-25)
 
+- oversight-ui 0.5.0.
 - The tab Resources is Current, and the new tab History shows a chart per metric, with the services and the metrics to
   choose above.
 

@@ -1,15 +1,21 @@
 # Changelog
 
-### Unreleased
+### 0.5.0 (2026-12-25)
 
 - `<ov-services>`: the tab Resources is Current (`tab="current"`; `resources` still opens it), and there is a new one, History.
 - `<ov-history>`: a chart per metric instead of one at a time, with the range, the services and the metrics to choose
   above (all of them at first). Each service has its colour, the same in the list and in every chart; without `services`,
   it takes the supervised ones from `api`. `<ov-resources>` doesn't include it any more, and
-  its table no longer runs over the detail of a service.
+  its table no longer runs over the detail of a service. A first reading without CPU is repeated in a second.
 - `<ov-chart>`: a metric of several services in the form that suits it: stacked areas (CPU, memory), stacked columns
   (requests, errors), lines (latency, I/O) or a band per service (up or down); every value at a time with the pointer or
   the arrow keys, and a table. Theme: `--ov-service-1` … `--ov-service-12`.
+
+### 0.4.0 (2026-12-23)
+
+- `<ov-topology>` (the scenario's diagram, JointJS), `<ov-traces>` and `<ov-history>`; `<ov-services>`, `<ov-node>`,
+  `<ov-resources>` and `<ov-hosts>` use them.
+- Licence: from MIT to Elastic License 2.0.
 
 ### 0.3.0 (2026-12-21)
 
