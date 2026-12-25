@@ -121,6 +121,7 @@ fn entity(name: &str, block: &Json) -> Result<Entity, String> {
         mapping: Some(metric.to_owned()),
         key: vec![],
         properties,
+        fields: BTreeMap::new(),
     })
 }
 

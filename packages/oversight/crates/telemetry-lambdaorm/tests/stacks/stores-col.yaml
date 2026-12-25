@@ -1,0 +1,13 @@
+receivers: { otlp: { protocols: { http: { endpoint: "0.0.0.0:4318" } } } }
+# `cpu`, a text, and `cpu.mode` can't be both in an index of Elasticsearch
+processors: { batch: { timeout: 200ms }, cumulativetodelta: {}, attributes/cpu: { actions: [{ key: cpu.logical_number, from_attribute: cpu, action: upsert }, { key: cpu, action: delete }] } }
+exporters:
+  elasticsearch: { endpoints: ["http://elasticsearch:9200"], mapping: { mode: none, dedot: false }, logs_index: telemetry-logs, traces_index: telemetry-traces, flush: { interval: 1s } }
+  elasticsearch/metrics: { endpoints: ["http://elasticsearch:9200"], mapping: { mode: ecs }, metrics_dynamic_index: { enabled: false }, metrics_index: metrics-generic-default, flush: { interval: 1s } }
+  otlp/telegraf: { endpoint: "telegraf:4317", tls: { insecure: true } }
+service:
+  pipelines:
+    metrics/elk: { receivers: [otlp], processors: [cumulativetodelta, attributes/cpu, batch], exporters: [elasticsearch/metrics] }
+    metrics/tig: { receivers: [otlp], processors: [batch], exporters: [otlp/telegraf] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [elasticsearch, otlp/telegraf] }
+    traces: { receivers: [otlp], processors: [batch], exporters: [elasticsearch, otlp/telegraf] }

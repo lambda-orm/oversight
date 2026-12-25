@@ -1,0 +1,11 @@
+# oversight in the lab elk: its telemetry is in Elasticsearch
+version: 1
+include: [../../lab/scenario.yaml, stacks/elk.yaml]
+services:
+  elasticsearch: { description: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" }, group: observability, ports: { 9200: { name: http, protocol: http } } }
+  kibana: { description: { en: Dashboards, es: Tableros }, group: observability, ports: { 5601: { name: http, protocol: http } }, relations: [{ to: elasticsearch, kind: reads }] }
+  otel-collector:
+    relations:
+      - { to: elasticsearch, kind: writes, label: "metrics, logs, traces" }
+      - { to: postgres, kind: reads, label: metrics }
+  oversight-ops: { relations: [{ to: elasticsearch, kind: reads }] }

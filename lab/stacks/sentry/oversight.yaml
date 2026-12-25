@@ -1,0 +1,17 @@
+# oversight in the lab sentry: it doesn't read GlitchTip. The logs are the ones of the containers; there are no metrics or traces.
+version: 1
+include: [../../lab/scenario.yaml]
+observability:
+  logs: { platform: { adapter: platform, default: true } }
+services:
+  glitchtip:
+    description: { en: "Errors, traces and logs", es: "Errores, trazas y logs" }
+    group: observability
+    ports: { 8000: { name: http, protocol: http } }
+    relations: [{ to: glitchtip-db, kind: reads, required: true }]
+  glitchtip-db: { description: { en: The database of GlitchTip, es: La base de datos de GlitchTip }, group: observability, ports: { 5432: { name: postgres, protocol: tcp } } }
+  issues:
+    description: { en: "The failed requests, as errors of Sentry", es: "Los pedidos fallidos, como errores de Sentry" }
+    group: observability
+    relations: [{ to: glitchtip, kind: writes, label: errors }]
+  otel-collector: { relations: [{ to: glitchtip, kind: writes, label: "traces, logs" }, { to: issues, kind: writes, label: traces }] }

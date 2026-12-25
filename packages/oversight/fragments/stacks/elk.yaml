@@ -1,43 +1,86 @@
-# Elasticsearch + Kibana, the OpenTelemetry Collector writing in OTel mode (§7). Elastic: ELv2/AGPL/SSPL — check §7.4
-# before using it in a product.
+# Elasticsearch + Kibana (§7), fed by an OpenTelemetry Collector's elasticsearch exporters: logs and traces with `mapping: {
+# mode: none, dedot: false }` in the indices telemetry-logs and telemetry-traces, metrics with `mapping: { mode: ecs }` after
+# a cumulativetodelta, and an index template that keeps the texts as keyword. lab/stacks/elk has all of it. Elastic:
+# ELv2/AGPL/SSPL — check §7.4 before using it in a product.
 observability:
   metrics:
     elasticsearch:
       adapter: elasticsearch
       default: true
       url: ${elasticsearchUrl:http://elasticsearch:9200}
-      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }
-      index: metrics-*
-      timeout: 5s
-      fields: { service.name: resource.attributes.service.name }
-      presets: esql
+      user: ${elasticsearchUser:}
+      password: ${elasticsearchPassword:}
+      apiKey: ${elasticsearchApiKey:}
+      presets: samples
+      hostPresets: samples-host
   logs:
     elasticsearch:
       adapter: elasticsearch
       default: true
       url: ${elasticsearchUrl:http://elasticsearch:9200}
-      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }
-      index: logs-*
-      timeout: 10s
+      user: ${elasticsearchUser:}
+      password: ${elasticsearchPassword:}
+      apiKey: ${elasticsearchApiKey:}
+      index: telemetry-logs
       maxLines: 5000
-      fields: { service.name: resource.attributes.service.name, severity: severity_text, trace.id: trace_id }
+      fields: { severity: SeverityText, trace.id: TraceId }
     platform: { adapter: platform }
   traces:
     elasticsearch:
       adapter: elasticsearch
       default: true
       url: ${elasticsearchUrl:http://elasticsearch:9200}
-      headers: { Authorization: "ApiKey ${ELASTIC_API_KEY}" }
-      index: traces-*
-      timeout: 10s
-      fields: { service.name: resource.attributes.service.name }
+      user: ${elasticsearchUser:}
+      password: ${elasticsearchPassword:}
+      apiKey: ${elasticsearchApiKey:}
+      index: telemetry-traces
+      # the ones a span shows
+      attributes: [http.request.method, http.route, http.response.status_code, url.path, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
   ui:
     kibana:
       adapter: kibana
       default: true
       url: ${kibanaUrl:http://kibana:5601}
+  # What there is to read: an entity by index, a column by metric (the exporter writes together the ones with the same attributes).
+  # The counters come as what was added since the last one (the Collector's cumulativetodelta).
+  entities:
+    Up: { metric: metrics-generic-default, properties: { value: "number:up" } }
+    ProcessCpu: { metric: metrics-generic-default, properties: { mode: cpu.mode, total: "number:process.cpu.time" } }
+    ProcessMemory: { metric: metrics-generic-default, properties: { bytes: "number:process.memory.usage" } }
+    HttpRequests: { metric: metrics-generic-default, properties: { status: "number:http.response.status_code", count: "number:http.server.request.duration.counts" } }
+    ContainerCpu: { metric: metrics-generic-default, properties: { id: container.id, total: "number:container.cpu.usage.total" } }
+    ContainerMemory: { metric: metrics-generic-default, properties: { id: container.id, bytes: "number:container.memory.usage.total" } }
+    ContainerNetwork: { metric: metrics-generic-default, properties: { id: container.id, interface: interface, received: "number:container.network.io.usage.rx_bytes", sent: "number:container.network.io.usage.tx_bytes" } }
+    ContainerDiskIo: { metric: metrics-generic-default, properties: { id: container.id, operation: operation, device: device_major, minor: device_minor, total: "number:container.blockio.io_service_bytes_recursive" } }
+    Spans: { metric: telemetry-traces, fields: { service.name: Resource.service.name }, properties: { kind: Kind, micros: "number:Duration" } }
+    HostCpu: { metric: metrics-generic-default, properties: { state: state, ratio: "number:system.cpu.utilization" } }
+    HostMemory: { metric: metrics-generic-default, properties: { state: state, bytes: "number:system.memory.usage" } }
+    HostMemoryUse: { metric: metrics-generic-default, properties: { state: state, ratio: "number:system.memory.utilization" } }
+    HostSwap: { metric: metrics-generic-default, properties: { device: device, state: state, bytes: "number:system.paging.usage" } }
+    HostLoad: { metric: metrics-generic-default, properties: { load: "number:system.cpu.load_average.1m" } }
+    HostDiskIo: { metric: metrics-generic-default, properties: { device: device, direction: direction, total: "number:system.disk.io" } }
+    HostFilesystem: { metric: metrics-generic-default, properties: { mountpoint: mountpoint, ratio: "number:system.filesystem.utilization" } }
+    HostNetwork: { metric: metrics-generic-default, properties: { device: device, direction: direction, total: "number:system.network.io" } }
+  # λORM queries, each over the documents that have its metric (`>= 0`), and what is done with their rows (docs/OVERSIGHT.md §7.1)
   presets:
-    esql:
-      httpRate: 'FROM metrics-* | WHERE {{filter}} AND @timestamp > NOW() - {{window}} | STATS rate = COUNT(*)'
-      cpu: 'FROM metrics-* | WHERE {{filter}} AND metrics.process.cpu.time IS NOT NULL | STATS cpu = MAX(metrics.process.cpu.time) BY BUCKET(@timestamp, {{window}})'
-      memory: 'FROM metrics-* | WHERE {{filter}} | STATS memory = MAX(metrics.process.memory.usage) BY BUCKET(@timestamp, {{window}})'
+    samples:
+      up: { query: "Up.filter(p => {{matchers}} && p.value >= 0).map(p => { time: dateBin(p.time, '{{step}}'), value: min(p.value) })" }
+      cpu: { query: "ProcessCpu.filter(p => {{matchers}} && p.total >= 0).map(p => { time: dateBin(p.time, '{{step}}'), mode: p.mode, value: sum(p.total) })", rate: delta }
+      memory: { query: "ProcessMemory.filter(p => {{matchers}} && p.bytes >= 0).map(p => { time: dateBin(p.time, '{{step}}'), value: avg(p.bytes) })" }
+      httpRate: { query: "HttpRequests.filter(p => {{matchers}} && p.count >= 0).map(p => { time: dateBin(p.time, '{{step}}'), value: sum(p.count) })", rate: delta }
+      httpErrors: { query: "HttpRequests.filter(p => {{matchers}} && p.count >= 0 && p.status >= 500).map(p => { time: dateBin(p.time, '{{step}}'), value: sum(p.count) })", rate: delta }
+      # of the spans of the requests: their counts by duration, in microseconds
+      httpP95: { query: "Spans.filter(p => {{matchers}} && p.kind == 'SPAN_KIND_SERVER' && p.micros <= bound).map(p => { time: dateBin(p.time, '{{step}}'), value: count(1) })", quantile: 0.95, bounds: [1.0e+3, 2.0e+3, 5.0e+3, 1.0e+4, 2.5e+4, 5.0e+4, 1.0e+5, 2.5e+5, 5.0e+5, 1.0e+6, 2.5e+6, 5.0e+6, 1.0e+7], scale: 1.0e-6 }
+      containerCpu: { query: "ContainerCpu.filter(p => {{matchers}} && p.total >= 0).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, value: sum(p.total) })", rate: delta, scale: 1.0e-9 }
+      containerMemory: { query: "ContainerMemory.filter(p => {{matchers}} && p.bytes >= 0).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, value: avg(p.bytes) })" }
+      containerNetwork: { query: "ContainerNetwork.filter(p => {{matchers}} && p.received >= 0).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, interface: p.interface, value: sum(p.received) + sum(p.sent) })", rate: delta }
+      containerDiskIo: { query: "ContainerDiskIo.filter(p => {{matchers}} && p.total >= 0).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, operation: p.operation, device: p.device, minor: p.minor, value: sum(p.total) })", rate: delta }
+    samples-host:
+      cpu: { query: "HostCpu.filter(p => {{matchers}} && p.ratio >= 0 && p.state == 'idle').map(p => { time: dateBin(p.time, '{{step}}'), value: avg(p.ratio) })", complement: true }
+      load: { query: "HostLoad.filter(p => {{matchers}} && p.load >= 0).map(p => { time: dateBin(p.time, '{{step}}'), value: max(p.load) })" }
+      memory: { query: "HostMemory.filter(p => {{matchers}} && p.bytes >= 0).map(p => { time: dateBin(p.time, '{{step}}'), state: p.state, value: avg(p.bytes) })", by: [state] }
+      memoryUsed: { query: "HostMemoryUse.filter(p => {{matchers}} && p.ratio >= 0 && p.state == 'used').map(p => { time: dateBin(p.time, '{{step}}'), value: max(p.ratio) })" }
+      swap: { query: "HostSwap.filter(p => {{matchers}} && p.bytes >= 0).map(p => { time: dateBin(p.time, '{{step}}'), state: p.state, device: p.device, value: avg(p.bytes) })", by: [state] }
+      diskIo: { query: "HostDiskIo.filter(p => {{matchers}} && p.total >= 0).map(p => { time: dateBin(p.time, '{{step}}'), device: p.device, direction: p.direction, value: sum(p.total) })", rate: delta, by: [direction] }
+      filesystem: { query: "HostFilesystem.filter(p => {{matchers}} && p.ratio >= 0).map(p => { time: dateBin(p.time, '{{step}}'), mountpoint: p.mountpoint, value: max(p.ratio) })", by: [mountpoint] }
+      network: { query: "HostNetwork.filter(p => {{matchers}} && p.total >= 0 && p.device != 'lo').map(p => { time: dateBin(p.time, '{{step}}'), device: p.device, direction: p.direction, value: sum(p.total) })", rate: delta, by: [direction] }

@@ -32,7 +32,7 @@ node: [deploy/](deploy/README.md).
 `ops serve` is the telemetry half (docs/OVERSIGHT.md §3, §7): the same image and scenario, no platform and no socket — run it
 apart, unprivileged, next to the backends (`$OVERSIGHT_OPS_LISTEN`, default `127.0.0.1:9481`). It answers `/v1/telemetry`,
 `/v1/services/{id}/logs?since=SECS&limit=N&contains=TEXT` and `/v1/services/{id}/metrics[/{preset}]?range=SECS` from the
-scenario's `observability` sources (`loki`, `prometheus`, `tempo`, `victorialogs`, `victoriametrics` and `victoriatraces`, by
+scenario's `observability` sources (`loki`, `prometheus`, `tempo`, `victorialogs`, `victoriametrics`, `victoriatraces`, `elasticsearch` and `influxdb`, by
 λORM), each service found by its
 OpenTelemetry `service.name`; permission `telemetry`. Its healthcheck: `oversight health --listen 127.0.0.1:9481`.
 

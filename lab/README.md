@@ -1,42 +1,109 @@
 # Laboratorios: TPC-H con el Data Gateway, supervisado por oversight
 
 Un entorno completo en Docker Compose para probar λORM y mirar qué pasa por dentro: PostgreSQL con los datos de TPC-H, el
-Data Gateway y su IDE, y oversight y su IDE. Son dos laboratorios, que se distinguen en dónde queda la telemetría:
+Data Gateway y su IDE, y oversight y su IDE. Son cinco laboratorios, que se distinguen en dónde
+queda la telemetría y con qué se mira:
 
-| Laboratorio | Métricas | Logs | Trazas |
-| --- | --- | --- | --- |
-| **`lgtm`** | Prometheus | Loki | Tempo |
-| **`victoria`** | VictoriaMetrics | VictoriaLogs | VictoriaTraces |
+| Laboratorio | Métricas | Logs | Trazas | Se mira en |
+| --- | --- | --- | --- | --- |
+| **`lgtm`** | Prometheus | Loki | Tempo | Grafana y oversight |
+| **`victoria`** | VictoriaMetrics | VictoriaLogs | VictoriaTraces | Grafana y oversight |
+| **`elk`** | Elasticsearch | Elasticsearch | Elasticsearch | Kibana y oversight |
+| **`tig`** | InfluxDB 3 | InfluxDB 3 | InfluxDB 3 | Grafana y oversight |
+| **`sentry`** | — | GlitchTip | GlitchTip, y además los errores | GlitchTip |
 
-Todo lo demás es igual en los dos, también el tablero de Grafana. Traen 22 casos listos, de una consulta
+Todo lo demás es igual en los cinco. Traen 22 casos listos, de una consulta
 simple a miles en paralelo, que ejecuta [`dgw`](https://github.com/lambda-orm/data-gateway), el cliente de terminal; tres
 vistas de los datos con siete roles; y, en el IDE, consultas, diagramas y un panel guardados por caso de uso.
 
-## Lanzarlo
+## Lanzar un laboratorio
 
-Hace falta Linux con Docker y Compose 2.24 o posterior; nada más (`dgw` va en un contenedor). Desde esta carpeta:
+Hace falta Linux con Docker y Compose 2.24 o posterior; nada más (`dgw` va en un contenedor). Todo se ejecuta desde esta
+carpeta:
 
 ```bash
-./start          # construye, carga TPC-H y espera a que todo responda: el laboratorio lgtm
-./start victoria # o el otro
-./run            # la lista de casos
-./run 1          # ejecuta el caso 1
-./stop           # lo baja; los datos quedan
+cd lab
 ```
 
-La primera vez tarda unos minutos: descarga las imágenes y compila oversight. Las siguientes, segundos.
+### `lgtm`: Prometheus, Loki y Tempo
 
-Corre **uno a la vez**, en las mismas direcciones: `./start victoria` con `lgtm` en marcha lo reemplaza, sin volver a cargar
-TPC-H, y al revés. La telemetría de cada uno queda en sus volúmenes para cuando vuelvas. `./start` sin nombre lanza el último
-que se usó. Grafana, en `victoria`, descarga de grafana.com el plugin de VictoriaLogs la primera vez.
+```bash
+./start lgtm
+```
+
+### `victoria`: VictoriaMetrics, VictoriaLogs y VictoriaTraces
+
+```bash
+./start victoria
+```
+
+La primera vez, Grafana descarga de grafana.com el plugin de VictoriaLogs.
+
+### `elk`: Elasticsearch y Kibana
+
+```bash
+./start elk
+```
+
+Usa unos 3 GB de memoria. Kibana no pide usuario; abre con el tablero `TPC-H lab`, y en *Discover* están las métricas, los logs y
+las trazas.
+
+### `tig`: Telegraf, InfluxDB y Grafana
+
+```bash
+./start tig
+```
+
+El Collector manda todo a Telegraf, y Telegraf lo escribe en InfluxDB. El tablero de Grafana tiene los mismos paneles, en SQL.
+
+### `sentry`: errores, con GlitchTip
+
+```bash
+./start sentry
+```
+
+No es Sentry sino [GlitchTip](https://glitchtip.com), que habla su misma API: Sentry en un servidor propio son más de setenta
+contenedores y 16 GB de memoria; GlitchTip, dos. Se entra con **`administrator@example.com`** / `administrator`. `./run 14 16` crea las
+primeras incidencias. Sirve para ver errores, y tiene límites:
+
+- No guarda métricas.
+- **oversight no lee GlitchTip**: en este laboratorio muestra el estado, el control, el diagrama y los logs de los
+  contenedores, sin métricas ni trazas.
+- El gateway no usa el SDK de Sentry: un servicio del laboratorio, `issues`, convierte sus peticiones fallidas en errores.
+
+### Y después, en cualquiera
+
+```bash
+./run            # la lista de casos
+./run 1          # ejecuta el caso 1
+./stop           # baja el que esté en marcha; los datos quedan
+```
+
+`./start` construye lo que falta, carga TPC-H, espera a que todo responda y muestra las direcciones. La primera vez tarda
+unos minutos: descarga las imágenes y compila oversight. Las siguientes, segundos.
+
+### Pasar de uno a otro
+
+Corre **uno a la vez**, en las mismas direcciones. No hace falta `./stop`: con `lgtm` en marcha, `./start elk` lo
+reemplaza.
+
+- TPC-H no se vuelve a cargar: todos usan la misma base.
+- La telemetría de cada uno queda en sus volúmenes, para cuando vuelvas.
+- `./start` sin nombre lanza el último que se usó; la primera vez, `lgtm`.
+- Para saber cuál está en marcha: `grep LAB_STACK .env`, que dice el último que se lanzó, y `docker compose ps`.
+
+### Dónde está cada cosa
 
 | Qué | Dónde |
 | --- | --- |
 | IDE del Data Gateway | http://localhost:28098, con la conexión `TPC-H` ya hecha |
 | IDE de oversight | http://localhost:28099, con la conexión `lab` ya hecha |
-| Grafana | http://localhost:28030, abre en el tablero `TPC-H lab` |
+| Grafana (`lgtm`, `victoria`, `tig`) | http://localhost:28030, abre en el tablero `TPC-H lab` |
 | Prometheus (`lgtm`) | http://localhost:28090 |
 | VictoriaMetrics, VictoriaLogs y VictoriaTraces (`victoria`) | http://localhost:28090/vmui, http://localhost:28094/select/vmui y http://localhost:28095/select/vmui |
+| Kibana y Elasticsearch (`elk`) | http://localhost:28096/app/dashboards#/view/lab y http://localhost:28090, sin usuario |
+| InfluxDB (`tig`) | http://localhost:28090: solo su API |
+| GlitchTip (`sentry`) | http://localhost:28097, con `administrator@example.com` |
 | Data Gateway | REST `http://localhost:28091/tpch`, administración `:28092`, WebSocket `ws://localhost:28093/tpch` |
 | PostgreSQL | `localhost:28054`, base `tpch` |
 
@@ -47,17 +114,18 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 
 | Comando | Qué hace |
 | --- | --- |
-| `./start victoria`, `./start lgtm` | Cambia de laboratorio, y queda para los próximos `./start` |
+| `./start lgtm`, `victoria`, `elk`, `tig` o `sentry` | Cambia de laboratorio, y queda para los próximos `./start` |
 | `./start --sf 1` | Otro tamaño de TPC-H: `0.01`, `0.1` (por defecto, 600 000 líneas de pedido), `1` (6 millones) o `10` (60 millones: varios GB). Reemplaza los datos y queda para los próximos `./start` |
 | `./run 1 4 11` | Varios casos, uno tras otro |
 | `./run all` | Todos; termina con error si alguno falla |
 | `LINES_MAX=500 ./run 4` | Más líneas de cada resultado (por defecto, 40) |
 | `CALLS=20000 PARALLEL=64 ./run 11` | Cuántas consultas y cuántas a la vez, en los casos 11 y 12 |
-| `./stop --clean` | Baja todo **y borra los datos de los dos**: TPC-H, métricas, logs, trazas y lo hecho en Grafana |
+| `./stop --clean` | Baja todo **y borra los datos de todos los laboratorios**: TPC-H, métricas, logs, trazas y lo hecho en Grafana, Kibana y GlitchTip |
 
 ¿Un puerto ocupado? Ponelo en `lab/.env`, por ejemplo `GRAFANA_PORT=3000`, y volvé a lanzar `./start`. Las variables:
 `GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `GRAFANA_PORT`,
-`PROMETHEUS_PORT`, `VICTORIAMETRICS_PORT`, `VICTORIALOGS_PORT`, `VICTORIATRACES_PORT` y `POSTGRES_PORT`.
+`PROMETHEUS_PORT`, `VICTORIAMETRICS_PORT`, `VICTORIALOGS_PORT`, `VICTORIATRACES_PORT`,
+`ELASTICSEARCH_PORT`, `KIBANA_PORT`, `INFLUXDB_PORT`, `GLITCHTIP_PORT` y `POSTGRES_PORT`.
 
 ## Los casos
 
@@ -180,6 +248,8 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
 
 ## Un recorrido
 
+Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y sin los enlaces del IDE del gateway a sus trazas.
+
 1. `./run 4`, y en el IDE del Data Gateway `0 Cases of run` › `04 Nested includes`: *run* la ejecuta y *plan*
    muestra el SQL de cada include.
 2. `./run 11 12`, con Grafana abierto: suben las peticiones, y se ven la latencia, las consultas por entidad, el pool y la
@@ -203,7 +273,7 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
  data-gateway-ide ──┘        │ OTLP        │
                              ▼             ▼
    docker, la máquina ─► otel-collector ─┬─► métricas ─┐
-                                         ├─► logs ─────┼─► grafana
+                                         ├─► logs ─────┼─► grafana, kibana…
                                          └─► trazas ───┤
                                                        └─► oversight-ops ─┐
  docker (estado y control) ◄── oversight ─────────────────────────────────┴─► oversight-ide
@@ -215,17 +285,19 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
 - **`oversight`** ve y controla los contenedores por el socket de Docker. **`oversight-ops`**, que no tiene el socket, lee la
   telemetría con λORM. Los dos, y su IDE, se compilan del código de este repositorio.
 - **Los almacenes** de métricas, logs y trazas son los de cada laboratorio. En `victoria`, Grafana lee VictoriaMetrics y
-  VictoriaTraces como si fueran Prometheus y Tempo, cuyas API hablan; VictoriaLogs, con su plugin.
+  VictoriaTraces como si fueran Prometheus y Tempo, cuyas API hablan; VictoriaLogs, con su plugin. En `elk`, los contadores se guardan
+  como lo sumado desde el anterior. Lo de `elk` y `tig` no se borra solo: crece hasta `./stop --clean`.
 - **Los IDE** guardan sus conexiones solo en el navegador: sus imágenes (`tools/`) les agregan un script que escribe la del lab.
 
 | Carpeta | Qué tiene |
 | --- | --- |
-| `compose.yaml` | Los servicios que comparten los dos laboratorios, sus versiones y sus puertos |
-| `stacks/lgtm/`, `stacks/victoria/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, los datasources de Grafana y de dónde lee oversight |
+| `compose.yaml` | Los servicios que comparten los laboratorios, sus versiones y sus puertos |
+| `stacks/<laboratorio>/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, su tablero o sus datasources y de dónde lee oversight |
+| `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
 | `oversight/` | El escenario y el catálogo de servicios comunes; en `diagram/layout.yaml`, cómo se acomoda el diagrama |
-| `observability/` | El Collector y el tablero de Grafana |
+| `observability/` | El Collector y el tablero de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 
 Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`: aparece como un cambio en git.

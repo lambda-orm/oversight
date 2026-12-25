@@ -5,8 +5,16 @@
 //! A source's block (§7.1): `url`, `headers` (an empty value is left out), `timeout` (default 10 s), `fields` (what each
 //! OpenTelemetry attribute is called in the backend), `scope` (labels always in the filter), and the keys of its signal
 //! (`logs`, `metrics`, `traces`).
+//!
+//! Two families: the backends made for telemetry, whose dialect has traces, labels and rates (`metrics`, `traces`), and the
+//! stores of rows, Elasticsearch and InfluxDB 3, that only filter, sort and group: `samples` works out the rates and the
+//! quantiles over what the engine groups, and `spans` the traces over their spans. `logs` is for both. Those take also
+//! what their connection needs: `user`, `password` and `apiKey` (Elasticsearch), `database` and `token` (InfluxDB).
 mod logs;
 mod metrics;
+mod samples;
+mod spans;
+mod store;
 mod traces;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,9 +29,16 @@ use tokio::runtime::Runtime;
 
 pub use logs::LogsFactory;
 pub use metrics::MetricsFactory;
+use samples::SamplesFactory;
+use spans::SpansFactory;
+pub use store::StoreFactory;
 pub use traces::TracesFactory;
 
 const STAGE: &str = "default";
+/// The property of [`Property::row`].
+const ROW: &str = "row";
+/// The queries a source is asked for at the same time.
+const AT_ONCE: usize = 12;
 
 /// The runtime λORM's requests run on: shared by every source, and the callers' threads wait on it.
 fn runtime() -> AppResult<&'static Runtime> {
@@ -57,6 +72,11 @@ impl Property {
         }
     }
 
+    /// The key of a row in a store that has none: with the identity as the key, λORM would read one row by it.
+    fn row() -> Self {
+        Self::new(ROW, "string", "_row")
+    }
+
     /// One the dialect knows by its type or its name (the time).
     fn known(name: &str, kind: &'static str) -> Self {
         Self {
@@ -74,6 +94,8 @@ struct Entity {
     /// Its key, when it isn't the identity.
     key: Vec<&'static str>,
     properties: Vec<Property>,
+    /// What an attribute is called in this entity, when it isn't as in the rest of the source.
+    fields: BTreeMap<String, String>,
 }
 
 /// How an attribute with no name in `fields` is called.
@@ -85,6 +107,8 @@ enum Naming {
     Same,
     /// `resource.service.name`.
     Resource,
+    /// `Resource.service.name`: the Collector's elasticsearch exporter with `mapping: { mode: none, dedot: false }`.
+    Exported,
 }
 
 /// Where a source answers, and λORM over it.
@@ -129,14 +153,22 @@ impl Source {
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
             .collect();
+        let mut connection = json!({
+            "url": url.trim_end_matches('/'),
+            "headers": headers,
+            "timeout": u64::try_from(timeout.as_millis()).unwrap_or(10_000),
+        });
+        for key in ["user", "password", "apiKey", "database", "token"] {
+            if let Some(v) = settings.get(key).and_then(Json::as_str)
+                && !v.is_empty()
+            {
+                connection[key] = json!(v);
+            }
+        }
         Ok(Self {
             name: name.to_owned(),
             dialect,
-            connection: json!({
-                "url": url.trim_end_matches('/'),
-                "headers": headers,
-                "timeout": u64::try_from(timeout.as_millis()).unwrap_or(10_000),
-            }),
+            connection,
             naming,
             fields: strings(settings.get("fields")),
             scope: strings(settings.get("scope")),
@@ -154,6 +186,7 @@ impl Source {
                 Naming::Underscores => attribute.replace('.', "_"),
                 Naming::Same => attribute.to_owned(),
                 Naming::Resource => format!("resource.{attribute}"),
+                Naming::Exported => format!("Resource.{attribute}"),
             })
     }
 
@@ -186,14 +219,15 @@ impl Source {
     }
 
     fn load(&self, attributes: &BTreeSet<String>) -> Result<Orm, String> {
-        let identity: Vec<(String, String)> = attributes
-            .iter()
-            .map(|a| (property(a), self.field(a)))
-            .chain(self.scope.keys().map(|k| (scoped(k), k.clone())))
-            .collect();
         let mut domain = vec![];
         let mut mappings = vec![];
         for entity in &self.entities {
+            let named = |a: &String| entity.fields.get(a).cloned();
+            let identity: Vec<(String, String)> = attributes
+                .iter()
+                .map(|a| (property(a), named(a).unwrap_or_else(|| self.field(a))))
+                .chain(self.scope.keys().map(|k| (scoped(k), k.clone())))
+                .collect();
             let mut key: Vec<&str> = entity.key.clone();
             if key.is_empty() {
                 key = identity.iter().map(|(name, _)| name.as_str()).collect();
@@ -240,19 +274,101 @@ impl Source {
         query: &str,
         data: Map<String, Json>,
     ) -> AppResult<Vec<Value>> {
+        let mut all = self.read_all(selector, query, vec![data])?;
+        Ok(all.pop().unwrap_or_default())
+    }
+
+    /// The rows of the same query with each data. A table of InfluxDB doesn't have a column until something comes with it:
+    /// the query goes again without it, and one that filters by it has no rows.
+    fn read_all(
+        &self,
+        selector: &Selector,
+        query: &str,
+        data: Vec<Map<String, Json>>,
+    ) -> AppResult<Vec<Vec<Value>>> {
+        let mut query = query.to_owned();
+        loop {
+            let failed = match self.ask(selector, &query, &data) {
+                Ok(rows) => return Ok(rows),
+                Err(e) => e,
+            };
+            let Some(column) = missing_column(&failed.to_string()) else {
+                return Err(failed);
+            };
+            let mut properties = self.entities.iter().flat_map(|e| &e.properties);
+            let without = properties
+                .find(|p| p.mapping.as_ref() == Some(&column) && uses(&query, &p.name))
+                .map(|p| query.replace(&format!(", {0}: p.{0}", p.name), ""));
+            match without {
+                Some(q) if q != query => query = q,
+                _ => return Ok(vec![vec![]; data.len()]),
+            }
+        }
+    }
+
+    /// The queries, a few at a time.
+    fn ask(
+        &self,
+        selector: &Selector,
+        query: &str,
+        data: &[Map<String, Json>],
+    ) -> AppResult<Vec<Vec<Value>>> {
         let orm = self.orm(selector)?;
-        let data = Value::from_json(&Json::Object(data).to_string())
-            .map_err(|e| self.failed(&e.to_string()))?;
-        let rows = runtime()?
-            .block_on(orm.execute(query, data, &QueryOptions::stage(STAGE)))
-            .map_err(|e| self.failed(&e.to_string()))?;
-        Ok(rows.as_list().map(<[Value]>::to_vec).unwrap_or_default())
+        let mut out = Vec::with_capacity(data.len());
+        for some in data.chunks(AT_ONCE) {
+            let mut asked = vec![];
+            for d in some {
+                let d = Value::from_json(&Json::Object(d.clone()).to_string())
+                    .map_err(|e| self.failed(&e.to_string()))?;
+                let (orm, query) = (orm.clone(), query.to_owned());
+                asked.push(runtime()?.spawn(async move {
+                    orm.execute(&query, d, &QueryOptions::stage(STAGE))
+                        .await
+                        .map_err(|e| e.to_string())
+                }));
+            }
+            for one in asked {
+                let rows = runtime()?
+                    .block_on(one)
+                    .map_err(|e| self.failed(&e.to_string()))?
+                    .map_err(|e| self.failed(&e))?;
+                out.push(rows.as_list().map(<[Value]>::to_vec).unwrap_or_default());
+            }
+        }
+        Ok(out)
     }
 
     fn failed(&self, why: &str) -> AppError {
         let why: String = why.chars().take(300).collect();
         AppError::Platform(format!("{}: {}", self.name, why.trim()))
     }
+}
+
+/// The column of the time in a store of rows.
+fn time_column(dialect: &str) -> &'static str {
+    if dialect == "Elasticsearch" {
+        "@timestamp"
+    } else {
+        "time"
+    }
+}
+
+/// The column an error of InfluxDB says a table doesn't have: `No field named "otel.status_code". Valid fields are …`.
+fn missing_column(error: &str) -> Option<String> {
+    let rest = error.split_once("No field named ")?.1;
+    let name = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => rest.split(['.', ' ']).next()?,
+    };
+    Some(name.to_owned())
+}
+
+/// Whether a query names a property.
+fn uses(query: &str, property: &str) -> bool {
+    query.split("p.").skip(1).any(|rest| {
+        rest.strip_prefix(property)
+            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    })
 }
 
 /// An attribute as a property's name: `service.name` → `id_service_name`.
@@ -312,6 +428,14 @@ fn ago(secs: u64) -> u64 {
     u64::try_from(then.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The same as the text of an instant: λORM compares again the rows of a store with it, and their times are texts.
+fn ago_text(secs: u64) -> String {
+    let ms = i64::try_from(ago(secs)).unwrap_or(i64::MAX);
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|t| format!("{t:.3}"))
+        .unwrap_or_default()
+}
+
 fn text(row: &Value, key: &str) -> Option<String> {
     row.get(key)
         .filter(|v| !v.is_null())
@@ -329,13 +453,25 @@ fn number(row: &Value, key: &str) -> Option<f64> {
 
 /// A time as unix milliseconds: λORM gives a dateTime as ISO 8601, to the millisecond.
 fn millis(row: &Value, key: &str) -> Option<f64> {
-    let t: jiff::Timestamp = row.get(key)?.as_str()?.parse().ok()?;
-    Some(t.as_microsecond() as f64 / 1000.0)
+    row.get(key)?.as_str().and_then(instant)
+}
+
+/// A text as unix milliseconds, with its fraction; one without a zone is UTC (InfluxDB's).
+fn instant(text: &str) -> Option<f64> {
+    let t: jiff::Timestamp = text.parse().or_else(|_| format!("{text}Z").parse()).ok()?;
+    Some(t.as_nanosecond() as f64 / 1e6)
 }
 
 /// A json column as texts.
 fn texts(row: &Value, key: &str) -> BTreeMap<String, String> {
-    row.get(key)
+    // a store without a type for it (InfluxDB) has it as its text
+    let parsed = row
+        .get(key)
+        .and_then(Value::as_str)
+        .and_then(|t| Value::from_json(t).ok());
+    parsed
+        .as_ref()
+        .or_else(|| row.get(key))
         .and_then(Value::as_object)
         .into_iter()
         .flat_map(h3lp::Map::iter)
@@ -348,4 +484,27 @@ fn texts(row: &Value, key: &str) -> BTreeMap<String, String> {
             (k.to_string(), text)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_column_a_table_does_not_have() {
+        let e =
+            r#"m: Schema error: No field named "otel.status_code". Valid fields are spans.time"#;
+        assert_eq!(missing_column(e).as_deref(), Some("otel.status_code"));
+        let e = "m: No field named device_major. Valid fields";
+        assert_eq!(missing_column(e).as_deref(), Some("device_major"));
+        assert_eq!(missing_column("m: refused"), None);
+        assert!(uses("{ a: p.id }", "id") && !uses("{ a: p.id_name }", "id"));
+    }
+
+    #[test]
+    fn an_instant_keeps_its_digits_and_is_utc() {
+        assert_eq!(instant("1970-01-01T00:00:01.000250"), Some(1000.25));
+        assert_eq!(instant("1970-01-01T00:00:01.000250000Z"), Some(1000.25));
+        assert_eq!(instant("x"), None);
+    }
 }

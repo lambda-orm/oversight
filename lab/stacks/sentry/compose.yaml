@@ -1,0 +1,55 @@
+# The lab sentry: GlitchTip, that speaks the API of Sentry and is one process and its database, where Sentry itself is more
+# than seventy containers and 16 GB. It keeps errors, traces and logs; metrics, no. Added to ../../compose.yaml, whose folder
+# the paths are relative to.
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  otel-collector:
+    volumes: ["./stacks/sentry/otel-collector.yaml:/etc/otelcol/stack.yaml:ro"]
+    depends_on: { glitchtip-setup: { condition: service_completed_successfully } }
+  glitchtip-db:
+    <<: *restart
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: administrator, POSTGRES_PASSWORD: administrator, POSTGRES_DB: glitchtip }
+    volumes: ["glitchtip:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "administrator", "-d", "glitchtip"], interval: 2s, retries: 60 }
+  glitchtip:
+    <<: *restart
+    image: glitchtip/glitchtip:7.0.3
+    environment: &glitchtip
+      DATABASE_URL: postgres://administrator:administrator@glitchtip-db:5432/glitchtip
+      SECRET_KEY: administrator
+      GLITCHTIP_DOMAIN: http://localhost:${GLITCHTIP_PORT:-28097}
+      DEFAULT_FROM_EMAIL: administrator@example.com
+      EMAIL_URL: "consolemail://"
+      ENABLE_USER_REGISTRATION: "false"
+      # it keeps its queue and its cache in the database, without Valkey
+      VALKEY_URL: ""
+      GLITCHTIP_MAX_EVENT_LIFE_DAYS: "7"
+      PORT: "8000"
+    ports: ["127.0.0.1:${GLITCHTIP_PORT:-28097}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/0/')"]
+      interval: 5s
+      retries: 60
+    depends_on: { glitchtip-db: { condition: service_healthy } }
+  # its user, its organization and the project the telemetry goes to; and ends
+  glitchtip-setup:
+    image: glitchtip/glitchtip:7.0.3
+    environment: *glitchtip
+    entrypoint: [sh, -c, "python manage.py shell < /setup.py"]
+    volumes: ["./stacks/sentry/setup.py:/setup.py:ro"]
+    depends_on: { glitchtip: { condition: service_healthy } }
+  # an application sends its errors with the SDK of Sentry; the gateway sends OpenTelemetry: its failed requests are made
+  # errors here
+  issues:
+    <<: *restart
+    image: python:3.13-alpine
+    command: [python, -u, /issues.py]
+    environment: { SENTRY_DSN: "http://1ab00000000000000000000000000001@glitchtip:8000/1" }
+    volumes: ["./stacks/sentry/issues.py:/issues.py:ro"]
+    stop_signal: SIGINT
+    depends_on: { glitchtip-setup: { condition: service_completed_successfully } }
+
+volumes:
+  glitchtip:

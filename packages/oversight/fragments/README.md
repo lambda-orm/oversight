@@ -19,13 +19,14 @@ They are looked up next to the scenario and, if not there, in `instance.fragment
 | `platforms/fake.yaml` | `fakeState` (empty: everything running) | — |
 | `stacks/victoria.yaml` | `victoriametricsUrl`, `victorialogsUrl`, `victoriatracesUrl`, `vmuiUrl` | — |
 | `stacks/lgtm.yaml` | `prometheusUrl`, `lokiUrl`, `tempoUrl`, `grafanaUrl`, `grafanaOrg` (1), `lgtmTenant` (empty) | — |
-| `stacks/elk.yaml` | `elasticsearchUrl`, `kibanaUrl` | `ELASTIC_API_KEY` |
+| `stacks/elk.yaml` | `elasticsearchUrl`, `kibanaUrl`, `elasticsearchUser` (empty) | `elasticsearchPassword` or `elasticsearchApiKey` (empty) |
 | `stacks/opensearch.yaml` | `opensearchUrl`, `dashboardsUrl` | `OPENSEARCH_AUTH` (Basic) |
-| `stacks/tig.yaml` | `influxdbUrl`, `influxdbDatabase` (`telemetry`), `grafanaUrl` | `INFLUXDB_TOKEN` |
+| `stacks/tig.yaml` | `influxdbUrl`, `influxdbDatabase` (`telemetry`), `grafanaUrl` | `influxdbToken` (empty) |
 | `stacks/sentry.yaml` | `sentryUrl`, `sentryOrg` | `SENTRY_TOKEN` |
 | `stacks/glitchtip.yaml` | `glitchtipUrl`, `glitchtipOrg` | `GLITCHTIP_TOKEN` |
 
 Services are identified in the telemetry by their OpenTelemetry attributes (§7.2): `service.name` (by default the service's
 name, `{{service}}`), `service.namespace`, `deployment.environment.name`. `fields` says what each one is called in the
-backend. In `lgtm` and `victoria` the presets are λORM queries over `entities`, with `{{matchers}}` in their filter; in the
+backend. In `lgtm` and `victoria` the presets are λORM queries over `entities`, with `{{matchers}}` in their filter; in
+`elk` and `tig` too, with what is done with their rows (§7.1); in the
 stacks without an adapter yet, the backend's language with `{{filter}}` (KQL, SQL) and `{{window}}`.

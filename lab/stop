@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stops the lab that runs: removes its containers, and with --clean the data of both labs too
+# Stops the lab that runs: removes its containers, and with --clean the data of every lab too
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -11,10 +11,12 @@ case ${1:-} in
     echo
     echo "  ./stop [--clean]"
     echo
-    echo "  --clean   removes the volumes of both labs too: TPC-H, the metrics, the logs, the traces and what was done in Grafana"
+    echo "  --clean   removes the volumes of every lab too: TPC-H, the metrics, the logs, the traces and what was done in Grafana, Kibana and GlitchTip"
     exit 0 ;;
   *) echo "unknown option: $1 (./stop --help)" >&2; exit 2 ;;
 esac
-# the variables are only asked for by compose.yaml: nothing of them is used to stop. The files of both labs: whichever runs
-export DOCKER_GID=${DOCKER_GID:-0} LAB_STACK=lgtm COMPOSE_FILE=compose.yaml:stacks/lgtm/compose.yaml:stacks/victoria/compose.yaml
+# the variables are only asked for by compose.yaml: nothing of them is used to stop. The files of every lab: whichever runs
+export DOCKER_GID=${DOCKER_GID:-0} LAB_STACK=lgtm
+COMPOSE_FILE=compose.yaml:stacks/grafana.yaml:$(printf '%s\n' stacks/*/compose.yaml | paste -sd:)
+export COMPOSE_FILE
 docker compose down --remove-orphans "${options[@]}"

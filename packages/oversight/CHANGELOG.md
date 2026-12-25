@@ -1,5 +1,14 @@
 # Changelog
 
+### 0.6.0 (2026-12-25)
+
+- **`elasticsearch` and `influxdb`** (InfluxDB 3): metrics, logs and traces, so the stacks `elk` and `tig` have theirs. They read
+  what an OpenTelemetry Collector writes in Elasticsearch, and what Telegraf's `opentelemetry` input writes in InfluxDB.
+- In those two a preset is a λORM query over the samples and what is done with their rows: `rate`, `scale`, `by`, `complement`,
+  `quantile` (docs/OVERSIGHT.md §7.1).
+- The fragments `elk` and `tig` are written again. Their credentials are now `elasticsearchUser` and `elasticsearchPassword`, or
+  `elasticsearchApiKey`, and `influxdbToken`; they were `ELASTIC_API_KEY` and `INFLUXDB_TOKEN`.
+
 ### 0.5.1 (2026-12-25)
 
 - λORM 0.3.1 (it was 0.1.25) in `oversight-ops`. Nothing changes in the configuration or the API.

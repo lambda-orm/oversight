@@ -1,0 +1,6 @@
+# For the labs without Tempo, Prometheus and Loki: the gateway doesn't tell its IDE where its traces are, since what it
+# writes there are links to those three in Grafana (observability.explore).
+services:
+  data-gateway:
+    environment: { DATA_GATEWAY_CONFIG_PATH: /tmp/data-gateway.config.yaml }
+    command: [bash, -c, "sed '/^  explore:/d' /config/data-gateway.config.yaml > /tmp/data-gateway.config.yaml && exec data-gateway"]

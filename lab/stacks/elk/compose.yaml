@@ -1,0 +1,42 @@
+# The lab elk: Elasticsearch, that keeps the three signals, and Kibana. Added to ../../compose.yaml, whose folder the paths
+# are relative to.
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  otel-collector:
+    volumes: ["./stacks/elk/otel-collector.yaml:/etc/otelcol/stack.yaml:ro"]
+    depends_on: { elasticsearch-setup: { condition: service_completed_successfully } }
+  elasticsearch:
+    <<: *restart
+    image: elasticsearch:8.17.4
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      # a disk over 90 % would leave the lab without indices
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+    volumes: ["elasticsearch:/usr/share/elasticsearch/data"]
+    ports: ["127.0.0.1:${ELASTICSEARCH_PORT:-28090}:9200"]
+    healthcheck: { test: ["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"], interval: 3s, retries: 60 }
+  # how the logs and the traces are kept, before the first one arrives; and ends
+  elasticsearch-setup:
+    image: elasticsearch:8.17.4
+    entrypoint: [curl, -sSf, -XPUT, "http://elasticsearch:9200/_index_template/telemetry", -H, "content-type: application/json", -d, "@/template.json"]
+    volumes: ["./stacks/elk/template.json:/template.json:ro"]
+    depends_on: { elasticsearch: { condition: service_healthy } }
+  kibana:
+    <<: *restart
+    image: kibana:8.17.4
+    environment: { ELASTICSEARCH_HOSTS: "http://elasticsearch:9200", TELEMETRY_OPTIN: "false", TELEMETRY_ENABLED: "false", XPACK_FLEET_ENABLED: "false", SECURITY_SHOWINSECURECLUSTERWARNING: "false" }
+    ports: ["127.0.0.1:${KIBANA_PORT:-28096}:5601"]
+    healthcheck: { test: ["CMD", "curl", "-sf", "http://127.0.0.1:5601/api/status"], interval: 5s, retries: 60 }
+    depends_on: { elasticsearch: { condition: service_healthy } }
+  # its data views and its dashboard; and ends
+  kibana-setup:
+    image: kibana:8.17.4
+    entrypoint: [curl, -sSf, -XPOST, "http://kibana:5601/api/saved_objects/_import?overwrite=true", -H, "kbn-xsrf: lab", --form, "file=@/lab.ndjson"]
+    volumes: ["./stacks/elk/kibana.ndjson:/lab.ndjson:ro"]
+    depends_on: { kibana: { condition: service_healthy } }
+
+volumes:
+  elasticsearch:

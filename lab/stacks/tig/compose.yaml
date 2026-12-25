@@ -1,0 +1,27 @@
+# The lab tig: Telegraf, that takes what the Collector sends, InfluxDB, that keeps the three signals, and Grafana. Added to
+# ../../compose.yaml, whose folder the paths are relative to.
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  otel-collector:
+    volumes: ["./stacks/tig/otel-collector.yaml:/etc/otelcol/stack.yaml:ro"]
+  telegraf:
+    <<: *restart
+    image: telegraf:1.36
+    volumes: ["./stacks/tig/telegraf.conf:/etc/telegraf/telegraf.conf:ro"]
+  influxdb:
+    <<: *restart
+    image: influxdb:3-core
+    user: "0"
+    command: [influxdb3, serve, --node-id=lab, --object-store=file, --data-dir=/data, --without-auth]
+    volumes: ["influxdb:/data"]
+    ports: ["127.0.0.1:${INFLUXDB_PORT:-28090}:8181"]
+  grafana:
+    volumes:
+      - ./stacks/tig/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./stacks/tig/grafana/lab.json:/var/lib/grafana/dashboards/lab.json:ro
+      - tig-grafana:/var/lib/grafana
+
+volumes:
+  influxdb:
+  tig-grafana:

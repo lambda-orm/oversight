@@ -1,4 +1,4 @@
-# What oversight supervises in both labs: the containers of this compose project. stacks/<lab>/oversight.yaml includes it and
+# What oversight supervises in every lab: the containers of this compose project. stacks/<lab>/oversight.yaml includes it and
 # adds where the telemetry is. The fragments of the platform and of the stacks are in the image.
 version: 1
 include: [platforms/docker-compose.yaml, catalog.yaml]
