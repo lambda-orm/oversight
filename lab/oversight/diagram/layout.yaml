@@ -1,0 +1,12 @@
+# oversight's layout of the graph (docs/OVERSIGHT.md §12): per view, where each layer goes (grid: x and w in
+# 12 columns, y and h in rows, h only to give it another height; direction: horizontal | vertical), the layers' order
+# (layers), the nodes not drawn (hidden), each node's place in its layer if moved (nodes: [x, y]) and each link's bends
+# (links: `from>to`: { vertices: [[x, y], ...] }). Saved by the UI; editable by hand (read again on every load).
+views:
+  layers:
+    grid:
+      apps: { direction: vertical, w: 4, x: 4, "y": 0 }
+      clients: { direction: vertical, w: 4, x: 0, "y": 0 }
+      data: { direction: vertical, w: 4, x: 8, "y": 0 }
+      observability: { direction: horizontal, w: 12, x: 0, "y": 5 }
+      supervision: { direction: horizontal, w: 12, x: 0, "y": 3 }

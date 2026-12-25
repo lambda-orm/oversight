@@ -177,6 +177,9 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
 6. `./run 15`, y en el IDE las `15 Roles` de `0 Cases of run`: qué ve cada rol.
 7. En el IDE de oversight: el estado de cada servicio, el diagrama de cómo se relacionan y, en `data-gateway`, sus métricas,
    logs y trazas. Desde ahí también se para: hacelo con `data-gateway`, lanzá `./run 1` para verlo fallar, y arrancalo.
+8. En la pestaña *Diagram*, el lápiz de la barra de arriba acomoda los grupos en una grilla de 12 columnas: arrastrá cada
+   uno a su lugar, su esquina para darle tamaño y su ícono para ponerlo horizontal o vertical; o escribilo en el panel de
+   la derecha. Al guardar queda en `oversight/diagram/layout.yaml`.
 
 ## Cómo está armado
 
@@ -204,7 +207,7 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
 | `compose.yaml` | Los servicios, sus versiones y sus puertos |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | El escenario y el catálogo de servicios |
+| `oversight/` | El escenario y el catálogo de servicios; en `diagram/layout.yaml`, cómo se acomoda el diagrama |
 | `observability/` | El Collector, Prometheus, Loki, Tempo y el tablero de Grafana |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 

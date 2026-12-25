@@ -115,18 +115,22 @@ services:
     <<: *restart
     build: ../packages/oversight
     image: oversight-lab/oversight
+    # what it writes in oversight/diagram is of whoever starts the lab
+    user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     # it reads the containers and starts and stops them: the socket gives control of the engine
     group_add: ["${DOCKER_GID:?run ./start, that gives the id of the group of the socket of docker}"]
     environment: &oversight-environment
       OVERSIGHT_CONFIG: /etc/oversight/lab/scenario.yaml
       OVERSIGHT_STATE: /var/lib/oversight
+      OVERSIGHT_LAYOUT: /var/lib/oversight-diagram/layout.yaml
       OVERSIGHT_TOKEN: administrator
       LAB_PROJECT: ${COMPOSE_PROJECT_NAME}
       GRAFANA_URL: http://localhost:${GRAFANA_PORT:-28030}
     volumes:
       - ./oversight:/etc/oversight/lab:ro
+      - ./oversight/diagram:/var/lib/oversight-diagram
       - /var/run/docker.sock:/var/run/docker.sock
-    # the desired state and the layout of the diagram live as long as the container
+    # the desired state lives as long as the container; the layout of the diagram stays in oversight/diagram
     tmpfs: ["/var/lib/oversight:mode=1777"]
     healthcheck: { test: ["CMD", "/usr/local/bin/oversight", "health"], interval: 5s, retries: 30 }
   # the half that reads the telemetry: the same scenario, without the socket
