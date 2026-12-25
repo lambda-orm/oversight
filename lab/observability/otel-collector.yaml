@@ -1,5 +1,5 @@
 # Everything passes here: what the gateway sends by OTLP, and what the Collector reads by itself of the containers of the
-# lab, of the machine and of PostgreSQL. Traces go to Tempo, metrics to Prometheus and logs to Loki.
+# lab, of the machine and of PostgreSQL. Where it goes is of each lab: stacks/<lab>/otel-collector.yaml, added to this one.
 receivers:
   otlp: { protocols: { http: { endpoint: "0.0.0.0:4318" } } }
   docker_stats:
@@ -34,15 +34,11 @@ processors:
   filter/health:
     error_mode: ignore
     traces: { span: ['IsMatch(name, "^GET /(health|metrics|ping)")'] }
-exporters:
-  otlphttp/tempo: { endpoint: "http://tempo:4318" }
-  otlphttp/prometheus: { endpoint: "http://prometheus:9090/api/v1/otlp" }
-  otlphttp/loki: { endpoint: "http://loki:3100/otlp" }
 service:
   pipelines:
-    traces: { receivers: [otlp], processors: [filter/health, batch], exporters: [otlphttp/tempo] }
-    logs: { receivers: [otlp], processors: [batch], exporters: [otlphttp/loki] }
-    metrics: { receivers: [otlp], processors: [batch], exporters: [otlphttp/prometheus] }
-    metrics/containers: { receivers: [docker_stats], processors: [filter/lab, batch], exporters: [otlphttp/prometheus] }
-    metrics/host: { receivers: [hostmetrics], processors: [resource/host, batch], exporters: [otlphttp/prometheus] }
-    metrics/postgres: { receivers: [postgresql], processors: [resource/postgres, batch], exporters: [otlphttp/prometheus] }
+    traces: { receivers: [otlp], processors: [filter/health, batch] }
+    logs: { receivers: [otlp], processors: [batch] }
+    metrics: { receivers: [otlp], processors: [batch] }
+    metrics/containers: { receivers: [docker_stats], processors: [filter/lab, batch] }
+    metrics/host: { receivers: [hostmetrics], processors: [resource/host, batch] }
+    metrics/postgres: { receivers: [postgresql], processors: [resource/postgres, batch] }

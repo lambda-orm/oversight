@@ -1,0 +1,19 @@
+# VictoriaMetrics and VictoriaTraces speak the APIs of Prometheus and Tempo: their uids are the ones of the lab lgtm, so the
+# dashboard and the links of the gateway (observability.explore) are the same. VictoriaLogs needs its plugin (compose.yaml).
+apiVersion: 1
+datasources:
+  - { name: VictoriaMetrics, uid: prometheus, type: prometheus, url: "http://victoriametrics:8428", isDefault: true }
+  - name: VictoriaTraces
+    uid: tempo
+    type: tempo
+    url: http://victoriatraces:10428/select/tempo
+    jsonData:
+      nodeGraph: { enabled: true }
+      # without it, Grafana asks for the traces by gRPC, that is only of Tempo
+      streamingEnabled: { search: false }
+  - name: VictoriaLogs
+    uid: victoriametrics-logs-datasource
+    type: victoriametrics-logs-datasource
+    url: http://victorialogs:9428
+    jsonData:
+      derivedFields: [{ name: trace, datasourceUid: tempo, matcherType: label, matcherRegex: trace_id, url: "$${__value.raw}" }]

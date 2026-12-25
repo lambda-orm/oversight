@@ -1,7 +1,14 @@
-# Laboratorio: TPC-H con el Data Gateway, supervisado por oversight
+# Laboratorios: TPC-H con el Data Gateway, supervisado por oversight
 
 Un entorno completo en Docker Compose para probar λORM y mirar qué pasa por dentro: PostgreSQL con los datos de TPC-H, el
-Data Gateway y su IDE, y oversight y su IDE sobre Grafana, Loki, Tempo y Prometheus. Trae 22 casos listos, de una consulta
+Data Gateway y su IDE, y oversight y su IDE. Son dos laboratorios, que se distinguen en dónde queda la telemetría:
+
+| Laboratorio | Métricas | Logs | Trazas |
+| --- | --- | --- | --- |
+| **`lgtm`** | Prometheus | Loki | Tempo |
+| **`victoria`** | VictoriaMetrics | VictoriaLogs | VictoriaTraces |
+
+Todo lo demás es igual en los dos, también el tablero de Grafana. Traen 22 casos listos, de una consulta
 simple a miles en paralelo, que ejecuta [`dgw`](https://github.com/lambda-orm/data-gateway), el cliente de terminal; tres
 vistas de los datos con siete roles; y, en el IDE, consultas, diagramas y un panel guardados por caso de uso.
 
@@ -10,7 +17,8 @@ vistas de los datos con siete roles; y, en el IDE, consultas, diagramas y un pan
 Hace falta Linux con Docker y Compose 2.24 o posterior; nada más (`dgw` va en un contenedor). Desde esta carpeta:
 
 ```bash
-./start          # construye, carga TPC-H y espera a que todo responda
+./start          # construye, carga TPC-H y espera a que todo responda: el laboratorio lgtm
+./start victoria # o el otro
 ./run            # la lista de casos
 ./run 1          # ejecuta el caso 1
 ./stop           # lo baja; los datos quedan
@@ -18,12 +26,17 @@ Hace falta Linux con Docker y Compose 2.24 o posterior; nada más (`dgw` va en u
 
 La primera vez tarda unos minutos: descarga las imágenes y compila oversight. Las siguientes, segundos.
 
+Corre **uno a la vez**, en las mismas direcciones: `./start victoria` con `lgtm` en marcha lo reemplaza, sin volver a cargar
+TPC-H, y al revés. La telemetría de cada uno queda en sus volúmenes para cuando vuelvas. `./start` sin nombre lanza el último
+que se usó. Grafana, en `victoria`, descarga de grafana.com el plugin de VictoriaLogs la primera vez.
+
 | Qué | Dónde |
 | --- | --- |
 | IDE del Data Gateway | http://localhost:28098, con la conexión `TPC-H` ya hecha |
 | IDE de oversight | http://localhost:28099, con la conexión `lab` ya hecha |
 | Grafana | http://localhost:28030, abre en el tablero `TPC-H lab` |
-| Prometheus | http://localhost:28090 |
+| Prometheus (`lgtm`) | http://localhost:28090 |
+| VictoriaMetrics, VictoriaLogs y VictoriaTraces (`victoria`) | http://localhost:28090/vmui, http://localhost:28094/select/vmui y http://localhost:28095/select/vmui |
 | Data Gateway | REST `http://localhost:28091/tpch`, administración `:28092`, WebSocket `ws://localhost:28093/tpch` |
 | PostgreSQL | `localhost:28054`, base `tpch` |
 
@@ -34,16 +47,17 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 
 | Comando | Qué hace |
 | --- | --- |
+| `./start victoria`, `./start lgtm` | Cambia de laboratorio, y queda para los próximos `./start` |
 | `./start --sf 1` | Otro tamaño de TPC-H: `0.01`, `0.1` (por defecto, 600 000 líneas de pedido), `1` (6 millones) o `10` (60 millones: varios GB). Reemplaza los datos y queda para los próximos `./start` |
 | `./run 1 4 11` | Varios casos, uno tras otro |
 | `./run all` | Todos; termina con error si alguno falla |
 | `LINES_MAX=500 ./run 4` | Más líneas de cada resultado (por defecto, 40) |
 | `CALLS=20000 PARALLEL=64 ./run 11` | Cuántas consultas y cuántas a la vez, en los casos 11 y 12 |
-| `./stop --clean` | Baja todo **y borra los datos**: TPC-H, métricas, logs, trazas y lo hecho en Grafana |
+| `./stop --clean` | Baja todo **y borra los datos de los dos**: TPC-H, métricas, logs, trazas y lo hecho en Grafana |
 
 ¿Un puerto ocupado? Ponelo en `lab/.env`, por ejemplo `GRAFANA_PORT=3000`, y volvé a lanzar `./start`. Las variables:
 `GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `GRAFANA_PORT`,
-`PROMETHEUS_PORT` y `POSTGRES_PORT`.
+`PROMETHEUS_PORT`, `VICTORIAMETRICS_PORT`, `VICTORIALOGS_PORT`, `VICTORIATRACES_PORT` y `POSTGRES_PORT`.
 
 ## Los casos
 
@@ -188,11 +202,11 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
                     ├─► data-gateway ─► postgres (TPC-H)
  data-gateway-ide ──┘        │ OTLP        │
                              ▼             ▼
-   docker, la máquina ─► otel-collector ─┬─► prometheus ─┐
-                                         ├─► loki ───────┼─► grafana
-                                         └─► tempo ──────┤
-                                                         └─► oversight-ops ─┐
- docker (estado y control) ◄── oversight ───────────────────────────────────┴─► oversight-ide
+   docker, la máquina ─► otel-collector ─┬─► métricas ─┐
+                                         ├─► logs ─────┼─► grafana
+                                         └─► trazas ───┤
+                                                       └─► oversight-ops ─┐
+ docker (estado y control) ◄── oversight ─────────────────────────────────┴─► oversight-ide
 ```
 
 - **`tpch`** genera los datos con DuckDB, los carga y termina. Que figure `Exited (0)` es lo normal.
@@ -200,15 +214,18 @@ en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench 
   máquina y de PostgreSQL.
 - **`oversight`** ve y controla los contenedores por el socket de Docker. **`oversight-ops`**, que no tiene el socket, lee la
   telemetría con λORM. Los dos, y su IDE, se compilan del código de este repositorio.
+- **Los almacenes** de métricas, logs y trazas son los de cada laboratorio. En `victoria`, Grafana lee VictoriaMetrics y
+  VictoriaTraces como si fueran Prometheus y Tempo, cuyas API hablan; VictoriaLogs, con su plugin.
 - **Los IDE** guardan sus conexiones solo en el navegador: sus imágenes (`tools/`) les agregan un script que escribe la del lab.
 
 | Carpeta | Qué tiene |
 | --- | --- |
-| `compose.yaml` | Los servicios, sus versiones y sus puertos |
+| `compose.yaml` | Los servicios que comparten los dos laboratorios, sus versiones y sus puertos |
+| `stacks/lgtm/`, `stacks/victoria/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, los datasources de Grafana y de dónde lee oversight |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | El escenario y el catálogo de servicios; en `diagram/layout.yaml`, cómo se acomoda el diagrama |
-| `observability/` | El Collector, Prometheus, Loki, Tempo y el tablero de Grafana |
+| `oversight/` | El escenario y el catálogo de servicios comunes; en `diagram/layout.yaml`, cómo se acomoda el diagrama |
+| `observability/` | El Collector y el tablero de Grafana |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 
 Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`: aparece como un cambio en git.
@@ -218,6 +235,8 @@ Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`: apare
 - **Un servicio no arranca:** `docker compose ps -a` y `docker compose logs <servicio>`. Tras cambiar un archivo de
   configuración, `docker compose restart <servicio>`.
 - **Un IDE no tiene su conexión, o la cambiaste:** borrá los datos de `localhost:28098` (o `28099`) en el navegador y recargá.
+- **`docker compose` dice que falta `LAB_STACK`:** todavía no hay `.env`; lo escribe `./start`.
+- **Falta el panel de logs en el Grafana de `victoria`:** no pudo descargar su plugin; con internet, `docker compose restart grafana`.
 - **Los gráficos de CPU y memoria del proceso salen vacíos en oversight:** el gateway no publica esas métricas; mirá las del
   contenedor.
 - **Faltan trazas tras una carga grande:** el gateway descarta las que no alcanza a exportar, para no frenar las consultas.

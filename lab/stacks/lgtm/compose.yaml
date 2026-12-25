@@ -1,0 +1,34 @@
+# The lab lgtm: Prometheus, Loki and Tempo. Added to ../../compose.yaml, whose folder the paths are relative to.
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  otel-collector:
+    volumes: ["./stacks/lgtm/otel-collector.yaml:/etc/otelcol/stack.yaml:ro"]
+  prometheus:
+    <<: *restart
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prometheus/prometheus.yaml", "--web.enable-otlp-receiver", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    volumes: ["./stacks/lgtm/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro", "prometheus:/prometheus"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-28090}:9090"]
+  loki:
+    <<: *restart
+    image: grafana/loki:3.4.2
+    user: "0"
+    command: ["-config.file=/etc/loki/lab.yaml"]
+    volumes: ["./stacks/lgtm/loki.yaml:/etc/loki/lab.yaml:ro", "loki:/loki"]
+  tempo:
+    <<: *restart
+    image: grafana/tempo:2.7.2
+    user: "0"
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./stacks/lgtm/tempo.yaml:/etc/tempo.yaml:ro", "tempo:/var/tempo"]
+  grafana:
+    volumes:
+      - ./stacks/lgtm/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - grafana:/var/lib/grafana
+
+volumes:
+  prometheus:
+  loki:
+  tempo:
+  grafana:

@@ -1,0 +1,12 @@
+# The metrics arrive by OTLP from the Collector. What is scraped is only whether each service answers (`up`): its
+# samples are dropped, since the gateway's would be the same ones twice.
+global: { scrape_interval: 10s }
+scrape_configs:
+  - job_name: up
+    static_configs:
+      - { targets: ["data-gateway:9291"], labels: { service_name: data-gateway } }
+      - { targets: ["victoriametrics:8428"], labels: { service_name: victoriametrics } }
+      - { targets: ["victorialogs:9428"], labels: { service_name: victorialogs } }
+      - { targets: ["victoriatraces:10428"], labels: { service_name: victoriatraces } }
+      - { targets: ["grafana:3000"], labels: { service_name: grafana } }
+    metric_relabel_configs: [{ action: drop, regex: .*, source_labels: [__name__] }]

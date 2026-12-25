@@ -1,11 +1,9 @@
-# What oversight supervises: the containers of this compose project, with their telemetry in the stack lgtm (Prometheus,
-# Loki, Tempo and Grafana). The fragments of the platform and the stack are in the image.
+# What oversight supervises in both labs: the containers of this compose project. stacks/<lab>/oversight.yaml includes it and
+# adds where the telemetry is. The fragments of the platform and of the stacks are in the image.
 version: 1
-include: [platforms/docker-compose.yaml, stacks/lgtm.yaml, catalog.yaml]
+include: [platforms/docker-compose.yaml, catalog.yaml]
 vars:
   composeProject: ${LAB_PROJECT}
-  # the links open in the browser: Grafana as it is published
-  grafanaUrl: ${GRAFANA_URL}
 instance: { name: lab, site: lab }
 auth:
   credentials:
