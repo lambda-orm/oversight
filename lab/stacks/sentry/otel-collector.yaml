@@ -1,0 +1,19 @@
+# Where the Collector sends each signal (the rest of its configuration: observability/otel-collector.yaml). GlitchTip doesn't
+# keep metrics: they are not read.
+exporters:
+  # each request, with its spans, is a transaction
+  sentry: { dsn: "http://1ab00000000000000000000000000001@glitchtip:8000/1", environment: lab }
+  otlphttp/glitchtip:
+    logs_endpoint: http://glitchtip:8000/v1/logs
+    headers: { x-sentry-auth: "Sentry sentry_key=1ab00000000000000000000000000001" }
+  otlphttp/issues: { traces_endpoint: "http://issues:4318/v1/traces", encoding: json, compression: none }
+  nop: {}
+service:
+  pipelines:
+    traces: { exporters: [sentry, otlphttp/issues] }
+    logs: { exporters: [otlphttp/glitchtip] }
+    metrics: { exporters: [nop] }
+    metrics/containers: { receivers: [nop], exporters: [nop] }
+    metrics/host: { receivers: [nop], exporters: [nop] }
+    metrics/postgres: { receivers: [nop], exporters: [nop] }
+receivers: { nop: {} }

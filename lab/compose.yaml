@@ -1,7 +1,7 @@
-# What both labs have: PostgreSQL with TPC-H, the Data Gateway and its IDE, dgw, the Collector, Grafana, and oversight and
-# its IDE. Where the telemetry is kept is of each lab: stacks/lgtm/compose.yaml or stacks/victoria/compose.yaml, added to
-# this one (COMPOSE_FILE, in .env). ./start runs one of them (it gives the variables that depend on the machine), ./stop
-# stops it. The paths of the three files are relative to this folder.
+# What every lab has: PostgreSQL with TPC-H, the Data Gateway and its IDE, dgw, the Collector, and oversight and its IDE.
+# Where the telemetry is kept and seen is of each lab: stacks/<lab>/compose.yaml, added to this one (COMPOSE_FILE, in .env),
+# with stacks/grafana.yaml in the ones that have Grafana. ./start runs one of them (it gives the variables that depend on the
+# machine), ./stop stops it. The paths of all these files are relative to this folder.
 # Everything is published on 127.0.0.1 only: the credentials, administrator / administrator, are public.
 name: oversight-lab
 
@@ -35,7 +35,6 @@ services:
     # the owner of the folder of the lab: what the IDE saves is written in gateway/workspace
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     environment:
-      GRAFANA_URL: http://localhost:${GRAFANA_PORT:-28030}
       CNN_TPCH: '{"host":"postgres","port":5432,"user":"administrator","password":"administrator","database":"tpch","max":20}'
     volumes:
       - ./gateway/data-gateway.config.yaml:/config/data-gateway.config.yaml:ro
@@ -78,20 +77,6 @@ services:
       - ./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     depends_on: { postgres: { condition: service_healthy } }
-  grafana:
-    <<: *restart
-    image: grafana/grafana:11.5.2
-    environment:
-      GF_SECURITY_ADMIN_USER: administrator
-      GF_SECURITY_ADMIN_PASSWORD: administrator
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/lab.json
-    volumes:
-      - ./observability/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
-      - ./observability/grafana/lab.json:/var/lib/grafana/dashboards/lab.json:ro
-    ports: ["127.0.0.1:${GRAFANA_PORT:-28030}:3000"]
-    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"], interval: 5s, retries: 30 }
 
   # ── oversight, from the source of this repository ─────────────────────────────────────────────────────────────────
   oversight:
@@ -108,7 +93,6 @@ services:
       OVERSIGHT_LAYOUT: /var/lib/oversight-diagram/layout.yaml
       OVERSIGHT_TOKEN: administrator
       LAB_PROJECT: ${COMPOSE_PROJECT_NAME}
-      GRAFANA_URL: http://localhost:${GRAFANA_PORT:-28030}
     volumes:
       - ./oversight:/etc/oversight/lab:ro
       - ./stacks:/etc/oversight/stacks:ro

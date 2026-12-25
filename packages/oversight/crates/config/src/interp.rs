@@ -86,7 +86,7 @@ pub fn placeholders(text: &str) -> Vec<&str> {
 pub fn known_placeholder(name: &str, in_auth: bool) -> bool {
     matches!(
         name,
-        "name" | "id" | "site" | "workload" | "service" | "matchers" | "filter" | "window"
+        "name" | "id" | "site" | "workload" | "service" | "matchers" | "filter" | "window" | "step"
     ) || name
         .strip_prefix("attributes.")
         .is_some_and(|a| !a.is_empty())

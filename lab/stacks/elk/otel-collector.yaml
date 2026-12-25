@@ -1,0 +1,43 @@
+# Where the Collector sends each signal (the rest of its configuration: observability/otel-collector.yaml)
+receivers:
+  # whether each service answers (`up`), as Prometheus says it; its samples are dropped: the gateway sends them by OTLP
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: data-gateway
+          scrape_interval: 10s
+          static_configs: [{ targets: ["data-gateway:9291"] }]
+          metric_relabel_configs: [{ action: drop, regex: .*, source_labels: [__name__] }]
+processors:
+  filter/up: { metrics: { metric: ['name != "up"'] } }
+  # this exporter doesn't take cumulative histograms: a counter is kept as what was added since the last one
+  cumulativetodelta: {}
+  # the ones that were counting before the Collector: their first value is not what was added
+  cumulativetodelta/before: { initial_value: drop }
+  # an index can't have `cpu`, a text, and `cpu.mode`
+  attributes/cpu: { actions: [{ key: cpu.logical_number, from_attribute: cpu, action: upsert }, { key: cpu, action: delete }] }
+exporters:
+  # the names of OpenTelemetry, flat: Resource.service.name, Attributes.http.route
+  elasticsearch:
+    endpoints: ["http://elasticsearch:9200"]
+    mapping: { mode: none, dedot: false }
+    logs_index: telemetry-logs
+    traces_index: telemetry-traces
+    flush: { interval: 1s }
+  # a document by time and attributes, with a field by metric
+  elasticsearch/metrics:
+    endpoints: ["http://elasticsearch:9200"]
+    mapping: { mode: ecs }
+    # one index: by default, one by receiver
+    metrics_dynamic_index: { enabled: false }
+    metrics_index: metrics-generic-default
+    flush: { interval: 1s }
+service:
+  pipelines:
+    traces: { exporters: [elasticsearch] }
+    logs: { exporters: [elasticsearch] }
+    metrics: { processors: [cumulativetodelta, batch], exporters: [elasticsearch/metrics] }
+    metrics/up: { receivers: [prometheus], processors: [filter/up, batch], exporters: [elasticsearch/metrics] }
+    metrics/containers: { processors: [filter/lab, cumulativetodelta/before, attributes/cpu, batch], exporters: [elasticsearch/metrics] }
+    metrics/host: { processors: [resource/host, cumulativetodelta/before, attributes/cpu, batch], exporters: [elasticsearch/metrics] }
+    metrics/postgres: { processors: [resource/postgres, cumulativetodelta/before, batch], exporters: [elasticsearch/metrics] }

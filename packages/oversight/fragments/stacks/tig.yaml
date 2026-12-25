@@ -1,5 +1,6 @@
-# Telegraf + InfluxDB + Grafana (§7): the OpenTelemetry Collector (or Telegraf's OTel input) writes into InfluxDB.
-# InfluxDB 3 Core: MIT/Apache-2.0; Grafana: AGPL-3.0 (unmodified, §7.4).
+# Telegraf + InfluxDB 3 + Grafana (§7): Telegraf's `opentelemetry` input (its schema prometheus-v1, the default) writes into
+# InfluxDB what an OpenTelemetry Collector or the services send. InfluxDB 3 Core: MIT/Apache-2.0; Grafana: AGPL-3.0
+# (unmodified, §7.4).
 observability:
   metrics:
     influxdb:
@@ -7,22 +8,28 @@ observability:
       default: true
       url: ${influxdbUrl:http://influxdb:8181}
       database: ${influxdbDatabase:telemetry}
-      headers: { Authorization: "Bearer ${INFLUXDB_TOKEN}" }
-      timeout: 5s
-      fields: { service.name: service.name }
-      presets: influxsql
+      token: ${influxdbToken:}
+      presets: samples
+      hostPresets: samples-host
   logs:
     influxdb:
       adapter: influxdb
       default: true
       url: ${influxdbUrl:http://influxdb:8181}
       database: ${influxdbDatabase:telemetry}
-      headers: { Authorization: "Bearer ${INFLUXDB_TOKEN}" }
+      token: ${influxdbToken:}
       table: logs
-      timeout: 10s
       maxLines: 5000
-      fields: { service.name: service.name, severity: severity_text, trace.id: trace_id }
+      fields: { severity: severity_text, trace.id: trace_id }
     platform: { adapter: platform }
+  traces:
+    influxdb:
+      adapter: influxdb
+      default: true
+      url: ${influxdbUrl:http://influxdb:8181}
+      database: ${influxdbDatabase:telemetry}
+      token: ${influxdbToken:}
+      table: spans
   ui:
     grafana:
       adapter: grafana
@@ -31,8 +38,51 @@ observability:
       orgId: 1
       datasources: { influxdb: influxdb }
       range: { from: now-1h, to: now }
+  # What there is to read: an entity by metric, that is a table; a value is in `gauge` or `counter`.
+  # The counters only grow.
+  entities:
+    Up: { metric: up, properties: { value: "number:gauge" } }
+    ProcessCpu: { metric: process.cpu.time, properties: { mode: cpu.mode, total: "number:counter" } }
+    ProcessMemory: { metric: process.memory.usage, properties: { bytes: "number:gauge" } }
+    HttpRequests: { metric: http.server.request.duration, properties: { status: http.response.status_code, route: http.route, method: http.request.method, total: "number:count" } }
+    ContainerCpu: { metric: container.cpu.usage.total, properties: { id: container.id, total: "number:counter" } }
+    ContainerMemory: { metric: container.memory.usage.total, properties: { id: container.id, bytes: "number:gauge" } }
+    ContainerReceived: { metric: container.network.io.usage.rx_bytes, properties: { id: container.id, interface: interface, total: "number:counter" } }
+    ContainerSent: { metric: container.network.io.usage.tx_bytes, properties: { id: container.id, interface: interface, total: "number:counter" } }
+    ContainerDiskIo: { metric: container.blockio.io_service_bytes_recursive, properties: { id: container.id, operation: operation, device: device_major, minor: device_minor, total: "number:counter" } }
+    Spans: { metric: spans, properties: { kind: span.kind, nanos: "number:duration_nano" } }
+    HostCpu: { metric: system.cpu.utilization, properties: { state: state, ratio: "number:gauge" } }
+    HostMemory: { metric: system.memory.usage, properties: { state: state, bytes: "number:gauge" } }
+    HostMemoryUse: { metric: system.memory.utilization, properties: { state: state, ratio: "number:gauge" } }
+    HostSwap: { metric: system.paging.usage, properties: { device: device, state: state, bytes: "number:gauge" } }
+    HostLoad: { metric: system.cpu.load_average.1m, properties: { load: "number:gauge" } }
+    HostDiskIo: { metric: system.disk.io, properties: { device: device, direction: direction, total: "number:counter" } }
+    HostFilesystem: { metric: system.filesystem.utilization, properties: { mountpoint: mountpoint, ratio: "number:gauge" } }
+    HostNetwork: { metric: system.network.io, properties: { device: device, direction: direction, total: "number:counter" } }
+  # λORM queries, and what is done with their rows (docs/OVERSIGHT.md §7.1)
   presets:
-    influxsql:
-      httpRate: "SELECT date_bin(INTERVAL '{{window}}', time) AS t, count(*) AS rate FROM \"http.server.request.duration\" WHERE {{filter}} GROUP BY t ORDER BY t"
-      cpu: "SELECT time, \"process.cpu.time\" AS cpu FROM process WHERE {{filter}} ORDER BY time"
-      memory: "SELECT time, \"process.memory.usage\" AS memory FROM process WHERE {{filter}} ORDER BY time"
+    samples:
+      up: { query: "Up.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), value: min(p.value) })" }
+      cpu: { query: "ProcessCpu.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), mode: p.mode, value: max(p.total) })", rate: counter }
+      memory: { query: "ProcessMemory.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), value: avg(p.bytes) })" }
+      httpRate: { query: "HttpRequests.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), status: p.status, route: p.route, method: p.method, value: max(p.total) })", rate: counter }
+      httpErrors: { query: "HttpRequests.filter(p => {{matchers}} && startsWith(p.status, '5')).map(p => { time: dateBin(p.time, '{{step}}'), status: p.status, route: p.route, method: p.method, value: max(p.total) })", rate: counter }
+      # of the spans of the requests: their counts by duration, in nanoseconds
+      httpP95: { query: "Spans.filter(p => {{matchers}} && p.kind == 'Server' && p.nanos <= bound).map(p => { time: dateBin(p.time, '{{step}}'), value: count(1) })", quantile: 0.95, bounds: [1.0e+6, 2.0e+6, 5.0e+6, 1.0e+7, 2.5e+7, 5.0e+7, 1.0e+8, 2.5e+8, 5.0e+8, 1.0e+9, 2.5e+9, 5.0e+9, 1.0e+10], scale: 1.0e-9 }
+      containerCpu: { query: "ContainerCpu.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, value: max(p.total) })", rate: counter, scale: 1.0e-9 }
+      containerMemory: { query: "ContainerMemory.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, value: avg(p.bytes) })" }
+      containerNetwork:
+        query:
+          - "ContainerReceived.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, interface: p.interface, value: max(p.total) })"
+          - "ContainerSent.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, interface: p.interface, value: max(p.total) })"
+        rate: counter
+      containerDiskIo: { query: "ContainerDiskIo.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), id: p.id, operation: p.operation, device: p.device, minor: p.minor, value: max(p.total) })", rate: counter }
+    samples-host:
+      cpu: { query: "HostCpu.filter(p => {{matchers}} && p.state == 'idle').map(p => { time: dateBin(p.time, '{{step}}'), value: avg(p.ratio) })", complement: true }
+      load: { query: "HostLoad.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), value: max(p.load) })" }
+      memory: { query: "HostMemory.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), state: p.state, value: avg(p.bytes) })", by: [state] }
+      memoryUsed: { query: "HostMemoryUse.filter(p => {{matchers}} && p.state == 'used').map(p => { time: dateBin(p.time, '{{step}}'), value: max(p.ratio) })" }
+      swap: { query: "HostSwap.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), state: p.state, device: p.device, value: avg(p.bytes) })", by: [state] }
+      diskIo: { query: "HostDiskIo.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), device: p.device, direction: p.direction, value: max(p.total) })", rate: counter, by: [direction] }
+      filesystem: { query: "HostFilesystem.filter(p => {{matchers}}).map(p => { time: dateBin(p.time, '{{step}}'), mountpoint: p.mountpoint, value: max(p.ratio) })", by: [mountpoint] }
+      network: { query: "HostNetwork.filter(p => {{matchers}} && p.device != 'lo').map(p => { time: dateBin(p.time, '{{step}}'), device: p.device, direction: p.direction, value: max(p.total) })", rate: counter, by: [direction] }

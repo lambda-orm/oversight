@@ -1,6 +1,6 @@
 # oversight in the lab lgtm: its telemetry is in Prometheus, Loki and Tempo
 version: 1
-include: [../../lab/scenario.yaml, stacks/lgtm.yaml]
+include: [../../lab/scenario.yaml, ../../lab/grafana.yaml, stacks/lgtm.yaml]
 # the links open in the browser: Grafana as it is published
 vars: { grafanaUrl: "${GRAFANA_URL}" }
 services:

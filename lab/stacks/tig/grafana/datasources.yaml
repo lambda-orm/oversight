@@ -1,0 +1,11 @@
+# InfluxDB 3 answers SQL by FlightSQL, in its same port
+apiVersion: 1
+datasources:
+  - name: InfluxDB
+    uid: influxdb
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8181
+    isDefault: true
+    jsonData: { version: SQL, dbName: telemetry, httpMode: POST, insecureGrpc: true }
+    secureJsonData: { token: none }

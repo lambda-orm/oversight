@@ -1,0 +1,26 @@
+# Where the Collector sends each signal (the rest of its configuration: observability/otel-collector.yaml)
+receivers:
+  # whether each service answers (`up`), as Prometheus says it; its samples are dropped: the gateway sends them by OTLP
+  prometheus:
+    config:
+      scrape_configs:
+        - &up
+          job_name: data-gateway
+          scrape_interval: 10s
+          static_configs: [{ targets: ["data-gateway:9291"] }]
+          metric_relabel_configs: [{ action: drop, regex: .*, source_labels: [__name__] }]
+        - { <<: *up, job_name: grafana, static_configs: [{ targets: ["grafana:3000"] }] }
+        - { <<: *up, job_name: influxdb, static_configs: [{ targets: ["influxdb:8181"] }] }
+processors:
+  filter/up: { metrics: { metric: ['name != "up"'] } }
+exporters:
+  otlp/telegraf: { endpoint: "telegraf:4317", tls: { insecure: true } }
+service:
+  pipelines:
+    traces: { exporters: [otlp/telegraf] }
+    logs: { exporters: [otlp/telegraf] }
+    metrics: { exporters: [otlp/telegraf] }
+    metrics/up: { receivers: [prometheus], processors: [filter/up, batch], exporters: [otlp/telegraf] }
+    metrics/containers: { exporters: [otlp/telegraf] }
+    metrics/host: { exporters: [otlp/telegraf] }
+    metrics/postgres: { exporters: [otlp/telegraf] }

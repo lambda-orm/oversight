@@ -1,0 +1,22 @@
+# Grafana, for the labs that have it: lgtm, victoria and tig. Its dashboard and its sources are of each one.
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  grafana:
+    <<: *restart
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: administrator
+      GF_SECURITY_ADMIN_PASSWORD: administrator
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/lab.json
+    volumes:
+      - ./observability/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./observability/grafana/lab.json:/var/lib/grafana/dashboards/lab.json:ro
+    ports: ["127.0.0.1:${GRAFANA_PORT:-28030}:3000"]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"], interval: 5s, retries: 30 }
+  # the links to it open in the browser
+  data-gateway: { environment: &url { GRAFANA_URL: "http://localhost:${GRAFANA_PORT:-28030}" } }
+  oversight: { environment: *url }
+  oversight-ops: { environment: *url }

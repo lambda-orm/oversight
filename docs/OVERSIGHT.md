@@ -365,6 +365,12 @@ adapter with its connection.
   each row, `value` is the series' value, `labels` all of its labels, and any other column a label. **A native query
   (PromQL…) is not accepted**: a wrong preset leaves its source out with a warning that names it. In the stacks without an
   adapter yet they are in the backend's language (`{{filter}}`, `{{window}}`).
+- **In a store of rows** (`elasticsearch`, `influxdb`) the engine has no `rate`: a preset groups the samples by
+  `dateBin(p.time, '{{step}}')`, and is that query or a block with it and what is done with its rows. `query` (one, or a list
+  whose series go together), `rate` (`counter`: the values only grow; `delta`: each one is what was added), `scale`, `by`
+  (the labels that stay; the others are added up), `complement` (1 − value), and `quantile` with `bounds`: the query counts
+  the rows up to `bound`, and is asked for once by each. A numeric column is declared `number:<column>`. The step is never
+  under `minStep` (default 30 s).
 - **`ui`**: Grafana, vmui, the VictoriaLogs UI, Jaeger UI, Kibana, OpenSearch Dashboards, Sentry. It builds the node's URL
   with the same `fields`. A node picks one tool for everything or one per signal.
 
@@ -400,10 +406,14 @@ in the backends.
 | ui | `grafana`, `vmui`, `victorialogs-ui`, `jaeger-ui`, `kibana`, `opensearch-dashboards`, `sentry-ui` | — |
 | logs, stats (platform) | from the daemon (`docker logs`, `pods/log`, stats) | all |
 
-Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo` and `victoriatraces`, **by λORM** (crate
+Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo`, `victoriatraces`, `elasticsearch` and `influxdb` (v3; the
+three signals each), **by λORM** (crate
 `oversight-telemetry-lambdaorm`): one domain and one query for every backend, whose dialect writes PromQL, LogQL, TraceQL or
-LogsQL. Values are parameters, never text of a query. `victoriatraces` doesn't give the spans of the last 30 seconds (its
-`-search.latencyOffset`), and VictoriaMetrics needs `-opentelemetry.usePrometheusNaming` for the names of `entities`.
+LogsQL. Elasticsearch and SQL too. Values are parameters, never text of a query. `victoriatraces` doesn't give the spans of the last 30 seconds (its
+`-search.latencyOffset`), and VictoriaMetrics needs `-opentelemetry.usePrometheusNaming` for the names of `entities`. `elasticsearch` reads what the
+Collector's `elasticsearch` exporter writes, and `influxdb`, what Telegraf's `opentelemetry` input does; how each one has to be
+set is in its fragment, and `lab/stacks/elk` and `lab/stacks/tig` have it working. A search of traces there looks at the
+service's latest 3000 spans.
 
 Families with the same API share code:
 - `prometheus` / `victoriametrics`;
@@ -744,7 +754,9 @@ in `packages/oversight`, a Cargo workspace:
   `prometheus`/`victoriametrics` (the `presets` set with `{{matchers}}` and `{{window}}`, never under `minWindow`, default
   5 min).
 - 0.5.0: the telemetry by λORM (§7.3), in the binary `oversight-ops`; `victorialogs` and `victoriatraces`; presets as λORM
-  queries over `entities`. Pending of A7/A8: `elasticsearch`, `opensearch`, `influxdb`, `jaeger`, `zipkin`, errors, `ui` links.
+  queries over `entities`. Pending of A7/A8 then: `elasticsearch`, `opensearch`, `influxdb`, `jaeger`, `zipkin`, errors, `ui` links.
+- 0.6.0: `elasticsearch` and `influxdb`, so the stacks `elk` and `tig` have their metrics, logs and traces. Pending of A7/A8:
+  `opensearch`, `jaeger`, `zipkin`, errors (Sentry, GlitchTip), `ui` links.
 - `packages/oversight/deploy/`: a systemd unit (Linux daemon), a compose example (container), and Kubernetes manifests for a
   pod (Deployment) and a daemon per node (DaemonSet). The release `oversight-v<version>` carries the Linux binaries.
 - `packages/oversight/fragments/`: platforms `docker-compose`, `kubernetes` and `fake`; stacks `victoria`, `lgtm`, `elk`,

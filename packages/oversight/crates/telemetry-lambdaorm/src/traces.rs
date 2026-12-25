@@ -1,5 +1,7 @@
 //! Traces: `tempo` and `victoriatraces`, with the same entities: a row of `Traces` is a trace (with a span of it that
 //! meets the filter), one of `Spans` a span.
+use std::collections::BTreeMap;
+
 use oversight_application::{
     AppError, AppResult, Selector, Span, TelemetryFactory, Trace, TraceQuery, TraceSource,
     TraceSummary,
@@ -38,6 +40,7 @@ impl TracesFactory {
                 name: "Traces".into(),
                 mapping: None,
                 key: vec!["traceId"],
+                fields: BTreeMap::default(),
                 properties: vec![
                     Property::new("traceId", "string", "trace:id"),
                     Property::new("start", "dateTime", "trace:start"),
@@ -57,6 +60,7 @@ impl TracesFactory {
                 name: "Spans".into(),
                 mapping: None,
                 key: vec!["traceId", "spanId"],
+                fields: BTreeMap::default(),
                 properties: vec![
                     Property::new("traceId", "string", "trace:id"),
                     Property::new("spanId", "string", "span:id"),
@@ -99,7 +103,7 @@ struct Traces {
 }
 
 /// What the root of a health check's trace has in its name.
-const HEALTH: [&str; 4] = ["/health", "/ready", "/live", "healthcheck"];
+pub(crate) const HEALTH: [&str; 4] = ["/health", "/ready", "/live", "healthcheck"];
 
 impl TraceSource for Traces {
     fn search(&self, q: &TraceQuery) -> AppResult<Vec<TraceSummary>> {

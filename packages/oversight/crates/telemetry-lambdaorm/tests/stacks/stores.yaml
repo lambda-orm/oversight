@@ -1,0 +1,27 @@
+# The backends of the stacks `elk` and `tig`, both fed by one Collector (tests/stores.rs).
+name: oversight-stores
+services:
+  elasticsearch:
+    image: elasticsearch:8.17.4
+    # with the disk over 90 % it would not take any index
+    environment: { discovery.type: single-node, xpack.security.enabled: "false", cluster.routing.allocation.disk.threshold_enabled: "false", ES_JAVA_OPTS: "-Xms1g -Xmx1g" }
+    ports: ["127.0.0.1:57920:9200"]
+    healthcheck: { test: ["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"], interval: 1s, retries: 90 }
+  template:
+    image: elasticsearch:8.17.4
+    entrypoint: [curl, -sSf, -XPUT, "http://elasticsearch:9200/_index_template/telemetry", -H, "content-type: application/json", -d, "@/template.json"]
+    volumes: ["./template.json:/template.json:ro"]
+    depends_on: { elasticsearch: { condition: service_healthy } }
+  influxdb:
+    image: influxdb:3-core
+    command: [influxdb3, serve, --node-id=test, --object-store=memory, --without-auth]
+    ports: ["127.0.0.1:57818:8181"]
+  telegraf:
+    image: telegraf:1.36
+    volumes: ["./telegraf.conf:/etc/telegraf/telegraf.conf:ro"]
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.118.0
+    command: ["--config=/etc/col.yaml"]
+    volumes: ["./stores-col.yaml:/etc/col.yaml:ro"]
+    ports: ["127.0.0.1:57318:4318"]
+    depends_on: { template: { condition: service_completed_successfully } }

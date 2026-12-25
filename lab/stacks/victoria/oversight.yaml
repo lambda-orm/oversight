@@ -1,6 +1,6 @@
 # oversight in the lab victoria: its telemetry is in VictoriaMetrics, VictoriaLogs and VictoriaTraces
 version: 1
-include: [../../lab/scenario.yaml, stacks/victoria.yaml]
+include: [../../lab/scenario.yaml, ../../lab/grafana.yaml, stacks/victoria.yaml]
 # the links open in the browser: vmui as it is published
 vars: { vmuiUrl: "${VMUI_URL}" }
 services:

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use oversight_application::{AppError, Telemetry, TelemetryRegistry};
-use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, TracesFactory};
+use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, StoreFactory, TracesFactory};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -38,6 +38,8 @@ pub fn registry() -> TelemetryRegistry {
         .with(Box::new(TracesFactory::victoriatraces()))
         .with(Box::new(MetricsFactory::prometheus()))
         .with(Box::new(MetricsFactory::victoriametrics()))
+        .with(Box::new(StoreFactory::elasticsearch()))
+        .with(Box::new(StoreFactory::influxdb()))
 }
 
 /// Loads the scenario and builds its telemetry sources.

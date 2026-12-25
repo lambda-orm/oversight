@@ -1,4 +1,4 @@
-# The services both labs have, by their name in compose.yaml, and how they relate. The stores of the telemetry, and who
+# The services every lab has, by their name in compose.yaml, and how they relate. The stores of the telemetry, and who
 # reads and writes them, are in stacks/<lab>/oversight.yaml.
 sites:
   lab: { name: { en: TPC-H lab, es: Laboratorio TPC-H } }
@@ -41,10 +41,6 @@ services:
     description: { en: Receives the telemetry and writes it to the stores, es: Recibe la telemetría y la escribe en los almacenes }
     group: observability
     ports: { 4318: { name: otlp-http, protocol: http } }
-  grafana:
-    description: { en: Dashboards, es: Tableros }
-    group: observability
-    ports: { 3000: { name: http, protocol: http } }
   oversight:
     description: { en: The state of the services and their control, es: El estado de los servicios y su control }
     group: supervision

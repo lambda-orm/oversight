@@ -37,9 +37,9 @@ Open http://localhost:8099 and add a connection to `http://oversight:9480`.
 - [docs/OVERSIGHT.md](docs/OVERSIGHT.md) — the design: what it is, the scenario, services, topology, telemetry, platforms,
   architecture, operations, the API and its permissions, the UI, the stages.
 - [packages/oversight/fragments](packages/oversight/fragments/README.md) — the platform and telemetry stack fragments.
-- [lab](lab/README.md) — two whole environments in Docker Compose: the Data Gateway over TPC-H, supervised by oversight,
-  with Grafana and cases to run. `lgtm` keeps the telemetry in Prometheus, Loki and Tempo; `victoria`, in VictoriaMetrics,
-  VictoriaLogs and VictoriaTraces.
+- [lab](lab/README.md) — whole environments in Docker Compose: the Data Gateway over TPC-H, supervised by oversight, with
+  dashboards and cases to run. `lgtm` keeps the telemetry in Prometheus, Loki and Tempo; `victoria`, in VictoriaMetrics,
+  VictoriaLogs and VictoriaTraces; `elk`, in Elasticsearch; `tig`, in InfluxDB; `sentry` has the errors in GlitchTip.
 - [packages/oversight/examples](packages/oversight/examples/README.md) — scenarios for every platform × stack, one site
   and two sites with stages.
 
