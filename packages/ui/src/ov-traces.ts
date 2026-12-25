@@ -113,7 +113,7 @@ export class OvTraces extends LitElement {
 		@container (max-width: 560px) {
 			.spans { display: none; }
 			col.time { width: 74px !important; }
-			col.status { width: 52px !important; }
+			col.status { width: 76px !important; }
 			th, td { padding-left: 4px; padding-right: 4px; }
 			.time .ms { display: none; }
 			.wf .scale > div:first-child { display: none; }
