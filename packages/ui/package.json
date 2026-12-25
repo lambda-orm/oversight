@@ -32,7 +32,9 @@
 		"./src/ov-node.ts",
 		"./src/ov-services.ts",
 		"./src/ov-resources.ts",
-		"./src/ov-hosts.ts"
+		"./src/ov-hosts.ts",
+		"./src/ov-history.ts",
+		"./src/ov-chart.ts"
 	],
 	"scripts": {
 		"typecheck": "tsc -p tsconfig.json --noEmit",

@@ -1,19 +1,16 @@
 // <ov-resources>: what every service supervised by an oversight uses now (the platform's stats, docs/OVERSIGHT.md §6.5,
-// §12), the heaviest first, by CPU or by memory, each with its share as a bar; with opsApi, their history below
-// (<ov-history>: a metric over time, the services checked). Properties: api, opsApi (attribute ops-api), getToken, lang,
-// pollInterval (ms; 0 = never), selected (an id shown as picked). Events: ov-select (detail: { id }), ov-error.
+// §12), the heaviest first, by CPU or by memory, each with its share as a bar (their history: <ov-history>).
+// Properties: api, getToken, lang, pollInterval (ms; 0 = never), selected (an id shown as picked). Events: ov-select (detail: { id }), ov-error.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, type OversightError, type TokenSource } from './client.ts'
 import { t } from './texts.ts'
 import { CHART_STYLES } from './chart.ts'
 import { formatBytes, formatValue, rankStats } from './format.ts'
 import type { AllStats } from './types.ts'
-import './ov-history.ts'
 
 export class OvResources extends LitElement {
 	static override properties = {
 		api: { type: String },
-		opsApi: { type: String, attribute: 'ops-api' },
 		lang: { type: String },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
@@ -24,7 +21,6 @@ export class OvResources extends LitElement {
 	}
 
 	api = ''
-	opsApi = ''
 	lang = 'en'
 	pollInterval = 10000
 	getToken?: TokenSource
@@ -41,6 +37,7 @@ export class OvResources extends LitElement {
 		.muted { color: var(--ov-muted, #6b7785); }
 		button { padding: 5px 10px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 		button.on { border-color: var(--ov-accent, #2f6fde); color: var(--ov-accent, #2f6fde); }
+		.scroll { overflow-x: auto; }
 		table { width: 100%; border-collapse: collapse; }
 		td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--ov-border, #d9dee4); font-size: 13px; vertical-align: middle; }
 		th { font-weight: 500; font-size: 12px; color: var(--ov-muted, #6b7785); }
@@ -80,16 +77,6 @@ export class OvResources extends LitElement {
 		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
 	}
 
-	private idsCache?: { key: string, ids: string[] }
-
-	/** Every service with stats, by name (one array while they don't change: <ov-history> keeps its colours) */
-	private ids () {
-		const ids = Object.keys(this.stats?.services ?? {}).sort()
-		const key = ids.join(',')
-		if (this.idsCache?.key !== key) this.idsCache = { key, ids }
-		return this.idsCache.ids
-	}
-
 	override render () {
 		const lang = this.lang
 		if (!this.stats) return this.error ? html`<div class="error">${this.error}</div>` : html`<div class="muted">${t(lang, 'loading')}</div>`
@@ -108,7 +95,7 @@ export class OvResources extends LitElement {
 				<button @click=${() => this.load()}>${t(lang, 'refresh')}</button>
 			</header>
 			${this.error ? html`<div class="error">${this.error}</div>` : nothing}
-			<table>
+			<div class="scroll"><table>
 				<thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'cpu')}</th><th></th><th>${t(lang, 'memory')}</th><th></th>
 					<th>${t(lang, 'network')}</th><th>${t(lang, 'disk')}</th><th>${t(lang, 'pids')}</th></tr></thead>
 				<tbody>${rows.map(([id, s]) => html`<tr class="row ${id === this.selected ? 'picked' : ''}"
@@ -122,10 +109,8 @@ export class OvResources extends LitElement {
 					<td class="n">${formatBytes(s.blockReadBytes)} / ${formatBytes(s.blockWriteBytes)}</td>
 					<td class="n">${s.pids ?? '—'}</td>
 				</tr>`)}</tbody>
-			</table>
-			${errors.length ? html`<div class="muted">${errors.map(([id, e]) => html`<div><span class="id">${id}</span>: ${e}</div>`)}</div>` : nothing}
-			${this.opsApi ? html`<ov-history .opsApi=${this.opsApi} .lang=${lang} .getToken=${this.getToken}
-				.services=${this.ids()} .initial=${rankStats(this.stats, 'cpuPercent').slice(0, 5).map(([id]) => id)}></ov-history>` : nothing}`
+			</table></div>
+			${errors.length ? html`<div class="muted">${errors.map(([id, e]) => html`<div><span class="id">${id}</span>: ${e}</div>`)}</div>` : nothing}`
 	}
 }
 

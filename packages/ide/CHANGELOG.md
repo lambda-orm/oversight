@@ -1,5 +1,10 @@
 # Changelog
 
+### Unreleased
+
+- The tab Resources is Current, and the new tab History shows a chart per metric, with the services and the metrics to
+  choose above.
+
 ### 0.2.0
 
 - Each connection shows `<ov-services>` (oversight-ui 0.3.0): services, resources and hosts; a service's detail with its

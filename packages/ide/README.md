@@ -1,7 +1,7 @@
 # oversight IDE
 
 Connects to several oversight daemons — each with the URL its backend reaches, optionally its oversight-ops (logs and
-metrics) and, if it asks, a token — and shows their services, resources and hosts with [`@lambdaorm/oversight-ui`](../ui/README.md). Also as a desktop app: [ide-desktop](../ide-desktop/README.md).
+metrics) and, if it asks, a token — and shows their services, their current use and its history, and their hosts with [`@lambdaorm/oversight-ui`](../ui/README.md). Also as a desktop app: [ide-desktop](../ide-desktop/README.md).
 
 ## How it reaches the daemons
 

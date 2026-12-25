@@ -1,5 +1,16 @@
 # Changelog
 
+### Unreleased
+
+- `<ov-services>`: the tab Resources is Current (`tab="current"`; `resources` still opens it), and there is a new one, History.
+- `<ov-history>`: a chart per metric instead of one at a time, with the range, the services and the metrics to choose
+  above (all of them at first). Each service has its colour, the same in the list and in every chart; without `services`,
+  it takes the supervised ones from `api`. `<ov-resources>` doesn't include it any more, and
+  its table no longer runs over the detail of a service.
+- `<ov-chart>`: a metric of several services in the form that suits it: stacked areas (CPU, memory), stacked columns
+  (requests, errors), lines (latency, I/O) or a band per service (up or down); every value at a time with the pointer or
+  the arrow keys, and a table. Theme: `--ov-service-1` … `--ov-service-12`.
+
 ### 0.3.0 (2026-12-21)
 
 - `<ov-services>`: tabs Services, Resources and Hosts; `opsApi` (attribute `ops-api`) for logs and metrics.

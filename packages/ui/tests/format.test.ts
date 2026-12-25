@@ -10,6 +10,7 @@ test('bytes and values in their unit', () => {
 	assert.equal(formatValue(12.345, 'percent'), '12.3 %')
 	assert.equal(formatValue(0.0421, 'seconds'), '42 ms')
 	assert.equal(formatValue(3, 'perSecond'), '3.00/s')
+	assert.deepEqual([0, 0.0042, 0.25, 12].map(v => formatValue(v, 'cores')), ['0.00', '0.004', '0.25', '12.0'])
 	assert.equal(formatValue(Number.NaN, 'number'), '—')
 })
 
