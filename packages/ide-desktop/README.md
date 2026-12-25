@@ -29,4 +29,5 @@ pnpm --filter @lambdaorm/oversight-ide-desktop run test         # the updater's 
 pnpm --filter @lambdaorm/oversight-ide-desktop run executables -- --linux AppImage deb --x64   # into release/
 ```
 
-The executables of every OS are built by `.github/workflows/ide-desktop.yml` ([DEPLOY.md](../../DEPLOY.md)).
+The executables are built by `.github/workflows/ide-desktop.yml` (Linux and Windows) and `ide-desktop-mac.yml` (macOS, that may
+come later to the release) ([DEPLOY.md](../../DEPLOY.md)).

@@ -1,0 +1,184 @@
+name: IDE desktop, build
+# The steps of ide-desktop.yml (Linux and Windows) and ide-desktop-mac.yml (macOS). A job per OS builds both architectures (so
+# the latest*.yml of the updater lists both) and smoke-tests the one of its runner; another one per OS smoke-tests the other
+# architecture on a native runner. If the release ide-v<version> of packages/ide/package.json doesn't have these executables
+# yet, they are published in it: the first of the two workflows to end creates it, and the other adds its files.
+on:
+  workflow_call:
+    inputs:
+      builds:
+        description: "JSON list of { os, runner, targets }: what each job builds"
+        type: string
+        required: true
+      smokes:
+        description: "JSON list of { name, os, runner }: the other architecture of each OS"
+        type: string
+        required: true
+      manifest:
+        description: The file of the release that says these executables are already there
+        type: string
+        required: true
+      force:
+        description: Publish even if they are there
+        type: boolean
+        default: false
+permissions:
+  contents: write # the release ide-v<version>
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version and whether to publish it
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./packages/ide/package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          case "$V" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+          publish=false
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            if [ "${{ inputs.force }}" != "true" ] && gh release view "ide-v$V" --json assets --jq '.assets[].name' 2> /dev/null | grep -qx "${{ inputs.manifest }}"; then
+              echo "::notice::the release ide-v$V already has these executables: build and test only"
+            else
+              publish=true
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.builds) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the IDE and test
+        shell: bash
+        run: |
+          pnpm --filter @lambdaorm/oversight-ui run build
+          pnpm --filter @lambdaorm/oversight-ide run dist
+          pnpm --filter @lambdaorm/oversight-ide-desktop run test
+      - name: Executables
+        shell: bash
+        working-directory: packages/ide-desktop
+        run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.targets }} --publish never
+      # the executable of the runner's own architecture, unpacked: it starts, serves its page and its proxy answers
+      - name: Smoke test
+        shell: bash
+        working-directory: packages/ide-desktop/release
+        run: |
+          case "${{ matrix.os }}" in
+            linux) xvfb-run -a ./linux-unpacked/oversight-ide --smoke-test --no-sandbox ;;
+            win) "./win-unpacked/oversight.exe" --smoke-test ;;
+            mac) "./mac-arm64/oversight.app/Contents/MacOS/oversight" --smoke-test ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ide-desktop-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            packages/ide-desktop/release/*.AppImage
+            packages/ide-desktop/release/*.deb
+            packages/ide-desktop/release/*.exe
+            packages/ide-desktop/release/*.dmg
+            packages/ide-desktop/release/*.zip
+            packages/ide-desktop/release/*.blockmap
+            packages/ide-desktop/release/latest*.yml
+
+  # the other architecture of each OS, on its own runner, from the executables built above
+  smoke:
+    name: Smoke test (${{ matrix.name }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.smokes) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ide-desktop-${{ matrix.os }}
+          path: release
+      - name: Smoke test
+        shell: bash
+        working-directory: release
+        run: |
+          case "${{ matrix.os }}" in
+            linux)
+              app=$(ls *-linux-arm64.AppImage)
+              chmod +x "$app"
+              # no FUSE on the runner: the AppImage runs extracted
+              APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "./$app" --smoke-test --no-sandbox ;;
+            win)
+              installer=$(ls *-win-arm64.exe)
+              "./$installer" /S
+              # a silent install for the user: wherever electron-builder puts it, its executable shows up
+              exe=""
+              for i in $(seq 1 60); do
+                exe=$(find "$LOCALAPPDATA/Programs" -name "oversight.exe" 2>/dev/null | head -1)
+                [ -n "$exe" ] && break
+                sleep 1
+              done
+              [ -n "$exe" ] || { echo "::error::the installer left no oversight.exe"; ls -R "$LOCALAPPDATA/Programs" | head -50; exit 1; }
+              echo "installed at $exe"
+              "$exe" --smoke-test ;;
+            mac)
+              unzip -q "$(ls *-mac-x64.zip)" -d x64
+              "./x64/oversight.app/Contents/MacOS/oversight" --smoke-test ;;
+          esac
+
+  release:
+    name: Release ide-v${{ needs.version.outputs.version }}
+    needs: [version, build, smoke]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # the two workflows write the same release: one after the other
+    concurrency: ide-desktop-release-${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ide-desktop-*
+          path: release
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          T="ide-v$V"
+          # its notes: the entry of this version in the CHANGELOG of the IDE
+          awk -v v="$V" '$0 ~ "^### " v "( |$)" {on=1; next} on && /^### / {exit} on {print}' packages/ide/CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "oversight IDE $V." > notes.md
+          printf '\n---\nLinux (AppImage, deb), Windows (installer) and macOS (dmg, zip), x64 and arm64: packages/ide-desktop/README.md. The files of macOS are built apart: they may come later.\n' >> notes.md
+          if gh release view "$T" > /dev/null 2>&1; then
+            # the lists of the updater (latest*.yml) last: they name the files uploaded before
+            find release -type f ! -name '*.yml' -print0 | xargs -0 gh release upload "$T" --clobber
+            gh release upload "$T" release/*.yml --clobber
+          else
+            # created as a draft with every file, then published: the updater never sees it half uploaded
+            gh release create "$T" release/* --draft --target "$GITHUB_SHA" --title "oversight IDE $V" --notes-file notes.md
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release edit "$T" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$T" --draft=false --latest
+          fi

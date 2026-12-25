@@ -26,12 +26,14 @@ export const newer = (a, b) => {
 	return (x.pre ?? '') > (y.pre ?? '')
 }
 
-/** The latest release of the IDE in this repository (its tags are ide-v<version>), from the API of GitHub */
-export const latestIdeRelease = async (fetcher = fetch) => {
+/** The latest release of the IDE in this repository (its tags are ide-v<version>) that already has a file of this kind, from
+ * the API of GitHub: the ones of macOS are built apart, and may come later */
+export const latestIdeRelease = async (extension, fetcher = fetch) => {
 	const response = await fetcher(RELEASES, { headers: { Accept: 'application/vnd.github+json' } })
 	if (!response.ok) throw new Error(`GitHub answered ${response.status}`)
 	const releases = await response.json()
-	const release = releases.find(r => !r.draft && !r.prerelease && typeof r.tag_name === 'string' && r.tag_name.startsWith('ide-v'))
+	const release = releases.find(r => !r.draft && !r.prerelease && typeof r.tag_name === 'string' && r.tag_name.startsWith('ide-v') &&
+		(r.assets ?? []).some(a => a.name.endsWith(extension)))
 	return release ? { version: release.tag_name.slice('ide-v'.length), url: release.html_url } : undefined
 }
 
@@ -44,7 +46,7 @@ export const setupUpdates = ({ version, window }) => {
 	const log = (message) => console.log(`[updates] ${message}`)
 
 	const notice = async (manual) => {
-		const latest = await latestIdeRelease()
+		const latest = await latestIdeRelease(process.platform === 'darwin' ? '.dmg' : '.deb')
 		if (latest && newer(latest.version, version)) {
 			const { response } = await dialog.showMessageBox(window, {
 				type: 'info', buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1,
