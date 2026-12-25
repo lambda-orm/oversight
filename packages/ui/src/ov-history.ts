@@ -3,7 +3,8 @@
 // the range, the services (each with its colour, the same in all the charts) and the metrics; at first, all of them. It
 // asks oversight-ops, which asks each service's source through its adapter (Prometheus, VictoriaMetrics…), again every
 // minute. Properties: api (the services are the supervised ones of its status) or services (the ids to offer), opsApi
-// (attribute ops-api), getToken, lang, initial (the ids drawn at first, all by default). Events: ov-error.
+// (attribute ops-api), getToken, lang, initial (the ids drawn at first, all by default), barless (without its
+// refresh). Events: ov-error.
 import { LitElement, css, html, nothing } from 'lit'
 import { createClient, createOpsClient, type OversightError, type TokenSource } from './client.ts'
 import { isDashed, serviceColor } from './history.ts'
@@ -29,6 +30,7 @@ export class OvHistory extends LitElement {
 		services: { attribute: false },
 		initial: { attribute: false },
 		getToken: { attribute: false },
+		barless: { type: Boolean },
 		found: { state: true },
 		presets: { state: true },
 		offServices: { state: true },
@@ -45,6 +47,7 @@ export class OvHistory extends LitElement {
 	services?: string[]
 	initial?: string[]
 	getToken?: TokenSource
+	barless = false
 	found: string[] = []
 	presets?: string[]
 	/** What was taken out: a service that appears later is drawn */
@@ -181,7 +184,7 @@ export class OvHistory extends LitElement {
 			<div class="filters">
 				<span>${t(L, 'range')}</span><div class="chips"><select aria-label=${t(L, 'range')} @change=${(e: Event) => { this.range = Number((e.target as HTMLSelectElement).value); this.load() }}>
 					${RANGES.map(r => html`<option value=${r} ?selected=${r === this.range}>${t(L, 'last')} ${rangeText(r)}</option>`)}</select>
-					<button @click=${() => this.load()}>${t(L, 'refresh')}</button></div>
+					${this.barless ? nothing : html`<button @click=${() => this.load()}>${t(L, 'refresh')}</button>`}</div>
 				<span>${t(L, 'services')}</span>${this.chips('offServices', ids, id => id.split('/').slice(1).join('/') || id, colorOf)}
 				<span>${t(L, 'metrics')}</span>${this.chips('offPresets', this.presets, p => presetTitle(L, p))}
 			</div>

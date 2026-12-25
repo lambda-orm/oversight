@@ -100,8 +100,9 @@ impl FileLayoutStore {
     }
 }
 
-const HEADER: &str = "# oversight's layout of the graph (docs/OVERSIGHT.md §12): per view, where the layers go (direction: right | down),\n\
-# their order (layers), the nodes not drawn (hidden), each node's place (nodes: [x, y]) and each link's bends\n\
+const HEADER: &str = "# oversight's layout of the graph (docs/OVERSIGHT.md §12): per view, where each layer goes (grid: x and w in\n\
+# 12 columns, y and h in rows, h only to give it another height; direction: horizontal | vertical), the layers' order\n\
+# (layers), the nodes not drawn (hidden), each node's place in its layer if moved (nodes: [x, y]) and each link's bends\n\
 # (links: `from>to`: { vertices: [[x, y], ...] }). Saved by the UI; editable by hand (read again on every load).\n";
 
 impl LayoutStore for FileLayoutStore {
@@ -355,7 +356,7 @@ mod tests {
         let store = FileLayoutStore::new(&dir);
         assert_eq!(store.get("layers").ok().flatten(), None);
         let layout = json!({
-            "direction": "right",
+            "grid": { "backend": { "x": 0, "y": 0, "w": 6, "direction": "vertical" }, "": { "x": 6, "y": 0, "w": 6, "h": 4, "direction": "horizontal" } },
             "layers": ["facing", "backend"],
             "hidden": ["cloud/alloy"],
             "nodes": { "cloud/gateway": [40, 120.5], "cloud/a b": [1, 2] },

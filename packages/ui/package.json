@@ -31,6 +31,8 @@
 		"./src/ov-status.ts",
 		"./src/ov-node.ts",
 		"./src/ov-services.ts",
+		"./src/ov-toolbar.ts",
+		"./src/ov-topology.ts",
 		"./src/ov-resources.ts",
 		"./src/ov-hosts.ts",
 		"./src/ov-history.ts",

@@ -640,7 +640,9 @@ portal**, whatever its framework.
   (MIT). An npm package `@lambdaorm/oversight-ui` and an example app (standalone) built with the same components.
 - **Components:**
   - `<ov-topology>`: view by layers, by stage (layers × sites) and by personal view, with live state, actions, layout
-    editing, personal views and a stage selector;
+    editing, personal views and a stage selector
+    (since UI 0.5.0, the layers on a grid of 12 columns and as many rows as needed: `grid` in the view's layout, per layer
+    `{ x, y, w, h?, direction: horizontal | vertical }`; `h` only to give it more height than its services need);
   - `<ov-nodes>`: list and cards, search and filters by layer, site, tags and state;
   - `<ov-node>`: detail with state, instances, ports, endpoints, links, dependencies and actions;
   - `<ov-logs>`, `<ov-metrics>`, `<ov-traces>`, `<ov-errors>`;

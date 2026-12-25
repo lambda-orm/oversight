@@ -1,24 +1,33 @@
-// <ov-node>: one service of an oversight (docs/OVERSIGHT.md §12). A header with its state and the controls this caller
-// may use (start / stop / restart, each confirmed; what it can't do says why), a strip of what it uses now (the platform's
-// stats, with the last samples), and four views: Overview (its properties, instances, dependencies and ports), Metrics
-// (a preset over a range), Logs (the platform's, or a telemetry backend's) and Traces (<ov-traces>) — the last three
-// through an `oversight ops` when opsApi points at one (the scenario's default sources are picked).
+// <ov-node>: one service of an oversight (docs/OVERSIGHT.md §12), as a side panel: it reads well from 300 px and takes what
+// it is given. Always in sight, its name, its state and the controls this caller may use (start / restart / stop, each
+// confirmed; what it can't do says why); under them, tabs: Summary (its health, what it uses now with the last samples,
+// its instances), Metrics (every preset over a range), Logs (the platform's, or a telemetry backend's), Traces
+// (<ov-traces>), Relations (what it depends on and what depends on it) and Details (its properties, ports, links and
+// attributes). Metrics, traces and the backends' logs need an `oversight ops` in opsApi. Given a height, only what is under
+// the tabs scrolls.
 // Properties: api, opsApi (attribute ops-api), getToken, lang, serviceId (attribute service-id), pollInterval (ms, the
-// service and its stats; 0 = never).
-// Events: ov-action (detail: { id, action }) after a control succeeds, ov-error (detail: { message, status }),
-// ov-close (the close button, shown with the `closable` attribute).
+// service and its stats; 0 = never), closable.
+// Events: ov-action (detail: { id, action }) after a control succeeds, ov-select (detail: { id }) a related service was
+// picked, ov-error (detail: { message, status }), ov-close (the close button, shown with the `closable` attribute).
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, createOpsClient, type Action, type OversightError, type TokenSource } from './client.ts'
 import { missingDependencies, textOf } from './text.ts'
-import { presetTitle, t } from './texts.ts'
+import { presetTitle, t, type TextKey } from './texts.ts'
 import './ov-traces.ts'
 import { COLORS } from './colors.ts'
-import { CHART_STYLES, lineChart, seriesColor, sparkline } from './chart.ts'
-import { formatBytes, formatValue, presetUnit, totalOf } from './format.ts'
-import type { InstanceStats, LogLine, Series, ServiceStatus, State, TelemetryLog, TelemetrySources } from './types.ts'
+import { CHART_STYLES, seriesColor, sparkline } from './chart.ts'
+import { icon } from './icons.ts'
+import './ov-chart.ts'
+import { formatBytes, formatValue, totalOf } from './format.ts'
+import type { InstanceStats, LogLine, Series, ServiceStatus, State, Status, TelemetryLog, TelemetrySources, Topology, TopologyRelation } from './types.ts'
 
 const ACTIONS: Action[] = ['start', 'restart', 'stop']
-type View = 'overview' | 'metrics' | 'logs' | 'traces'
+type View = 'overview' | 'metrics' | 'logs' | 'traces' | 'relations' | 'details'
+const VIEWS: View[] = ['overview', 'metrics', 'logs', 'traces', 'relations', 'details']
+/** The order of the charts; the rest, by name */
+const FIRST = ['containerCpu', 'containerMemory', 'containerNetwork', 'containerDiskIo', 'httpRate', 'httpErrors', 'httpP95']
+const rank = (p: string) => { const i = FIRST.indexOf(p); return i < 0 ? FIRST.length : i }
+const METRICS_EVERY = 60000
 const TAILS = [100, 200, 500, 1000]
 /** Seconds: 15 min, 1 h, 6 h, 24 h */
 const RANGES = [900, 3600, 21600, 86400]
@@ -64,10 +73,12 @@ export class OvNode extends LitElement {
 		stats: { state: true },
 		statsError: { state: true },
 		presets: { state: true },
-		preset: { state: true },
 		range: { state: true },
-		series: { state: true },
+		charts: { state: true },
 		metricError: { state: true },
+		around: { state: true },
+		aroundError: { state: true },
+		copied: { state: true },
 		view: { state: true }
 	}
 
@@ -97,76 +108,94 @@ export class OvNode extends LitElement {
 	stats?: InstanceStats[]
 	statsError?: string
 	presets?: string[]
-	preset?: string
 	range = 3600
-	series?: Series[]
+	/** Each preset's series, or why there are none */
+	charts: Record<string, Series[] | string> = {}
 	metricError?: string
+	/** The graph and the states around it, for its relations */
+	around?: { topology: Topology, status: Status }
+	aroundError?: string
+	copied?: string
 	view: View = 'overview'
 	private history: { cpu: number[], memory: number[] } = { cpu: [], memory: [] }
 	private timer?: ReturnType<typeof setTimeout>
 	private logTimer?: ReturnType<typeof setTimeout>
+	private metricTimer?: ReturnType<typeof setTimeout>
 	private abort?: AbortController
 
 	static override styles = css`
-		:host { display: block; font: 14px/1.45 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
-		.hero { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--ov-border, #d9dee4); }
-		.hero .title { min-width: 0; flex: 1; }
-		.hero h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-		.hero .sub { margin-top: 3px; color: var(--ov-muted, #6b7785); font-size: 13px; }
-		.hero .meta { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-		.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-		.tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; font-size: 11.5px; color: var(--ov-muted, #6b7785); background: color-mix(in srgb, var(--ov-fg, #1f2933) 5%, transparent); }
-		.tag b { color: var(--ov-fg, #1f2933); font-weight: 600; }
+		:host { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; font: 13px/1.45 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
+		* { box-sizing: border-box; }
+		header { flex: none; padding: 12px 14px 10px; }
+		.line { display: flex; align-items: center; gap: 8px; }
+		h2 { margin: 0; min-width: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.pill { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+		.tools { display: inline-flex; flex: none; gap: 2px; margin-left: auto; }
+		.sub { margin-top: 3px; color: var(--ov-muted, #6b7785); font-size: 12.5px; overflow-wrap: anywhere; }
 		.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-		.actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-		.confirm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--ov-degraded, #d99a1e) 12%, transparent); }
-		button, select { padding: 5px 11px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 7px; background: var(--ov-bg, transparent); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
-		button:hover:not([disabled]) { border-color: var(--ov-accent, #2f6fde); }
-		button[disabled] { opacity: .45; cursor: not-allowed; }
-		button.danger { border-color: color-mix(in srgb, var(--ov-blocked, #d64545) 60%, transparent); color: var(--ov-blocked, #d64545); }
+		button, select { font: inherit; font-size: 12.5px; color: inherit; background: var(--ov-bg, transparent); border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+		select { min-width: 0; padding: 4px 5px; text-overflow: ellipsis; }
+		button:hover:not(:disabled) { border-color: var(--ov-accent, #2f6fde); }
+		button:focus-visible, select:focus-visible, input:focus-visible, .body:focus-visible { outline: 2px solid var(--ov-accent, #2f6fde); outline-offset: -1px; }
+		button.tool { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-color: transparent; background: none; }
+		button.tool:hover:not(:disabled) { border-color: var(--ov-border, #d9dee4); background: color-mix(in srgb, var(--ov-fg, #1f2933) 5%, transparent); }
+		button.tool:disabled { opacity: .35; cursor: default; }
+		button.tool.danger:not(:disabled) { color: var(--ov-blocked, #d64545); }
 		button.primary { background: var(--ov-accent, #2f6fde); border-color: var(--ov-accent, #2f6fde); color: #fff; }
-		button.icon { padding: 4px 9px; }
-		.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0 4px; }
-		.kpi { border: 1px solid var(--ov-border, #d9dee4); border-radius: 10px; padding: 9px 12px 8px; background: color-mix(in srgb, var(--ov-fg, #1f2933) 1.5%, transparent); min-width: 0; }
-		.kpi .k { font-size: 11px; color: var(--ov-muted, #6b7785); text-transform: uppercase; letter-spacing: .05em; font-weight: 500; }
-		.kpi .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; margin-top: 2px; }
-		.kpi .s { font-size: 12px; color: var(--ov-muted, #6b7785); font-variant-numeric: tabular-nums; }
-		.kpi .s b { color: var(--ov-fg, #1f2933); font-weight: 500; }
-		nav { display: flex; gap: 2px; border-bottom: 1px solid var(--ov-border, #d9dee4); margin: 14px 0 12px; }
-		nav button { border: none; border-radius: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 7px 12px; color: var(--ov-muted, #6b7785); background: transparent; }
-		nav button.on { color: var(--ov-fg, #1f2933); border-bottom-color: var(--ov-accent, #2f6fde); font-weight: 600; }
+		button.stop { background: var(--ov-blocked, #d64545); border-color: var(--ov-blocked, #d64545); color: #fff; }
+		.sep { width: 1px; margin: 5px 3px; background: var(--ov-border, #d9dee4); }
+		.confirm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--ov-degraded, #d99a1e) 12%, transparent); }
+		.confirm span { flex: 1; }
+		nav { display: flex; flex: none; padding: 0 6px; border-bottom: 1px solid var(--ov-border, #d9dee4); overflow-x: auto; scrollbar-width: none; }
+		nav button { flex: none; padding: 7px 8px; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--ov-muted, #6b7785); background: none; }
 		nav button:hover { color: var(--ov-fg, #1f2933); }
-		.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-		.toolbar .spacer { flex: 1; }
-		.toolbar input[type=search] { padding: 5px 9px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 13px; min-width: 140px; }
-		.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-		.card { border: 1px solid var(--ov-border, #d9dee4); border-radius: 10px; padding: 10px 12px; min-width: 0; }
-		.card h4 { margin: 0 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ov-muted, #6b7785); font-weight: 600; }
-		.card.full { grid-column: 1 / -1; }
-		table { width: 100%; border-collapse: collapse; }
-		td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid color-mix(in srgb, var(--ov-border, #d9dee4) 60%, transparent); vertical-align: middle; font-size: 13px; }
-		tr:last-child td { border-bottom: none; }
-		th { font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ov-muted, #6b7785); }
-		.mono { font-family: ui-monospace, monospace; font-size: 12px; }
+		nav button[aria-selected=true] { color: var(--ov-fg, #1f2933); border-bottom-color: var(--ov-accent, #2f6fde); font-weight: 600; }
+		.body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 14px 16px; }
+		section + section { margin-top: 16px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--ov-border, #d9dee4) 70%, transparent); }
+		h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px; font-size: 12.5px; font-weight: 600; }
+		h3 .muted { font-weight: 400; }
 		.muted { color: var(--ov-muted, #6b7785); }
-		.error { padding: 8px 10px; border: 1px solid var(--ov-blocked, #d64545); border-radius: 8px; color: var(--ov-blocked, #d64545); margin: 10px 0; background: color-mix(in srgb, var(--ov-blocked, #d64545) 6%, transparent); }
-		.notice { padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, var(--ov-running, #2e9b5e) 12%, transparent); margin: 10px 0; }
-		dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 16px; margin: 0; font-size: 13px; }
+		.mono { font-family: ui-monospace, monospace; font-size: 12px; }
+		dl { display: grid; grid-template-columns: minmax(88px, max-content) minmax(0, 1fr); gap: 6px 14px; margin: 0; }
 		dt { color: var(--ov-muted, #6b7785); }
 		dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-		.dep { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
-		.dep .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-		.nowrap { white-space: nowrap; }
-		td.nets { font-size: 12px; line-height: 1.5; }
-		td.nets .mono { font-size: 11.5px; }
-		.ports { display: flex; flex-wrap: wrap; gap: 6px; }
-		pre { margin: 0; max-height: 520px; overflow: auto; padding: 10px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: color-mix(in srgb, var(--ov-fg, #1f2933) 3%, transparent); }
-		.err { color: var(--ov-blocked, #d64545); }
-		.warn { color: var(--ov-degraded, #d99a1e); }
-		.time { color: var(--ov-muted, #6b7785); }
-		label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+		.uses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; }
+		.use { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 36px; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--ov-border, #d9dee4) 50%, transparent); }
+		.use:last-child { border-bottom: none; }
+		.use b { font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+		.use .pairs { grid-column: 2 / -1; text-align: right; font-variant-numeric: tabular-nums; }
+		.use .pairs span + span { margin-left: 12px; }
+		.use .spark { width: 100%; height: 22px; }
+		.use small { grid-column: 2 / -1; font-size: 11.5px; text-align: right; color: var(--ov-muted, #6b7785); }
+		.item { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; text-align: left; background: none; }
+		.item + .item { margin-top: 6px; }
+		.item .line { min-width: 0; }
+		.item .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.item .end { margin-left: auto; flex: none; font-size: 12px; color: var(--ov-muted, #6b7785); }
+		.item .facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0 16px; font-size: 12px; color: var(--ov-muted, #6b7785); }
+		.item .facts b { font-weight: 500; color: var(--ov-fg, #1f2933); }
+		.tag { padding: 0 6px; border-radius: 4px; font-size: 11.5px; color: var(--ov-muted, #6b7785); background: color-mix(in srgb, var(--ov-fg, #1f2933) 6%, transparent); white-space: nowrap; }
+		.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+		a { display: inline-flex; align-items: center; gap: 4px; color: var(--ov-accent, #2f6fde); }
+		.copy { display: inline-flex; align-items: center; padding: 1px; border-color: transparent; background: none; vertical-align: -3px; color: var(--ov-muted, #6b7785); }
+		.error, .notice { padding: 7px 10px; border-radius: 6px; margin: 0 0 10px; overflow-wrap: anywhere; }
+		header > .error, header > .notice { margin: 10px 0 0; }
+		.error { color: var(--ov-blocked, #d64545); background: color-mix(in srgb, var(--ov-blocked, #d64545) 9%, transparent); }
+		.notice { background: color-mix(in srgb, var(--ov-running, #2e9b5e) 12%, transparent); }
+		.filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+		.filters input[type=search] { flex: 1 1 120px; min-width: 0; padding: 4px 8px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; }
+		.filters label { display: inline-flex; align-items: center; gap: 5px; }
+		.filters .tool { margin-left: auto; }
+		.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 18px 24px; --ov-chart-height: 120px; }
+		.logs { margin: 0 -14px; font: 11.5px/1.5 ui-monospace, monospace; }
+		.log { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 0 8px; padding: 2px 14px 2px 11px; border-left: 3px solid transparent; }
+		.log:hover { background: color-mix(in srgb, var(--ov-fg, #1f2933) 4%, transparent); }
+		.log time { color: var(--ov-muted, #6b7785); }
+		.log span { white-space: pre-wrap; overflow-wrap: anywhere; }
+		.log.err { border-left-color: var(--ov-blocked, #d64545); background: color-mix(in srgb, var(--ov-blocked, #d64545) 6%, transparent); }
+		.log.warn { border-left-color: var(--ov-degraded, #d99a1e); }
+		@container (min-width: 620px) { .uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } .log { grid-template-columns: 136px minmax(0, 1fr); } }
 		${unsafeCSS(CHART_STYLES)}
-		.chart { --ov-chart-height: 240px; }
 	`
 
 	override connectedCallback () {
@@ -178,6 +207,7 @@ export class OvNode extends LitElement {
 		super.disconnectedCallback()
 		clearTimeout(this.timer)
 		clearTimeout(this.logTimer)
+		clearTimeout(this.metricTimer)
 		this.abort?.abort()
 	}
 
@@ -188,7 +218,9 @@ export class OvNode extends LitElement {
 			this.tlogs = undefined
 			this.stats = undefined
 			this.presets = undefined
-			this.series = undefined
+			this.charts = {}
+			this.logsError = undefined
+			this.metricError = undefined
 			this.history = { cpu: [], memory: [] }
 			this.pending = undefined
 			this.notice = undefined
@@ -223,8 +255,7 @@ export class OvNode extends LitElement {
 		}
 		if (this.logSource === undefined) this.logSource = this.sources?.defaultLogs ?? PLATFORM
 		if (this.service?.supervised) this.loadStats()
-		if (this.opsApi && this.presets === undefined && this.service) this.loadPresets()
-		if (this.logs === undefined && this.tlogs === undefined && this.service?.capabilities !== undefined) this.loadLogs()
+		if (this.service) this.enter()
 		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
 	}
 
@@ -245,32 +276,56 @@ export class OvNode extends LitElement {
 		}
 	}
 
-	private async loadPresets () {
-		const id = this.serviceId
-		try {
-			const presets = await this.ops().presets(id)
-			if (id !== this.serviceId) return
-			this.presets = presets
-			if (!this.preset || !presets.includes(this.preset)) this.preset = presets.find(p => /rate/i.test(p)) ?? presets[0]
-			this.loadMetric()
-		} catch {
-			this.presets = []
-		}
+	/** What the open tab needs and isn't there yet: the others aren't asked for */
+	private enter () {
+		if (this.view === 'metrics' && this.opsApi && this.presets === undefined) this.loadMetrics()
+		else if (this.view === 'logs' && this.logs === undefined && this.tlogs === undefined) this.loadLogs()
+		else if (this.view === 'relations') this.loadAround()
 	}
 
-	async loadMetric () {
+	private open (view: View) {
+		this.view = view
+		this.renderRoot.querySelector('.body')?.scrollTo({ top: 0 })
+		this.enter()
+	}
+
+	/** Every preset over the range, each one drawn as it comes; again every minute while they are in sight */
+	async loadMetrics () {
+		clearTimeout(this.metricTimer)
+		if (!this.opsApi || !this.serviceId) return
 		const id = this.serviceId
-		const preset = this.preset
-		if (!preset) return
+		const range = this.range
+		const ops = this.ops()
+		const mine = () => id === this.serviceId && range === this.range
 		try {
-			const series = await this.ops().metric(id, preset, this.range)
-			if (id !== this.serviceId || preset !== this.preset) return
-			this.series = series
+			const presets = this.presets ?? (await ops.presets(id)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+			if (!mine()) return
+			this.presets = presets
 			this.metricError = undefined
+			await Promise.all(presets.map(async preset => {
+				let answer: Series[] | string
+				try {
+					const { series, errors } = await ops.compare([id], preset, range)
+					answer = errors[id] ?? series
+				} catch (e) { answer = (e as Error).message }
+				if (mine()) this.charts = { ...this.charts, [preset]: answer }
+			}))
 		} catch (e) {
-			this.series = []
+			if (!mine()) return
+			this.presets = []
 			this.metricError = (e as Error).message
 		}
+		clearTimeout(this.metricTimer)
+		if (this.isConnected && this.pollInterval > 0) this.metricTimer = setTimeout(() => { if (this.view === 'metrics') this.loadMetrics(); else this.presets = undefined }, METRICS_EVERY)
+	}
+
+	private async loadAround () {
+		try {
+			const client = this.client()
+			const [topology, status] = await Promise.all([this.around?.topology ?? client.topology(), client.status()])
+			this.around = { topology, status }
+			this.aroundError = undefined
+		} catch (e) { this.aroundError = (e as Error).message }
 	}
 
 	async loadLogs () {
@@ -291,14 +346,15 @@ export class OvNode extends LitElement {
 			}
 			this.logsError = undefined
 			await this.updateComplete
-			const pre = this.renderRoot.querySelector('pre')
-			if (pre) pre.scrollTop = pre.scrollHeight
+			const body = this.renderRoot.querySelector('.body')
+			if (body && this.view === 'logs') body.scrollTop = body.scrollHeight
 		} catch (e) {
 			if (this.logSource) this.tlogs = []
 			else this.logs = []
 			this.logsError = (e as Error).message
 		}
-		if (this.follow) this.logTimer = setTimeout(() => this.loadLogs(), 3000)
+		clearTimeout(this.logTimer)
+		if (this.follow && this.isConnected) this.logTimer = setTimeout(() => { if (this.view === 'logs') this.loadLogs(); else this.logs = this.tlogs = undefined }, 3000)
 	}
 
 	private async run (action: Action) {
@@ -316,7 +372,7 @@ export class OvNode extends LitElement {
 			this.busy = false
 		}
 		await this.load()
-		this.loadLogs()
+		if (this.view === 'logs') this.loadLogs()
 	}
 
 	private dot (state: string) {
@@ -324,172 +380,222 @@ export class OvNode extends LitElement {
 		return html`<span class="dot" style="background: var(--ov-${state}, ${c})"></span>`
 	}
 
+	/** The controls, as icons: what can't be done says why */
 	private controls (s: ServiceStatus) {
-		const lang = this.lang
-		if (this.pending) {
-			const a = this.pending
-			return html`<div class="confirm">
-				<span>${t(lang, a)} <b class="mono">${s.name}</b>?</span>
-				<button class=${a === 'stop' ? 'danger' : 'primary'} @click=${() => this.run(a)}>${t(lang, 'confirm')}</button>
-				<button @click=${() => { this.pending = undefined }}>${t(lang, 'cancel')}</button>
-			</div>`
-		}
-		return html`${ACTIONS.map(a => {
+		return ACTIONS.map(a => {
 			const can = s.capabilities.includes(a)
-			const why = s.unavailable[a]
-			return html`<button class=${a === 'stop' ? 'danger' : ''} ?disabled=${!can || this.busy} title=${can ? t(lang, a) : why ?? ''}
-				@click=${() => { this.pending = a }}>${t(lang, a)}</button>`
-		})}`
+			const label = t(this.lang, a)
+			return html`<button type="button" class="tool ${a === 'stop' ? 'danger' : ''}" aria-label=${label} title=${can || !s.unavailable[a] ? label : `${label}: ${s.unavailable[a]}`}
+				?disabled=${!can || this.busy} @click=${() => { this.pending = a }}>${icon(a, 16)}</button>`
+		})
+	}
+
+	private confirmation (s: ServiceStatus) {
+		const a = this.pending
+		if (!a) return nothing
+		return html`<div class="confirm" role="alertdialog" aria-label=${t(this.lang, a)}><span>${t(this.lang, a)} <b>${s.name}</b>?</span>
+			<button @click=${() => { this.pending = undefined }}>${t(this.lang, 'cancel')}</button>
+			<button class=${a === 'stop' ? 'stop' : 'primary'} @click=${() => this.run(a)}>${t(this.lang, a)}</button></div>`
+	}
+
+	private refresh (run: () => void) {
+		const label = t(this.lang, 'refresh')
+		return html`<button type="button" class="tool" aria-label=${label} title=${label} @click=${run}>${icon('refresh', 15)}</button>`
+	}
+
+	private ranges (value: number, pick: (secs: number) => void) {
+		return html`<select aria-label=${t(this.lang, 'range')} @change=${(e: Event) => pick(Number((e.target as HTMLSelectElement).value))}>
+			${RANGES.map(r => html`<option value=${r} ?selected=${r === value}>${t(this.lang, 'last')} ${rangeText(r)}</option>`)}</select>`
 	}
 
 	private logView () {
 		const lang = this.lang
 		const telemetry = !!this.logSource
 		const many = new Set((this.logs ?? []).map(l => l.instance)).size > 1
-		const lines = telemetry ? this.tlogs : this.logs
+		const lines = telemetry
+			? this.tlogs?.map(l => ({ time: l.time as string | null | undefined, kind: severityClass(l.severity), text: l.text, title: [l.severity, l.traceId && `trace ${l.traceId}`].filter(Boolean).join(' · ') }))
+			: this.logs?.map(l => ({ time: l.time, kind: l.stream === 'stderr' ? 'warn' : '', text: many ? `${l.instance}  ${l.text}` : l.text, title: l.stream }))
 		const sources = this.sources?.logs ?? []
 		return html`
-			<div class="toolbar">
-				${sources.length ? html`<select title=${t(lang, 'source')} @change=${(e: Event) => { this.logSource = (e.target as HTMLSelectElement).value; this.loadLogs() }}>
+			<div class="filters">
+				${sources.length ? html`<select aria-label=${t(lang, 'source')} title=${t(lang, 'source')} @change=${(e: Event) => { this.logSource = (e.target as HTMLSelectElement).value; this.loadLogs() }}>
 					<option value=${PLATFORM} ?selected=${!this.logSource}>${t(lang, 'platformLogs')}</option>
 					${sources.map(n => html`<option value=${n} ?selected=${n === this.logSource}>${n}</option>`)}
 				</select>` : nothing}
-				${telemetry ? html`<select title=${t(lang, 'since')} @change=${(e: Event) => { this.since = Number((e.target as HTMLSelectElement).value); this.loadLogs() }}>
-					${RANGES.map(r => html`<option value=${r} ?selected=${r === this.since}>${t(lang, 'last')} ${rangeText(r)}</option>`)}
-				</select>` : nothing}
-				<select .value=${String(this.tail)} @change=${(e: Event) => { this.tail = Number((e.target as HTMLSelectElement).value); this.loadLogs() }}>
+				${telemetry ? this.ranges(this.since, secs => { this.since = secs; this.loadLogs() }) : nothing}
+				<select aria-label=${t(lang, 'lines')} @change=${(e: Event) => { this.tail = Number((e.target as HTMLSelectElement).value); this.loadLogs() }}>
 					${TAILS.map(n => html`<option value=${n} ?selected=${n === this.tail}>${n} ${t(lang, 'lines')}</option>`)}
 				</select>
-				${telemetry ? html`<input type="search" placeholder=${t(lang, 'contains')} .value=${this.filterText}
+				${this.refresh(() => this.loadLogs())}
+				${telemetry ? html`<input type="search" aria-label=${t(lang, 'contains')} placeholder=${t(lang, 'contains')} .value=${this.filterText}
 					@change=${(e: Event) => { this.filterText = (e.target as HTMLInputElement).value; this.loadLogs() }}>` : nothing}
 				<label><input type="checkbox" .checked=${this.follow} @change=${(e: Event) => { this.follow = (e.target as HTMLInputElement).checked; if (this.follow) this.loadLogs() }}>${t(lang, 'follow')}</label>
-				<span class="spacer"></span>
-				<button @click=${() => this.loadLogs()}>${t(lang, 'refresh')}</button>
 			</div>
 			${this.logsError ? html`<div class="error">${this.logsError}</div>` : nothing}
 			${lines === undefined ? html`<div class="muted">${t(lang, 'loading')}</div>`
-				: !lines.length ? html`<div class="muted">${t(lang, 'noLogs')}</div>`
-				: telemetry ? html`<pre>${(this.tlogs ?? []).map(l => html`<span class=${severityClass(l.severity)}><span class="time">${localTime(l.time)} </span>${l.severity ? html`<span class="time">${l.severity.toUpperCase().padEnd(5)} </span>` : nothing}${l.text}${l.traceId ? html` <span class="time">trace=${l.traceId}</span>` : nothing}
-</span>`)}</pre>`
-				: html`<pre>${(this.logs ?? []).map(l => html`<span class=${l.stream === 'stderr' ? 'err' : ''}>${l.time ? html`<span class="time">${localTime(l.time)} </span>` : nothing}${many ? html`<span class="time">${l.instance} </span>` : nothing}${l.text}
-</span>`)}</pre>`}`
-	}
-
-	/** The strip of what it uses now: replicas, CPU and memory with their last samples, network, disk, processes */
-	private kpis (sv: ServiceStatus) {
-		const lang = this.lang
-		const replicas = html`<div class="kpi"><div class="k">${t(lang, 'replicas')}</div>
-			<div class="v">${sv.workload.replicas.ready}<span class="muted" style="font-size:14px"> / ${sv.workload.replicas.current}</span></div>
-			<div class="s">${sv.workload.health ? html`${t(lang, 'health')} <b>${sv.workload.health}</b>` : t(lang, 'ready')}</div></div>`
-		if (!sv.supervised || this.stats === undefined) return html`<div class="kpis">${replicas}</div>`
-		if (this.statsError) return html`<div class="kpis">${replicas}</div><div class="error">${this.statsError}</div>`
-		if (!this.stats.length) return html`<div class="kpis">${replicas}<div class="kpi"><div class="k">${t(lang, 'resources')}</div><div class="s">${t(lang, 'notRunning')}</div></div></div>`
-		const s = totalOf(this.stats)
-		const share = s.memoryBytes != null && s.memoryLimitBytes ? s.memoryBytes / s.memoryLimitBytes * 100 : undefined
-		return html`<div class="kpis">
-			${replicas}
-			<div class="kpi"><div class="k">${t(lang, 'cpu')}</div><div class="v">${formatValue(s.cpuPercent, 'percent')}</div>${sparkline(this.history.cpu, seriesColor(0))}</div>
-			<div class="kpi"><div class="k">${t(lang, 'memory')}</div><div class="v">${formatBytes(s.memoryBytes)}</div>
-				${share !== undefined ? html`<div class="s">${share.toFixed(1)} % ${t(lang, 'of')} ${formatBytes(s.memoryLimitBytes)}</div>` : nothing}${sparkline(this.history.memory, seriesColor(1))}</div>
-			<div class="kpi"><div class="k">${t(lang, 'network')}</div><div class="s">↓ <b>${formatBytes(s.networkRxBytes)}</b></div><div class="s">↑ <b>${formatBytes(s.networkTxBytes)}</b></div></div>
-			<div class="kpi"><div class="k">${t(lang, 'disk')}</div><div class="s">${t(lang, 'read')} <b>${formatBytes(s.blockReadBytes)}</b></div><div class="s">${t(lang, 'written')} <b>${formatBytes(s.blockWriteBytes)}</b></div></div>
-			<div class="kpi"><div class="k">${t(lang, 'pids')}</div><div class="v">${s.pids ?? '—'}</div></div>
-		</div>`
+				: !lines.length ? (this.logsError ? nothing : html`<div class="muted">${t(lang, 'noLogs')}</div>`)
+				: html`<div class="logs">${lines.map(l => {
+					const time = l.time ? localTime(l.time) : ''
+					return html`<div class="log ${l.kind}" title=${[time, l.title].filter(Boolean).join(' · ')}><time>${time.slice(11)}</time><span>${l.text}</span></div>`
+				})}</div>`}`
 	}
 
 	private metricsView () {
 		const lang = this.lang
 		if (!this.opsApi) return html`<div class="muted">${t(lang, 'noOps')}</div>`
 		if (this.presets === undefined) return html`<div class="muted">${t(lang, 'loading')}</div>`
-		if (!this.presets.length) return html`<div class="muted">${t(lang, 'noData')}</div>`
-		const preset = this.preset ?? ''
-		return html`<div class="toolbar">
-				<select @change=${(e: Event) => { this.preset = (e.target as HTMLSelectElement).value; this.series = undefined; this.loadMetric() }}>
-					${this.presets.map(p => html`<option value=${p} ?selected=${p === preset}>${presetTitle(lang, p)}</option>`)}
-				</select>
-				<select @change=${(e: Event) => { this.range = Number((e.target as HTMLSelectElement).value); this.loadMetric() }}>
-					${RANGES.map(r => html`<option value=${r} ?selected=${r === this.range}>${t(lang, 'last')} ${rangeText(r)}</option>`)}
-				</select>
-				<span class="spacer"></span>
-				<button @click=${() => this.loadMetric()}>${t(lang, 'refresh')}</button>
-			</div>
+		const drawn = this.presets.filter(p => { const c = this.charts[p]; return c === undefined || typeof c === 'string' || c.some(x => x.points.length) })
+		const without = this.presets.filter(p => !drawn.includes(p))
+		// the same times in every chart
+		const times = Object.values(this.charts).flatMap(c => typeof c === 'string' ? [] : c.flatMap(x => x.points.length ? [x.points[0][0], x.points.at(-1)![0]] : []))
+		return html`<div class="filters">${this.ranges(this.range, secs => { this.range = secs; this.loadMetrics() })}${this.refresh(() => this.loadMetrics())}</div>
 			${this.metricError ? html`<div class="error">${this.metricError}</div>` : nothing}
-			${this.series === undefined ? html`<div class="muted">${t(lang, 'loading')}</div>` : lineChart(this.series, presetUnit(preset), t(lang, 'noData'), presetTitle(lang, preset))}`
+			${!this.presets.length && !this.metricError ? html`<div class="muted">${t(lang, 'noData')}</div>` : nothing}
+			<div class="charts">${drawn.map(p => {
+				const c = this.charts[p]
+				return html`<div><h3>${presetTitle(lang, p)}</h3>${c === undefined ? html`<div class="muted">${t(lang, 'loading')}</div>`
+					: typeof c === 'string' ? html`<div class="error">${c}</div>`
+					: html`<ov-chart .preset=${p} .series=${c} .colorOf=${() => seriesColor(0)} .from=${Math.min(...times)} .to=${Math.max(...times)} .lang=${lang}></ov-chart>`}</div>`
+			})}</div>
+			${without.length ? html`<p class="muted">${t(lang, 'noData')}: ${without.map(p => presetTitle(lang, p)).join(', ')}</p>` : nothing}`
+	}
+
+	private healthText (health: string) {
+		return ['healthy', 'unhealthy', 'starting'].includes(health) ? t(this.lang, health as TextKey) : health
 	}
 
 	private overview (s: ServiceStatus) {
 		const lang = this.lang
 		const needs = missingDependencies(s)
-		const container = s.attributes?.container
-		return html`<div class="grid2">
-			<div class="card"><h4>${t(lang, 'properties')}</h4><dl>
-				<dt>id</dt><dd class="mono">${s.id}</dd>
-				${s.layer ? html`<dt>${t(lang, 'layer')}</dt><dd>${s.layer}</dd>` : nothing}
-				${s.group ? html`<dt>${t(lang, 'group')}</dt><dd>${s.group}</dd>` : nothing}
-				${s.criticality ? html`<dt>${t(lang, 'criticality')}</dt><dd>${s.criticality}</dd>` : nothing}
-				${s.platform ? html`<dt>${t(lang, 'platform2')}</dt><dd>${s.platform.name} <span class="muted">(${s.platform.adapter})</span></dd>
-					<dt>${t(lang, 'workload')}</dt><dd class="mono">${s.workload.name}</dd>` : nothing}
-				${container ? html`<dt>${t(lang, 'container')}</dt><dd class="mono">${String(container)}</dd>` : nothing}
-			</dl></div>
-			<div class="card"><h4>${t(lang, 'dependencies')}</h4>
-				${s.dependencies.length ? s.dependencies.map(d => html`<div class="dep">${this.dot(d.state)}<span class="mono">${d.id}</span>
-					<span class="muted">${t(lang, d.state)}</span>${d.required ? html`<span class="tag">${t(lang, 'required')}</span>` : nothing}</div>`)
-				: html`<div class="muted">${t(lang, 'none')}</div>`}
-				${needs.length ? html`<div class="error">${t(lang, 'needs')}: ${needs.join(', ')}</div>` : nothing}
-			</div>
-			${s.instances?.length ? html`<div class="card full"><h4>${t(lang, 'instances')}</h4>
-				<table><thead><tr><th>${t(lang, 'name')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'health')}</th><th>${t(lang, 'restarts')}</th><th>${t(lang, 'networks')}</th></tr></thead>
-				<tbody>${s.instances.map(i => html`<tr><td class="mono nowrap">${i.name}</td><td class="nowrap">${this.dot(i.state === 'running' ? 'running' : i.state === 'exited' ? 'stopped' : 'starting')} ${i.state}</td>
-					<td>${i.health ?? '—'}</td><td>${i.restarts}</td><td class="nets">${i.networks.map(n => html`<div><span class="mono">${n.name}</span>${n.address ? html` <span class="muted mono">${n.address}</span>` : nothing}</div>`)}</td></tr>`)}</tbody></table></div>` : nothing}
-			${s.ports?.length ? html`<div class="card full"><h4>${t(lang, 'ports')}</h4><div class="ports">${s.ports.map(p => html`<span class="tag"><b class="mono">${p.port}</b>${p.name ? ` ${p.name}` : ''}</span>`)}</div></div>` : nothing}
+		const { ready, current } = s.workload.replicas
+		return html`
+			${needs.length ? html`<div class="error">${t(lang, 'needs')}: ${needs.join(', ')}</div>` : nothing}
+			<section><h3>${t(lang, 'resources')}</h3>${this.uses(s)}</section>
+			<section><h3>${t(lang, 'instances')} <span class="muted">${ready} ${t(lang, 'of')} ${current} ${t(lang, 'ready')}</span></h3>
+				${s.instances?.length ? s.instances.map(i => html`<div class="item">
+					<div class="line">${this.dot(i.state === 'running' ? 'running' : i.state === 'exited' ? 'stopped' : 'starting')}<span class="mono" title=${i.name}>${i.name}</span></div>
+					<div class="facts"><span>${t(lang, 'state')} <b>${i.state === 'running' ? t(lang, 'running') : i.state === 'exited' ? t(lang, 'stopped') : i.state}</b></span>
+						${i.health ? html`<span>${t(lang, 'health')} <b>${this.healthText(i.health)}</b></span>` : nothing}
+						<span>${t(lang, 'restarts')} <b>${i.restarts}</b></span></div>
+				</div>`) : html`<div class="muted">${t(lang, 'none')}</div>`}</section>`
+	}
+
+	/** What it uses now: a line each, with its last samples or its share */
+	private uses (sv: ServiceStatus) {
+		const lang = this.lang
+		if (!sv.supervised) return html`<div class="muted">${t(lang, 'notSupervised')}</div>`
+		if (this.statsError) return html`<div class="error">${this.statsError}</div>`
+		if (this.stats === undefined) return html`<div class="muted">${t(lang, 'loading')}</div>`
+		if (!this.stats.length) return html`<div class="muted">${t(lang, 'notRunning')}</div>`
+		const s = totalOf(this.stats)
+		const share = s.memoryBytes != null && s.memoryLimitBytes ? s.memoryBytes / s.memoryLimitBytes * 100 : undefined
+		const pair = (label: TextKey, a: TextKey, x: number | null | undefined, b: TextKey, y: number | null | undefined) => html`<div class="use"><span class="muted">${t(lang, label)}</span>
+			<span class="pairs"><span><span class="muted">${t(lang, a)}</span> ${formatBytes(x)}</span><span><span class="muted">${t(lang, b)}</span> ${formatBytes(y)}</span></span></div>`
+		return html`<div class="uses">
+			<div class="use"><span class="muted">${t(lang, 'cpu')}</span><span>${sparkline(this.history.cpu, seriesColor(0))}</span><b>${formatValue(s.cpuPercent, 'percent')}</b></div>
+			<div class="use"><span class="muted">${t(lang, 'memory')}</span><span>${share === undefined ? nothing : html`<div class="bar"><span style="width:${Math.min(100, share).toFixed(1)}%"></span></div>`}</span><b>${formatBytes(s.memoryBytes)}</b>
+				${share === undefined ? nothing : html`<small>${share.toFixed(1)} % ${t(lang, 'of')} ${formatBytes(s.memoryLimitBytes)}</small>`}</div>
+			${pair('network', 'received', s.networkRxBytes, 'sent', s.networkTxBytes)}
+			${pair('disk', 'read', s.blockReadBytes, 'written', s.blockWriteBytes)}
+			<div class="use"><span class="muted">${t(lang, 'pids')}</span><span></span><b>${s.pids ?? '—'}</b></div>
 		</div>`
+	}
+
+	/** What it depends on and what depends on it, each one a step to its own panel */
+	private relationsView (s: ServiceStatus) {
+		const lang = this.lang
+		const relations = this.around?.topology.relations ?? []
+		const stateOf = (id: string) => this.around?.status.services.find(x => x.id === id)?.workload.state
+		const link = (r: TopologyRelation | undefined) => r?.label || (r ? t(lang, `r_${r.kind}` as TextKey) : '')
+		const row = (id: string, state: string | undefined, required: boolean, what: string) => html`<button type="button" class="item" @click=${() => this.dispatchEvent(new CustomEvent('ov-select', { detail: { id } }))}>
+			<span class="line">${this.dot(state ?? 'unknown')}<span class="mono" title=${id}>${id.split('/').slice(1).join('/') || id}</span><span class="end">${t(lang, (state ?? 'unknown') as TextKey)}</span></span>
+			<span class="facts">${what ? html`<span>${what}</span>` : nothing}<span>${t(lang, required ? 'required' : 'optionalLink')}</span></span></button>`
+		const users = [...new Map(relations.filter(r => r.to === s.id && r.from !== s.id).map(r => [r.from, r])).values()]
+		return html`
+			${this.aroundError ? html`<div class="error">${this.aroundError}</div>` : nothing}
+			<section><h3>${t(lang, 'dependsOn')} <span class="muted">${s.dependencies.length}</span></h3>
+				${s.dependencies.length ? s.dependencies.map(d => row(d.id, d.state, d.required, link(relations.find(r => r.from === s.id && r.to === d.id)))) : html`<div class="muted">${t(lang, 'none')}</div>`}</section>
+			<section><h3>${t(lang, 'usedBy')} ${this.around ? html`<span class="muted">${users.length}</span>` : nothing}</h3>
+				${!this.around ? (this.aroundError ? nothing : html`<div class="muted">${t(lang, 'loading')}</div>`)
+					: users.length ? users.map(r => row(r.from, stateOf(r.from), r.required, link(r))) : html`<div class="muted">${t(lang, 'none')}</div>`}</section>`
+	}
+
+	private async copy (text: string) {
+		try {
+			await navigator.clipboard.writeText(text)
+			this.copied = text
+			setTimeout(() => { this.copied = undefined }, 1500)
+		} catch { /* a page without permission for the clipboard: the text can still be selected */ }
+	}
+
+	private detailsView (s: ServiceStatus) {
+		const lang = this.lang
+		const row = (label: TextKey, value: unknown, mono = false) => value === undefined || value === null || value === '' ? nothing
+			: html`<dt>${t(lang, label)}</dt><dd class=${mono ? 'mono' : ''}>${value}</dd>`
+		const attributes = Object.entries(s.attributes ?? {})
+		const links = Object.entries(s.links ?? {})
+		const networks = (s.instances ?? []).flatMap(i => i.networks.map(n => ({ ...n, instance: i.name })))
+		return html`
+			<section><h3>${t(lang, 'properties')}</h3><dl>
+				<dt>ID</dt><dd class="mono">${s.id} <button type="button" class="copy" aria-label=${t(lang, 'copy')} title=${t(lang, this.copied === s.id ? 'copiedText' : 'copy')} @click=${() => this.copy(s.id)}>${icon('copy', 13)}</button>${this.copied === s.id ? html` <span class="muted" role="status">${t(lang, 'copiedText')}</span>` : nothing}</dd>
+				${row('site', s.site)}${row('layer', s.layer)}${row('group', s.group)}${row('criticality', s.criticality)}
+				${row('platform2', s.platform && (s.platform.name === s.platform.adapter ? s.platform.name : `${s.platform.name} (${s.platform.adapter})`))}
+				${row('workload', s.platform ? s.workload.name : undefined, true)}
+				${s.tags?.length ? row('tags', s.tags.join(', ')) : nothing}
+			</dl></section>
+			${s.ports?.length ? html`<section><h3>${t(lang, 'ports')}</h3><dl>${s.ports.map(p => html`<dt class="mono">${p.port}</dt><dd>${p.name ?? '—'}${p.protocol && p.protocol !== p.name ? html` <span class="muted">${p.protocol}</span>` : nothing}</dd>`)}</dl></section>` : nothing}
+			${networks.length ? html`<section><h3>${t(lang, 'networks')}</h3><dl>${networks.map(n => html`<dt class="mono" title=${n.instance}>${n.address ?? '—'}</dt><dd class="mono">${n.name}</dd>`)}</dl></section>` : nothing}
+			${links.length ? html`<section><h3>${t(lang, 'links')}</h3><dl>${links.map(([name, url]) => html`<dt>${name}</dt><dd>${/^https?:\/\//i.test(url) ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${url.replace(/^https?:\/\//i, '')}${icon('external', 12)}</a>` : url}</dd>`)}</dl></section>` : nothing}
+			${attributes.length ? html`<section><h3>${t(lang, 'attributes')}</h3><dl>${attributes.map(([k, v]) => html`<dt>${k}</dt><dd class="mono">${typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>`)}</dl></section>` : nothing}`
 	}
 
 	private viewOf (s: ServiceStatus) {
 		switch (this.view) {
 			case 'metrics': return this.metricsView()
-			case 'logs': return s.supervised ? this.logView() : html`<div class="muted">${t(this.lang, 'notSupervised')}</div>`
+			case 'logs': return s.supervised || this.logSource ? this.logView() : html`<div class="muted">${t(this.lang, 'notSupervised')}</div>`
 			case 'traces': return html`<ov-traces .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken} .serviceId=${this.serviceId}></ov-traces>`
+			case 'relations': return this.relationsView(s)
+			case 'details': return this.detailsView(s)
 			default: return this.overview(s)
 		}
+	}
+
+	/** ← and → go from a tab to the next */
+	private key (e: KeyboardEvent, views: View[]) {
+		const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+		if (!step) return
+		e.preventDefault()
+		this.open(views[(views.indexOf(this.view) + step + views.length) % views.length])
+		this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus())
 	}
 
 	override render () {
 		const lang = this.lang
 		const s = this.service
-		if (!this.serviceId) return html`<div class="muted">${t(lang, 'select')}</div>`
+		const close = this.closable ? html`<button type="button" class="tool" aria-label=${t(lang, 'close')} title=${t(lang, 'close')} @click=${() => this.dispatchEvent(new CustomEvent('ov-close'))}>${icon('cancel', 16)}</button>` : nothing
+		if (!this.serviceId) return html`<div class="body muted">${t(lang, 'select')}</div>`
 		if (!s) {
-			return html`${this.error ? html`<div class="error">${this.error}</div>` : html`<div class="muted">${t(lang, 'loading')}</div>`}`
+			return html`<header><div class="line"><h2>${this.serviceId.split('/').slice(1).join('/') || this.serviceId}</h2><span class="tools">${close}</span></div></header>
+				<div class="body">${this.error ? html`<div class="error">${this.error}</div>` : html`<div class="muted">${t(lang, 'loading')}</div>`}</div>`
 		}
 		const state = s.workload.state
 		const c = `var(--ov-${state}, ${COLORS[state as State] ?? COLORS.unknown})`
-		const views: View[] = ['overview', 'metrics', 'logs', 'traces']
-		const tracesOn = !!this.sources?.traces?.length
+		const views = VIEWS.filter(v => (v !== 'traces' || !!this.sources?.traces?.length) && (v !== 'metrics' || !!this.opsApi))
+		const marks = [s.protected && 'protected', s.stoppedOnPurpose && 'stoppedOnPurpose', !s.supervised && 'notSupervised'].filter(Boolean) as TextKey[]
 		return html`
-			<div class="hero">
-				<div class="title">
-					<h2>${s.name}<span class="pill" style="color:${c};background:color-mix(in srgb, ${c} 14%, transparent)">${this.dot(state)}${t(lang, state)}</span></h2>
-					${s.description ? html`<div class="sub">${textOf(s.description, lang)}</div>` : nothing}
-					<div class="meta">
-						${s.layer ? html`<span class="tag">${t(lang, 'layer')} <b>${s.layer}</b></span>` : nothing}
-						${s.criticality ? html`<span class="tag">${t(lang, 'criticality')} <b>${s.criticality}</b></span>` : nothing}
-						${s.platform ? html`<span class="tag">${s.platform.adapter}</span>` : nothing}
-						${s.protected ? html`<span class="tag">${t(lang, 'protected')}</span>` : nothing}
-						${s.stoppedOnPurpose ? html`<span class="tag">${t(lang, 'stoppedOnPurpose')}</span>` : nothing}
-						${!s.supervised ? html`<span class="tag">${t(lang, 'notSupervised')}</span>` : nothing}
-					</div>
-				</div>
-				<div class="actions">
-					${s.supervised ? this.controls(s) : nothing}
-					${this.closable ? html`<button class="icon" title=${t(lang, 'close')} @click=${() => this.dispatchEvent(new CustomEvent('ov-close'))}>✕</button>` : nothing}
-				</div>
-			</div>
-			${this.error ? html`<div class="error">${this.error}</div>` : nothing}
-			${this.notice ? html`<div class="notice">${this.notice}</div>` : nothing}
-			${this.kpis(s)}
-			<nav>${views.filter(v => v !== 'traces' || tracesOn).filter(v => v !== 'metrics' || this.opsApi).map(v => html`<button class=${v === this.view ? 'on' : ''}
-				@click=${() => { this.view = v }}>${t(lang, v)}</button>`)}</nav>
-			${this.viewOf(s)}
+			<header>
+				<div class="line"><h2 title=${s.id}>${s.name}</h2>
+					<span class="pill" style="color:${c};background:color-mix(in srgb, ${c} 14%, transparent)">${this.dot(state)}${t(lang, state)}</span>
+					<span class="tools">${s.supervised ? this.controls(s) : nothing}${this.closable && s.supervised ? html`<span class="sep"></span>` : nothing}${close}</span></div>
+				${s.description ? html`<div class="sub">${textOf(s.description, lang)}</div>` : nothing}
+				${marks.length ? html`<div class="tags">${marks.map(m => html`<span class="tag">${t(lang, m)}</span>`)}</div>` : nothing}
+				${this.confirmation(s)}
+				${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+				${this.notice ? html`<div class="notice" role="status">${this.notice}</div>` : nothing}
+			</header>
+			<nav role="tablist" @keydown=${(e: KeyboardEvent) => this.key(e, views)}>${views.map(v => html`<button type="button" role="tab" aria-selected=${v === this.view ? 'true' : 'false'}
+				tabindex=${v === this.view ? 0 : -1} @click=${() => this.open(v)}>${t(lang, v)}</button>`)}</nav>
+			<div class="body" role="tabpanel" aria-label=${t(lang, this.view)} tabindex="0">${this.viewOf(s)}</div>
 		`
 	}
 }

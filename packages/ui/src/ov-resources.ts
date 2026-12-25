@@ -1,6 +1,6 @@
 // <ov-resources>: what every service supervised by an oversight uses now (the platform's stats, docs/OVERSIGHT.md §6.5,
 // §12), the heaviest first, by CPU or by memory, each with its share as a bar (their history: <ov-history>).
-// Properties: api, getToken, lang, pollInterval (ms; 0 = never), selected (an id shown as picked). Events: ov-select (detail: { id }), ov-error.
+// Properties: api, getToken, lang, pollInterval (ms; 0 = never), selected (an id shown as picked), barless (without its refresh). Events: ov-select (detail: { id }), ov-error.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, type OversightError, type TokenSource } from './client.ts'
 import { t } from './texts.ts'
@@ -15,6 +15,7 @@ export class OvResources extends LitElement {
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
 		selected: { type: String },
+		barless: { type: Boolean },
 		stats: { state: true },
 		error: { state: true },
 		by: { state: true }
@@ -25,6 +26,7 @@ export class OvResources extends LitElement {
 	pollInterval = 10000
 	getToken?: TokenSource
 	selected?: string
+	barless = false
 	stats?: AllStats
 	error?: string
 	by: 'cpuPercent' | 'memoryBytes' = 'cpuPercent'
@@ -97,7 +99,7 @@ export class OvResources extends LitElement {
 				<button class=${this.by === 'memoryBytes' ? 'on' : ''} @click=${() => { this.by = 'memoryBytes' }}>${t(lang, 'byMemory')}</button>
 				<span class="muted">${t(lang, 'total')}: ${t(lang, 'cpu')} ${formatValue(totalCpu, 'percent')} · ${t(lang, 'memory')} ${formatBytes(totalMem)}</span>
 				<span style="flex:1"></span>
-				<button @click=${() => this.load()}>${t(lang, 'refresh')}</button>
+				${this.barless ? nothing : html`<button @click=${() => this.load()}>${t(lang, 'refresh')}</button>`}
 			</header>
 			${this.error ? html`<div class="error">${this.error}</div>` : nothing}
 			<div class="scroll"><table>

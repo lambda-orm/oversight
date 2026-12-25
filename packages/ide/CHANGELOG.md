@@ -5,6 +5,10 @@
 - oversight-ui 0.5.0.
 - The tab Resources is Current, and the new tab History shows a chart per metric, with the services and the metrics to
   choose above.
+- A bar over everything, as in the Data Gateway's IDE: the tools of the diagram, refresh and search; it hides the
+  connections too.
+- A service's detail is a narrow panel that can be sized, with six tabs: Summary, Metrics, Logs, Traces, Relations, Details.
+- The diagram's groups are arranged on a grid of 12 columns, horizontal or vertical.
 
 ### 0.2.0
 

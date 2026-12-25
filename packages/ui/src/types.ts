@@ -211,13 +211,16 @@ export interface TopologyRelation {
 
 /** A view's layout of the graph, as kept in oversight's layout.yaml (`/v1/layouts/{view}`) */
 export interface TopologyLayout {
-	/** Where the layers go: right (columns, default) or down (rows) */
+	/** Where each layer goes: a grid of 12 columns (x, w) and as many rows as needed (y, h; without h, what its services
+	 * need), its services side by side (horizontal) or one under another (vertical). The key of the nodes without a layer is '' */
+	grid?: Record<string, { x: number, y: number, w: number, h?: number, direction: 'horizontal' | 'vertical' }>
+	/** Without a grid, where the layers go: right (columns, default) or down (rows) */
 	direction?: 'right' | 'down'
 	/** The layers' order, if not the catalog's */
 	layers?: string[]
 	/** Nodes not drawn */
 	hidden?: string[]
-	/** Each node's place, [x, y] */
+	/** Each node's place, if not the automatic one: [x, y] from the corner of its layer (without a grid, of the drawing) */
 	nodes?: Record<string, [number, number]>
 	/** A link's bends, `from>to` */
 	links?: Record<string, { vertices: [number, number][] }>
