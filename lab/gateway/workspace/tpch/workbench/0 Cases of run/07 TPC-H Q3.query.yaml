@@ -1,0 +1,15 @@
+id: case-07-tpc-h-q3
+description: "The ten orders not shipped yet with the largest revenue"
+mode: query
+query: |-
+  LineItems
+    .filter(p => p.order.customer.mktSegment == segment && p.order.orderDate < day && p.shipDate > day)
+    .map(p => ({ orderKey: p.orderKey, revenue: sum(p.extendedPrice * (1 - p.discount)), orderDate: p.order.orderDate, shipPriority: p.order.shipPriority }))
+    .sort(p => [desc(p.revenue), p.orderDate])
+    .page(1, 10)
+data: |-
+  {
+    "segment": "BUILDING",
+    "day": "1995-03-15"
+  }
+options: '{}'

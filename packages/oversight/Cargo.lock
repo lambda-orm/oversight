@@ -3,12 +3,6 @@
 version = 4
 
 [[package]]
-name = "adler2"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
-
-[[package]]
 name = "aes"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -336,15 +330,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crc32fast"
-version = "1.5.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
-dependencies = [
- "cfg-if",
-]
-
-[[package]]
 name = "crypto-bigint"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -581,9 +566,9 @@ dependencies = [
 
 [[package]]
 name = "expr3"
-version = "0.1.25"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd4acb8354b9af8103c26dd775f17261c25a1175eb8ed4a3424a7f959f5c7c9c"
+checksum = "78962a5e94c53e362132fc7015adb58f9c3ad3d92bbf2da8ec6c1b122bc56c95"
 dependencies = [
  "fastrand",
  "foldhash",
@@ -631,17 +616,6 @@ name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
-
-[[package]]
-name = "flate2"
-version = "1.1.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
-dependencies = [
- "crc32fast",
- "miniz_oxide",
- "zlib-rs",
-]
 
 [[package]]
 name = "fnv"
@@ -842,9 +816,9 @@ dependencies = [
 
 [[package]]
 name = "h3lp"
-version = "0.1.25"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98505ceb5b3fd9a5ac6995c1780baa25f0c5961f5aff83b486f054cf37d903ac"
+checksum = "2f67ad3f278d8f2ef77b2a0c86eeb1856317e64d4cecd1c2260f0ebe491aa06c"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.2",
@@ -1288,14 +1262,13 @@ dependencies = [
 
 [[package]]
 name = "lambdaorm"
-version = "0.1.25"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12d276680a32da059281247b417db799ce30fefefd07ad3567154979b9bb2752"
+checksum = "f84fcc15c9f29c770f15475f421b10d1d473b1c621a55749c87ab77f28ba37df"
 dependencies = [
  "aes",
  "cbc",
  "expr3",
- "flate2",
  "foldhash",
  "futures",
  "getrandom 0.4.4",
@@ -1316,7 +1289,6 @@ dependencies = [
  "rustls-native-certs",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "sha1",
  "sha2 0.10.9",
  "thiserror",
@@ -1328,9 +1300,9 @@ dependencies = [
 
 [[package]]
 name = "lambdaorm-base"
-version = "0.1.25"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cae3ca489934271cc2ce0024755d75b8cbff89a7262b41756b07e1869b2ba73"
+checksum = "c8e6bf1e6cd079f1038a6fd41e9d5d373b43dac06ef9f687d848f630aafba104"
 dependencies = [
  "expr3",
  "foldhash",
@@ -1403,16 +1375,6 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
-
-[[package]]
-name = "miniz_oxide"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
-dependencies = [
- "adler2",
- "simd-adler32",
-]
 
 [[package]]
 name = "mio"
@@ -2454,12 +2416,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "simd-adler32"
-version = "0.3.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
-
-[[package]]
 name = "simd_cesu8"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2777,9 +2733,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "typ3s"
-version = "0.1.25"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca8e790c3c5b34f140daf35e8e25a67102d4970a21ebac14fd21d000f900f088"
+checksum = "14aeb62aa90296c815d52bdadc192cc8d759d9276ed662cce16d3a61e8307213"
 dependencies = [
  "foldhash",
  "h3lp",
@@ -3221,12 +3177,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
-
-[[package]]
-name = "zlib-rs"
-version = "0.6.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"

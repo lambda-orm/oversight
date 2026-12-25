@@ -1,0 +1,5 @@
+id: 3-reporting-all-tpc-h-diagram
+description: "The eight entities, with all their properties"
+entities: [Regions, Nations, Customers, Orders, LineItems, Parts, PartSupps, Suppliers]
+detail: all
+relationNames: true

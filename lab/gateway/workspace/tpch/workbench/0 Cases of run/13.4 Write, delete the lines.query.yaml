@@ -1,0 +1,12 @@
+id: case-13-4-write-delete-the-lines
+description: "The lines of the order of 13.1"
+mode: query
+query: |-
+  LineItems
+    .delete()
+    .filter(p => p.orderKey == key)
+data: |-
+  {
+    "key": 8
+  }
+options: '{}'

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Stops the lab: removes its containers, and with --clean its data too
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+case ${1:-} in
+  '') options=() ;;
+  --clean) options=(--volumes) ;;
+  -h | --help)
+    echo "Stops the lab. The data stay in their volumes: the next ./start doesn't load them again."
+    echo
+    echo "  ./stop [--clean]"
+    echo
+    echo "  --clean   removes the volumes too: TPC-H, the metrics, the logs, the traces and what was done in Grafana"
+    exit 0 ;;
+  *) echo "unknown option: $1 (./stop --help)" >&2; exit 2 ;;
+esac
+# the variable is only asked for by compose.yaml: nothing of it is used to stop
+DOCKER_GID=${DOCKER_GID:-0} docker compose down --remove-orphans "${options[@]}"

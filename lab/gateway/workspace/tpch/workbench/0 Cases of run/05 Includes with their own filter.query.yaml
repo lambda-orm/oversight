@@ -1,0 +1,22 @@
+id: case-05-includes-with-their-own-filter
+description: "Each level with its filter, its columns and its order"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.custKey < to)
+    .include(p => [
+      p.nation.map(n => n.name),
+      p.orders
+        .filter(o => o.orderStatus == status)
+        .include(o => o.lineItems.filter(l => l.quantity >= quantity).map(l => [l.lineNumber, l.quantity, l.extendedPrice]))
+        .map(o => [o.orderDate, o.totalPrice])
+        .sort(o => desc(o.totalPrice))
+    ])
+    .map(p => [p.name, p.acctBal])
+data: |-
+  {
+    "to": 5,
+    "status": "F",
+    "quantity": 30
+  }
+options: '{}'

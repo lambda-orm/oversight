@@ -1,0 +1,10 @@
+id: 2-purchasing-suppliers-of-a-part
+description: "Who offers a part, from the cheapest"
+mode: query
+query: |-
+  PartSupps
+    .filter(p => p.partKey == partKey)
+    .map(p => ({ supplier: p.supplier.name, nation: p.supplier.nation.name, stock: p.availQty, cost: p.supplyCost }))
+    .sort(p => p.cost)
+data: '{"partKey": 1}'
+options: '{}'

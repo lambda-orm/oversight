@@ -1,0 +1,13 @@
+id: case-19-many-rows-joins
+description: "Up to a million lines with their order, customer, nation, part and supplier. The IDE stops at 100000 rows; ./run reads them all"
+mode: query
+query: |-
+  LineItems
+    .map(p => ({
+      order: p.orderKey, line: p.lineNumber, date: p.order.orderDate,
+      customer: p.order.customer.name, nation: p.order.customer.nation.name,
+      part: p.part.name, supplier: p.supplier.name, price: p.extendedPrice
+    }))
+    .page(1, 1000000)
+data: '{}'
+options: '{}'

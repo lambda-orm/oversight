@@ -1,0 +1,10 @@
+id: case-15-roles-clerk
+description: "Only the orders it registered"
+mode: query
+query: |-
+  Orders
+    .map(p => ({ order: p.orderKey, clerk: p.clerk, status: p.orderStatus, customer: p.customer.name }))
+    .page(1, 3)
+data: |-
+  {}
+options: '{"view": "sales.clerk"}'

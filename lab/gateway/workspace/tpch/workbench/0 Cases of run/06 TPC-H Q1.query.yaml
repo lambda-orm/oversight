@@ -1,0 +1,18 @@
+id: case-06-tpc-h-q1
+description: "Totals of almost every line, by its return flag and status"
+mode: query
+query: |-
+  LineItems
+    .filter(p => p.shipDate <= until)
+    .map(p => ({
+      returnFlag: p.returnFlag, lineStatus: p.lineStatus,
+      sumQty: sum(p.quantity), sumBase: sum(p.extendedPrice),
+      sumDisc: sum(p.extendedPrice * (1 - p.discount)), sumCharge: sum(p.extendedPrice * (1 - p.discount) * (1 + p.tax)),
+      avgQty: avg(p.quantity), avgPrice: avg(p.extendedPrice), avgDisc: avg(p.discount), orders: count(1)
+    }))
+    .sort(p => [p.returnFlag, p.lineStatus])
+data: |-
+  {
+    "until": "1998-09-02"
+  }
+options: '{}'

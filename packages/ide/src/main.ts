@@ -1,5 +1,5 @@
 // The oversight IDE: a list of connections (each an oversight daemon and, optionally, its oversight-ops, through the
-// backend's proxy) and the one picked drawn by <ov-services> of @lambdaorm/oversight-ui: services, resources and hosts, a
+// backend's proxy) and the one picked drawn by <ov-services> of @lambdaorm/oversight-ui: services, current use, history and hosts, a
 // service's detail with its actions and, with the telemetry, its logs and metrics.
 import '@lambdaorm/oversight-ui'
 import type { OvServices } from '@lambdaorm/oversight-ui'

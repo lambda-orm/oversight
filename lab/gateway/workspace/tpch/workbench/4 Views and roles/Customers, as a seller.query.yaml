@@ -1,0 +1,9 @@
+id: 4-views-and-roles-customers-as-a-seller
+description: "Only its nation, by the readExp of the role"
+mode: query
+query: |-
+  Customers
+    .map(p => ({ nation: p.nation.name, customers: count(1) }))
+    .sort(p => p.nation)
+data: '{}'
+options: '{"view": "sales.seller"}'

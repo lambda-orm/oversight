@@ -1,0 +1,10 @@
+id: 4-views-and-roles-my-offers-as-a-supplier
+description: "Only what the supplier 7 offers"
+mode: query
+query: |-
+  PartSupps
+    .map(p => ({ part: p.part.name, stock: p.availQty, cost: p.supplyCost }))
+    .sort(p => p.stock)
+    .page(1, 20)
+data: '{}'
+options: '{"view": "purchasing.supplier"}'

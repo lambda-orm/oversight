@@ -1,0 +1,12 @@
+id: case-09-plan
+description: "Use the plan button: the SQL λORM would run, without running it"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.custKey == key)
+    .include(p => [p.nation, p.orders.include(o => o.lineItems)])
+data: |-
+  {
+    "key": 1
+  }
+options: '{}'

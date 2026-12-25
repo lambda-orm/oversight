@@ -1,0 +1,11 @@
+id: 2-purchasing-low-stock
+description: "The offers with less stock than a minimum"
+mode: query
+query: |-
+  PartSupps
+    .filter(p => p.availQty < min)
+    .map(p => ({ part: p.part.name, supplier: p.supplier.name, stock: p.availQty }))
+    .sort(p => p.stock)
+    .page(1, 20)
+data: '{"min": 10}'
+options: '{}'

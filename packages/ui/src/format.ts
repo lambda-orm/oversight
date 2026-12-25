@@ -25,7 +25,7 @@ export const formatValue = (v: number | null | undefined, unit: Unit): string =>
 		case 'bytesPerSecond': return `${formatBytes(v)}/s`
 		case 'percent': return `${short(v)} %`
 		case 'ratio': return `${short(v * 100)} %`
-		case 'cores': return `${short(v)}`
+		case 'cores': return v !== 0 && Math.abs(v) < 0.1 ? v.toFixed(3) : short(v)
 		case 'seconds': return v < 1 ? `${(v * 1000).toFixed(v < 0.01 ? 1 : 0)} ms` : `${short(v)} s`
 		case 'perSecond': return `${short(v)}/s`
 		default: return short(v)

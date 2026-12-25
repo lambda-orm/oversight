@@ -1,0 +1,11 @@
+id: 2-purchasing-tpc-h-q2-cheapest-suppliers
+description: "The suppliers of a region for the parts of a size and a type"
+mode: query
+query: |-
+  PartSupps
+    .filter(p => p.part.partSize == size && endsWith(p.part.type, type) && p.supplier.nation.region.name == region)
+    .map(p => ({ part: p.partKey, mfgr: p.part.mfgr, supplier: p.supplier.name, nation: p.supplier.nation.name, cost: p.supplyCost }))
+    .sort(p => [p.part, p.cost])
+    .page(1, 50)
+data: '{"size": 15, "type": "BRASS", "region": "EUROPE"}'
+options: '{}'

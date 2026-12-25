@@ -1,0 +1,11 @@
+id: case-15-roles-seller
+description: "Only its nation, without the balance and with the phone masked"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.custKey == 7 || p.nationKey == 7)
+    .sort(p => p.custKey)
+    .page(1, 3)
+data: |-
+  {}
+options: '{"view": "sales.seller"}'

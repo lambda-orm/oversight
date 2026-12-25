@@ -1,0 +1,11 @@
+id: 1-sales-pending-orders
+description: "The oldest open orders of a priority"
+mode: query
+query: |-
+  Orders
+    .filter(p => p.orderStatus == "O" && p.orderPriority == priority)
+    .map(p => ({ order: p.orderKey, date: p.orderDate, total: p.totalPrice, customer: p.customer.name }))
+    .sort(p => p.date)
+    .page(1, 20)
+data: '{"priority": "1-URGENT"}'
+options: '{}'

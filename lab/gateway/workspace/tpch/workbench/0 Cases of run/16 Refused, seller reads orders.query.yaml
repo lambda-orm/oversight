@@ -1,0 +1,8 @@
+id: case-16-refused-seller-reads-orders
+description: "A 403: they are not in its role"
+mode: query
+query: |-
+  Orders.page(1, 1)
+data: |-
+  {}
+options: '{"view": "sales.seller"}'

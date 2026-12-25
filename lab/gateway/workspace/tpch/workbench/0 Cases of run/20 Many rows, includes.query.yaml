@@ -1,0 +1,9 @@
+id: case-20-many-rows-includes
+description: "15000 customers, with all their orders and all their lines"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.custKey <= 15000)
+    .include(p => [p.nation, p.orders.include(o => o.lineItems)])
+data: '{}'
+options: '{}'

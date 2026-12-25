@@ -1,0 +1,13 @@
+id: case-13-2-write-update
+description: "Changes the total of the order of 13.1"
+mode: query
+query: |-
+  Orders
+    .updateAll(p => ({ totalPrice: price }))
+    .filter(p => p.orderKey == key)
+data: |-
+  {
+    "key": 8,
+    "price": 250
+  }
+options: '{}'

@@ -1,0 +1,12 @@
+id: case-03-one-include
+description: "An order with its customer and its lines"
+mode: query
+query: |-
+  Orders
+    .filter(p => p.orderKey == key)
+    .include(p => [p.customer, p.lineItems])
+data: |-
+  {
+    "key": 1
+  }
+options: '{}'

@@ -756,7 +756,9 @@ in `packages/oversight`, a Cargo workspace:
   `<ov-services>` gets three tabs (Services, Resources, Hosts) and `opsApi`; `<ov-node>` shows the service's resources now
   (with the last samples as sparklines), its metrics as a line chart (preset and range) and its logs from the platform or
   from a telemetry source (since, lines, contains, severity colour); `<ov-resources>` (every service by CPU or memory) and
-  `<ov-hosts>` (each host with what the services use of it); `createOpsClient`.
+  `<ov-hosts>` (each host with what the services use of it); `createOpsClient`. Later, the tab Resources became Current, with a
+  Diagram and a History: `<ov-history>`, a chart per metric (`<ov-chart>`, in the form that suits it), choosing above the
+  services, each with its colour, and the metrics.
 - Tests:
   - the 105 platform × stack × catalog combinations (five site/stage cases) load with no errors or warnings;
   - use cases on `fake`.

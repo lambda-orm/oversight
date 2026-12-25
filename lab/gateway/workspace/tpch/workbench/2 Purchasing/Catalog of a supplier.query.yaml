@@ -1,0 +1,12 @@
+id: 2-purchasing-catalog-of-a-supplier
+description: "A supplier with every part it offers"
+mode: query
+query: |-
+  Suppliers
+    .filter(p => p.suppKey == suppKey)
+    .include(p => [
+      p.nation,
+      p.partSupps.include(s => s.part)
+    ])
+data: '{"suppKey": 7}'
+options: '{}'
