@@ -24,10 +24,13 @@ test('the latest release of the IDE, among those of the other packages', async (
 		{ tag_name: 'oversight-v0.2.0', draft: false, prerelease: false },
 		{ tag_name: 'ide-v1.2.0-rc.1', draft: false, prerelease: true },
 		{ tag_name: 'ide-v1.3.0', draft: true, prerelease: false },
-		{ tag_name: 'ide-v1.1.0', draft: false, prerelease: false, html_url: 'https://github.com/lambda-orm/oversight/releases/tag/ide-v1.1.0' }
+		{ tag_name: 'ide-v1.1.0', draft: false, prerelease: false, html_url: 'https://github.com/lambda-orm/oversight/releases/tag/ide-v1.1.0', assets: [{ name: 'a.deb' }, { name: 'latest.yml' }] },
+		{ tag_name: 'ide-v1.0.0', draft: false, prerelease: false, html_url: 'https://github.com/lambda-orm/oversight/releases/tag/ide-v1.0.0', assets: [{ name: 'a.deb' }, { name: 'a.dmg' }] }
 	]
 	const fetcher = async () => ({ ok: true, json: async () => releases })
-	assert.deepEqual(await latestIdeRelease(fetcher), { version: '1.1.0', url: releases[3].html_url })
-	assert.equal(await latestIdeRelease(async () => ({ ok: true, json: async () => [] })), undefined)
-	await assert.rejects(latestIdeRelease(async () => ({ ok: false, status: 403 })), /403/)
+	assert.deepEqual(await latestIdeRelease('.deb', fetcher), { version: '1.1.0', url: releases[3].html_url })
+	// the files of macOS may come later: until then, the one before
+	assert.deepEqual(await latestIdeRelease('.dmg', fetcher), { version: '1.0.0', url: releases[4].html_url })
+	assert.equal(await latestIdeRelease('.deb', async () => ({ ok: true, json: async () => [] })), undefined)
+	await assert.rejects(latestIdeRelease('.deb', async () => ({ ok: false, status: 403 })), /403/)
 })

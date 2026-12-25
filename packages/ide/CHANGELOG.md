@@ -1,5 +1,9 @@
 # Changelog
 
+### Unreleased
+
+- Desktop: macOS is built apart from Linux and Windows, and tells of a new version only when its files are out.
+
 ### 0.3.0 (2026-12-25)
 
 - oversight-ui 0.5.0.

@@ -1,0 +1,40 @@
+name: IDE desktop (macOS)
+# The desktop IDE for macOS (dmg, zip), x64 and arm64: apart from Linux and Windows (ide-desktop.yml), since GitHub sometimes
+# has no macOS runner and the job ends without starting. Its files are added to the release ide-v<version> when they are ready;
+# if it failed for that, "Re-run failed jobs" is enough. The steps: ide-desktop-build.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/ide/**
+      - packages/ide-desktop/**
+      - packages/ui/**
+      - .github/workflows/ide-desktop-mac.yml
+      - .github/workflows/ide-desktop-build.yml
+  pull_request:
+    paths:
+      - packages/ide/**
+      - packages/ide-desktop/**
+      - packages/ui/**
+      - .github/workflows/ide-desktop-mac.yml
+      - .github/workflows/ide-desktop-build.yml
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and publish even if the release ide-v<version> already has them (its files are replaced)
+        type: boolean
+        default: false
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: write # the release ide-v<version>
+jobs:
+  desktop:
+    name: Desktop
+    uses: ./.github/workflows/ide-desktop-build.yml
+    with:
+      force: ${{ inputs.force == true }}
+      manifest: latest-mac.yml
+      builds: |
+        [{ "os": "mac", "runner": "macos-latest", "targets": "--mac dmg zip --x64 --arm64" }]
+      smokes: |
+        [{ "name": "macOS x64", "os": "mac", "runner": "macos-15-intel" }]
