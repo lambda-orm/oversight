@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.6.1 (2026-12-25)
 
 - λORM 0.3.2 (it was 0.3.1) in `oversight-ops`. Nothing changes in the configuration or the API.
 
