@@ -1,0 +1,10 @@
+id: case-16-refused-supplier-changes-its-cost
+description: "A 403: it only changes its stock"
+mode: query
+query: |-
+  PartSupps
+    .updateAll(p => ({ supplyCost: 0 }))
+    .filter(p => p.suppKey == 7)
+data: |-
+  {}
+options: '{"view": "purchasing.supplier"}'

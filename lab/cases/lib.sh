@@ -21,6 +21,20 @@ q() {
   return $code
 }
 
+# as <user> <what q takes>: q with the credential of another user of the gateway (its API key is its name)
+as() {
+  printf '\n── as %s\n' "$1"
+  DATA_GATEWAY_API_KEY=$1 q "${@:2}"
+}
+
+# refused <what q or as take>: it has to fail with a 403
+refused() {
+  local out
+  if out=$("$@"); then echo "$out"; echo "✗ it should have been refused" >&2; return 1; fi
+  echo "$out"
+  grep -q ', 403)' <<< "$out" && echo "── refused, as expected"
+}
+
 # parallel <calls> <at the same time> <function>: calls the function with 1, 2… (it prints a query and, in another
 # line, its data), runs each query with a dgw of its own, and sums up the times. Fails when a call does.
 parallel() {
@@ -51,4 +65,26 @@ parallel() {
   fi
   rm -r "$folder"
   return $failed
+}
+
+# many <stream | execute> <query> [options of dgw]: reads every row of the query, only to count them: the rows, their size,
+# the time until the first one and until the last one. With stream they come as the gateway reads them; with execute, in
+# one answer. Fails when dgw does or when nothing comes.
+many() {
+  local how=$1 query=$2 file started first elapsed rows bytes status
+  shift 2
+  printf '\n%s, %s\n' "$how" "$query"
+  file=$(mktemp)
+  started=$(now)
+  dgw "$how" "$query" -o ndjson --timeout 30m "$@" | {
+    IFS= read -r row && echo "$(now) ${#row}" && wc -lc
+  } > "$file"
+  status=${PIPESTATUS[0]}
+  elapsed=$(($(now) - started))
+  { read -r first bytes; read -r rows size; } < "$file"
+  rm "$file"
+  if [ "$status" != 0 ] || [ -z "${rows:-}" ]; then echo "── it failed: exit code $status"; return 1; fi
+  awk -v rows=$((rows + 1)) -v bytes=$((size + bytes + 1)) -v first=$((first - started)) -v ms="$elapsed" 'BEGIN {
+    printf "── %d rows, %.1f MB in %.1f s (the first one in %.2f s): %d rows/s, %.0f MB/s\n",
+      rows, bytes / 1e6, ms / 1000, first / 1000, rows * 1000 / ms, bytes / 1000 / ms }'
 }

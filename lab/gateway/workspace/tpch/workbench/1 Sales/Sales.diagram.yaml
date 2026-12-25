@@ -1,0 +1,5 @@
+id: 1-sales-sales-diagram
+description: "Customers, orders and lines, and where they are from"
+entities: [Customers, Orders, LineItems, Parts, Nations, Regions]
+detail: keys
+relationNames: true

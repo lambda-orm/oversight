@@ -1,0 +1,16 @@
+id: case-04-nested-includes
+description: "Customers with their nation and region, and their orders with their lines, parts and suppliers"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.custKey >= from && p.custKey < to)
+    .include(p => [
+      p.nation.include(n => n.region),
+      p.orders.include(o => o.lineItems.include(l => [l.part, l.supplier.include(s => s.nation)]))
+    ])
+data: |-
+  {
+    "from": 1,
+    "to": 5
+  }
+options: '{}'

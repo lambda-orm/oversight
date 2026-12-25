@@ -1,0 +1,13 @@
+id: case-13-3-write-read
+description: "The order of 13.1, as it was left"
+mode: query
+query: |-
+  Orders
+    .filter(p => p.orderKey == key)
+    .include(p => p.lineItems.map(l => [l.lineNumber, l.quantity]))
+    .map(p => [p.orderKey, p.totalPrice])
+data: |-
+  {
+    "key": 8
+  }
+options: '{}'

@@ -120,6 +120,122 @@ infrastructure:
         - name: owner
           entities:
             - { name: "*", read: true, write: true }
+    # the sales: customers and their orders
+    - name: sales
+      # a readExp uses the properties of its entity, not its relations: a line doesn't say whose it is, so the roles that
+      # see only some orders don't have LineItems
+      description: Customers, orders and their lines
+      entities:
+        - { name: Customers }
+        - { name: Orders }
+        - { name: LineItems }
+        - { name: Parts, properties: [{ name: partKey }, { name: name }, { name: brand }, { name: type }, { name: retailPrice }] }
+        - { name: Nations }
+        - { name: Regions }
+      roles:
+        - name: manager
+          description: Reads everything of the sales, and writes customers and orders
+          entities:
+            - { name: "*", read: true }
+            - { name: Customers, write: true }
+            - { name: Orders, write: true }
+            - { name: LineItems, write: true }
+        - name: seller
+          description: The customers of a nation (context.nationKey), without their balance and with the phone masked
+          entities:
+            - name: Customers
+              readExp: nationKey == context.nationKey
+              properties:
+                - { name: custKey, read: true }
+                - { name: name, read: true }
+                - { name: address, read: true }
+                - { name: nationKey, read: true }
+                - { name: phone, readExp: mask(phone) }
+                - { name: mktSegment, read: true }
+            - { name: Nations, read: true }
+            - { name: Regions, read: true }
+        - name: clerk
+          description: The orders a clerk registered (context.clerk); it changes their status and priority
+          entities:
+            - name: Orders
+              readExp: clerk == context.clerk
+              writeExp: clerk == context.clerk
+              properties:
+                - { name: orderKey, read: true, write: false }
+                - { name: custKey, read: true, write: false }
+                - { name: orderStatus, read: true, write: true }
+                - { name: orderPriority, read: true, write: true }
+                - { name: orderDate, read: true, write: false }
+                - { name: totalPrice, read: true, write: false }
+                - { name: clerk, read: true, write: false }
+            - name: Customers
+              read: true
+              properties:
+                - { name: custKey, read: true }
+                - { name: name, read: true }
+        - name: customer
+          description: A customer (context.custKey), with only its orders; it changes its address and its phone
+          entities:
+            - name: Customers
+              readExp: custKey == context.custKey
+              writeExp: custKey == context.custKey
+              properties:
+                - { name: custKey, read: true, write: false }
+                - { name: name, read: true, write: false }
+                - { name: address, read: true, write: true }
+                - { name: phone, read: true, write: true }
+                - { name: nationKey, read: true, write: false }
+                - { name: acctBal, read: true, write: false }
+            - { name: Orders, readExp: custKey == context.custKey }
+            - { name: Nations, read: true }
+    # the purchases: parts, suppliers and what each one offers
+    - name: purchasing
+      description: Parts, suppliers, and the stock and the cost of each part at each supplier
+      entities:
+        - { name: Parts }
+        - { name: Suppliers }
+        - { name: PartSupps }
+        - { name: Nations }
+        - { name: Regions }
+      roles:
+        - name: manager
+          description: Reads and writes parts, suppliers and their offers
+          entities:
+            - { name: "*", read: true }
+            - { name: Parts, write: true }
+            - { name: Suppliers, write: true }
+            - { name: PartSupps, write: true }
+        - name: supplier
+          description: A supplier (context.suppKey), with only what it offers; it changes its stock, not its cost
+          entities:
+            - { name: Suppliers, readExp: suppKey == context.suppKey }
+            - name: PartSupps
+              readExp: suppKey == context.suppKey
+              writeExp: suppKey == context.suppKey
+              properties:
+                - { name: partKey, read: true, write: false }
+                - { name: suppKey, read: true, write: false }
+                - { name: availQty, read: true, write: true }
+                - { name: supplyCost, read: true, write: false }
+            - { name: Parts, read: true }
+            - { name: Nations, read: true }
+    # everything, to analyze it: who each customer is, hidden
+    - name: reporting
+      description: Every entity, read only, without the personal data of the customers
+      entities:
+        - { name: "*" }
+        - name: Customers
+          properties:
+            - { name: "*" }
+            - { name: name, readExp: mask(name) }
+            - { name: address, exclude: true }
+            - { name: phone, exclude: true }
+            - { name: remark, exclude: true }
+      roles:
+        - name: analyst
+          description: Reads everything, up to 10000 rows each time
+          entities:
+            - { name: "*", read: true }
   mappings:
     - name: tpch
       entities:

@@ -1,0 +1,15 @@
+id: case-01-simple-query
+description: "A filter, some columns, an order and a page"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.mktSegment == segment && p.acctBal > min)
+    .map(p => [p.custKey, p.name, p.phone, p.acctBal])
+    .sort(p => desc(p.acctBal))
+    .page(1, 10)
+data: |-
+  {
+    "segment": "BUILDING",
+    "min": 5000
+  }
+options: '{}'

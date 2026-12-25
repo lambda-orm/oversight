@@ -1,8 +1,19 @@
-# The Data Gateway of the lab: the schema tpch and one user, administrator / administrator (also its API key). The
-# credentials are public: the lab is published only on 127.0.0.1
+# The Data Gateway of the lab: the schema tpch and a user for each role. The password and the API key of
+# each one is its name: they are public, the lab is published only on 127.0.0.1
 orm:
   # each folder with a lambdaORM.yaml is a schema: tpch. Its .data-gateway keeps the state (the sessions of management)
   workspacePath: /workspace
+  schemas:
+    - path: tpch
+      authorization:
+        # what the gateway adds to the roles of the views of lambdaORM.yaml
+        roles:
+          # the workbench: everyone reads it by the API; the IDE shows it only to who can also save there, the managers
+          sales: { actions: [workbench.read] }
+          sales.manager: { actions: [workbench.write] }
+          purchasing: { actions: [workbench.read] }
+          purchasing.manager: { actions: [workbench.write] }
+          reporting.analyst: { actions: [workbench.read], maxRows: 10000 }
 authentication:
   methods:
     - { adapter: local, type: apikey, header: X-Api-Key }
@@ -12,10 +23,20 @@ authorization:
   roles:
     admin: { actions: ["*"] }
   users:
+    # everything (tpch.default), and every role, to work as any of them: the view of the schema in the IDE, --view in dgw
     administrator:
-      roles: [admin, tpch.default]
+      roles: [admin, tpch.default, tpch.sales.manager, tpch.sales.seller, tpch.sales.clerk, tpch.sales.customer, tpch.purchasing.manager, tpch.purchasing.supplier, tpch.reporting.analyst]
+      context: { nationKey: 7, clerk: "Clerk#000000951", custKey: 7, suppKey: 7 }
       password: administrator
       keys: [{ name: administrator, value: administrator }]
+    # the context says whose rows: the seller of Germany (7), a clerk, the customer 7 and the supplier 7
+    sales-manager: { roles: [tpch.sales.manager], password: sales-manager, keys: [{ name: sales-manager, value: sales-manager }] }
+    seller: { roles: [tpch.sales.seller], context: { nationKey: 7 }, password: seller, keys: [{ name: seller, value: seller }] }
+    clerk: { roles: [tpch.sales.clerk], context: { clerk: "Clerk#000000951" }, password: clerk, keys: [{ name: clerk, value: clerk }] }
+    customer: { roles: [tpch.sales.customer], context: { custKey: 7 }, password: customer, keys: [{ name: customer, value: customer }] }
+    purchasing-manager: { roles: [tpch.purchasing.manager], password: purchasing-manager, keys: [{ name: purchasing-manager, value: purchasing-manager }] }
+    supplier: { roles: [tpch.purchasing.supplier], context: { suppKey: 7 }, password: supplier, keys: [{ name: supplier, value: supplier }] }
+    analyst: { roles: [tpch.reporting.analyst], password: analyst, keys: [{ name: analyst, value: analyst }] }
 # its traces, metrics and logs, by OTLP to the Collector
 observability:
   serviceName: data-gateway

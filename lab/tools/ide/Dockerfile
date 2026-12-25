@@ -1,6 +1,6 @@
-# An IDE with its connection to the lab already made. The IDEs keep their connections only in the browser
+# The IDE of the Data Gateway with its connection to the lab already made. It keeps its connections only in the browser
 # (localStorage): a script of the lab, served with the app and run before it, writes the one of the lab there.
-ARG IMAGE=flaviorita/oversight-ide:0.2.0
+ARG IMAGE
 FROM ${IMAGE}
 ARG CONNECTION
 USER root

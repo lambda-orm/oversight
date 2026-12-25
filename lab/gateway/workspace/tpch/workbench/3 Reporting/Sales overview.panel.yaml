@@ -1,0 +1,41 @@
+id: 3-reporting-sales-overview-panel
+description: "The sales at a glance"
+cards:
+  - id: orders
+    title: Orders
+    form: number
+    query: |-
+      Orders.map(p => ({ orders: count(1) }))
+  - id: customers
+    title: Customers
+    form: number
+    query: |-
+      Customers.map(p => ({ customers: count(1) }))
+  - id: years
+    title: Total by year (millions)
+    form: line
+    query: |-
+      Orders
+        .map(p => ({ year: year(p.orderDate), orders: count(1), total: sum(p.totalPrice) / 1000000 }))
+        .sort(p => p.year)
+    label: year
+    width: 2
+    values: [total]
+  - id: segments
+    title: Customers by segment
+    form: pie
+    query: |-
+      Customers.map(p => ({ segment: p.mktSegment, customers: count(1) })).sort(p => p.segment)
+    label: segment
+  - id: nations
+    title: "Revenue in Asia, TPC-H Q5 (millions)"
+    form: bar
+    query: |-
+      LineItems
+        .filter(p => p.supplier.nationKey == p.order.customer.nationKey
+          && p.supplier.nation.region.name == region
+          && p.order.orderDate >= since && p.order.orderDate < until)
+        .map(p => ({ nation: p.supplier.nation.name, revenue: sum(p.extendedPrice * (1 - p.discount)) / 1000000 }))
+        .sort(p => desc(p.revenue))
+    label: nation
+    data: '{"region": "ASIA", "since": "1994-01-01", "until": "1995-01-01"}'

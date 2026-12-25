@@ -1,0 +1,12 @@
+id: case-16-refused-customer-changes-another
+description: "A 403: it only changes itself"
+mode: query
+query: |-
+  Customers
+    .updateAll(p => ({ phone: phone }))
+    .filter(p => p.custKey == 8)
+data: |-
+  {
+    "phone": "x"
+  }
+options: '{"view": "sales.customer"}'

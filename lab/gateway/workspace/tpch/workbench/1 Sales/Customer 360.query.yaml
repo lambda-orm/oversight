@@ -1,0 +1,12 @@
+id: 1-sales-customer-360
+description: "A customer with its nation and region, and all its orders"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.custKey == custKey)
+    .include(p => [
+      p.nation.include(n => n.region),
+      p.orders.include(o => o.lineItems).sort(o => desc(o.orderDate))
+    ])
+data: '{"custKey": 7}'
+options: '{}'

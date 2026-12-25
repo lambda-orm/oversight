@@ -1,0 +1,10 @@
+id: case-16-refused-analyst-writes
+description: "A 403: it only reads"
+mode: query
+query: |-
+  Orders
+    .updateAll(p => ({ totalPrice: 0 }))
+    .filter(p => p.orderKey == 1)
+data: |-
+  {}
+options: '{"view": "reporting.analyst"}'

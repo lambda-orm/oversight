@@ -1,0 +1,12 @@
+id: 1-sales-order-with-its-lines
+description: "An order with its customer, its lines and their parts"
+mode: query
+query: |-
+  Orders
+    .filter(p => p.orderKey == orderKey)
+    .include(p => [
+      p.customer.include(c => c.nation),
+      p.lineItems.include(l => l.part.map(t => [t.name, t.brand]))
+    ])
+data: '{"orderKey": 1}'
+options: '{}'

@@ -1,0 +1,8 @@
+id: case-16-refused-seller-reads-suppliers
+description: "A 403: they are not in its view"
+mode: query
+query: |-
+  Suppliers.page(1, 1)
+data: |-
+  {}
+options: '{"view": "sales.seller"}'

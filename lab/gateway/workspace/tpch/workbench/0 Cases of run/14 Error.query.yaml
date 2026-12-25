@@ -1,0 +1,11 @@
+id: case-14-error
+description: "It fails on purpose: a property that does not exist (a 400)"
+mode: query
+query: |-
+  Customers
+    .filter(p => p.surname == name)
+data: |-
+  {
+    "name": "x"
+  }
+options: '{}'

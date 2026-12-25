@@ -1,0 +1,58 @@
+id: case-13-1-write-insert
+description: "An order with its lines. Run the five of case 13 in order: inserting it twice fails until it is deleted"
+mode: query
+query: |-
+  Orders
+    .insert()
+    .include(p => p.lineItems)
+data: |-
+  {
+    "orderKey": 8,
+    "custKey": 1,
+    "orderStatus": "O",
+    "totalPrice": 200,
+    "orderDate": "1998-01-01",
+    "orderPriority": "1-URGENT",
+    "clerk": "lab",
+    "shipPriority": 0,
+    "remark": "lab",
+    "lineItems": [
+      {
+        "orderKey": 8,
+        "partKey": 1,
+        "suppKey": 2,
+        "lineNumber": 1,
+        "quantity": 1,
+        "extendedPrice": 100,
+        "discount": 0,
+        "tax": 0,
+        "returnFlag": "N",
+        "lineStatus": "O",
+        "shipDate": "1998-01-02",
+        "commitDate": "1998-01-03",
+        "receiptDate": "1998-01-04",
+        "shipInstruct": "NONE",
+        "shipMode": "MAIL",
+        "remark": "lab"
+      },
+      {
+        "orderKey": 8,
+        "partKey": 1,
+        "suppKey": 2,
+        "lineNumber": 2,
+        "quantity": 1,
+        "extendedPrice": 100,
+        "discount": 0,
+        "tax": 0,
+        "returnFlag": "N",
+        "lineStatus": "O",
+        "shipDate": "1998-01-02",
+        "commitDate": "1998-01-03",
+        "receiptDate": "1998-01-04",
+        "shipInstruct": "NONE",
+        "shipMode": "MAIL",
+        "remark": "lab"
+      }
+    ]
+  }
+options: '{}'

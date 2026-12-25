@@ -140,7 +140,7 @@ services:
     depends_on: { oversight: { condition: service_healthy } }
   oversight-ide:
     <<: *restart
-    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/oversight-ide:0.2.0", CONNECTION: oversight-ide.js } }
+    build: { context: .., dockerfile: lab/tools/oversight-ide/Dockerfile }
     environment: { OVERSIGHT_IDE_TARGETS: "http://oversight:9480,http://oversight-ops:9481" }
     ports: ["127.0.0.1:${OVERSIGHT_IDE_PORT:-28099}:8080"]
     healthcheck: { interval: 5s }

@@ -1,8 +1,9 @@
 # Laboratorio: TPC-H con el Data Gateway, supervisado por oversight
 
 Un entorno completo en Docker Compose para probar λORM y mirar qué pasa por dentro: PostgreSQL con los datos de TPC-H, el
-Data Gateway y su IDE, y oversight y su IDE sobre Grafana, Loki, Tempo y Prometheus. Trae 14 casos listos, de una consulta
-simple a miles en paralelo, que ejecuta [`dgw`](https://github.com/lambda-orm/data-gateway), el cliente de terminal.
+Data Gateway y su IDE, y oversight y su IDE sobre Grafana, Loki, Tempo y Prometheus. Trae 22 casos listos, de una consulta
+simple a miles en paralelo, que ejecuta [`dgw`](https://github.com/lambda-orm/data-gateway), el cliente de terminal; tres
+vistas de los datos con siete roles; y, en el IDE, consultas, diagramas y un panel guardados por caso de uso.
 
 ## Lanzarlo
 
@@ -26,7 +27,7 @@ La primera vez tarda unos minutos: descarga las imágenes y compila oversight. L
 | Data Gateway | REST `http://localhost:28091/tpch`, administración `:28092`, WebSocket `ws://localhost:28093/tpch` |
 | PostgreSQL | `localhost:28054`, base `tpch` |
 
-**Usuario y contraseña de todo: `administrator` / `administrator`.** Es también la API key del gateway (`X-Api-Key`) y el
+**Usuario y contraseña de todo: `administrator` / `administrator`** (el gateway tiene además [uno por rol](#vistas-y-roles)). Es también la API key del gateway (`X-Api-Key`) y el
 token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No lo expongas a una red.
 
 ### Opciones
@@ -62,22 +63,52 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 | 12 | Concurrencia con includes | 1000 árboles de clientes, 16 a la vez |
 | 13 | Escrituras | Inserta un pedido con sus líneas, lo cambia, lo lee y lo borra |
 | 14 | Un error a propósito | Una propiedad que no existe: un 400, y su traza |
+| 15 | Roles | La misma consulta con varios usuarios: otras filas y otras columnas |
+| 16 | Roles, lo que no pueden | Lecturas y escrituras rechazadas con un 403 |
+| 17 | Muchísimas filas | Hasta un millón de líneas, con todas sus columnas, por streaming |
+| 18 | Lo mismo con cinco columnas | Cuánto cuesta traer columnas de más |
+| 19 | Muchas filas con joins | Cada línea con su pedido, cliente, nación, pieza y proveedor |
+| 20 | Muchas filas con includes | 15 000 clientes con todos sus pedidos y todas sus líneas |
+| 21 | Streaming o una sola respuesta | Las mismas 500 000 líneas de las dos formas |
+| 22 | Varias lecturas grandes a la vez | 8 lectores de 250 000 líneas cada uno |
 
-Cada uno muestra la consulta, sus datos, el resultado y lo que tardó. Los de concurrencia, en cambio, dan las respuestas y
+Las mismas consultas están en el IDE, en la carpeta `0 Cases of run` [del workbench](#el-workbench), menos las de
+concurrencia (11, 12 y 22): lanzar muchas a la vez solo se puede con `./run`. El 9 se ve con *plan*, y el 13 son cinco consultas, para
+ejecutar en orden.
+
+Cada caso muestra la consulta, sus datos, el resultado y lo que tardó. Los de concurrencia, en cambio, dan las respuestas y
 los fallos, las consultas por segundo y los percentiles.
 
 > **No son un benchmark.** Cada consulta es un proceso `dgw` nuevo con su conexión, y los tiempos incluyen su arranque: con
 > muchas a la vez, el límite suele ser lanzar procesos y no el gateway. Lo que tarda el gateway está en Grafana.
 
+### Traer muchísimas filas
+
+Los casos 17 a 22 leen cada fila solo para contarla, y dan las filas, los MB, cuándo llegó la primera y las filas por
+segundo. Con SF 0.1 la tabla más grande, `LineItems`, tiene 600 000 filas; para más, otra escala y otro tope:
+
+```bash
+./start --sf 1                    # 6 millones de líneas; reemplaza los datos cargados
+ROWS=6100000 ./run 17 18 19       # todas (el tope es de un millón)
+CUSTOMERS=150000 ./run 20
+READERS=16 ROWS=1000000 ./run 22
+```
+
+Por streaming, el gateway manda las filas a medida que las lee. En una sola respuesta (la segunda mitad del 21) la primera
+llega al final: con muchas filas, subí `ROWS` de a poco. La memoria de cada contenedor se ve en Grafana. En el IDE las
+mismas consultas se detienen en las 100 000 filas.
+
 ### Agregar uno
 
-Un archivo `cases/15-lo-que-sea.sh`: su primera línea, `# …`, es el título, y `q` ejecuta y muestra una consulta. No hay
+Un archivo `cases/17-lo-que-sea.sh`: su primera línea, `# …`, es el título, y `q` ejecuta y muestra una consulta. No hay
 que reiniciar nada.
 
 ```bash
 # Las piezas más caras
 q -o table 'Parts.map(p => [p.name, p.retailPrice]).sort(p => desc(p.retailPrice)).page(1, 5)'
 ```
+
+Dentro de un caso, `as seller 'Customers.page(1, 5)'` hace lo mismo que `q` con otro usuario.
 
 ### Con `dgw` directamente
 
@@ -90,15 +121,61 @@ export DATA_GATEWAY_URL=http://localhost:28091/tpch DATA_GATEWAY_API_KEY=adminis
 dgw execute 'Nations.include(p => p.region)'
 ```
 
+## Vistas y roles
+
+El modelo (`gateway/workspace/tpch/lambdaORM.yaml`) tiene tres vistas además de `default`, que es todo. Cada una dice qué
+entidades existen, y sus roles, qué filas y columnas lee y escribe cada quien. Hay un usuario por rol, y **su contraseña y su
+API key son su nombre**:
+
+| Usuario | Vista y rol | Qué puede |
+| --- | --- | --- |
+| `administrator` | `default`, y todos los de abajo | Todo, y administrar el gateway |
+| `sales-manager` | `sales.manager` | Lee todo lo de ventas; escribe clientes, pedidos y líneas |
+| `seller` | `sales.seller` | Los clientes de su nación (Alemania), sin saldo y con el teléfono enmascarado |
+| `clerk` | `sales.clerk` | Los pedidos que registró; cambia su estado y su prioridad |
+| `customer` | `sales.customer` | Sus datos y sus pedidos (es el cliente 7); cambia su dirección y su teléfono |
+| `purchasing-manager` | `purchasing.manager` | Lee y escribe piezas, proveedores y ofertas |
+| `supplier` | `purchasing.supplier` | Lo que ofrece (es el proveedor 7); cambia su stock, no su costo |
+| `analyst` | `reporting.analyst` | Lee todo sin los datos personales de los clientes, hasta 10 000 filas por consulta |
+
+Quién es cada uno (su nación, su número de cliente…) está en su `context`, en `gateway/data-gateway.config.yaml`. Para probarlos:
+
+- **En el IDE:** `administrator` cambia de vista en la página del esquema `tpch`. O agregá otra conexión a
+  `data-gateway:9292`, con usuario y contraseña de otro.
+- **Con `dgw`:** `--view sales.seller` como `administrator`, o `--api-key seller`.
+
+`seller`, `clerk` y `customer` no ven las líneas de los pedidos: el filtro de un rol solo usa columnas de la propia entidad,
+y una línea no dice de qué cliente es.
+
+## El workbench
+
+En el IDE, dentro del esquema `tpch`, *workbench* ya trae lo guardado por caso de uso. En cada elemento, la segunda pestaña
+es la consulta, el diagrama o el panel:
+
+| Carpeta | Qué tiene |
+| --- | --- |
+| `0 Cases of run` | Las mismas consultas de `./run`, con su número y sus datos; todas menos las de concurrencia (11, 12 y 22) |
+| `1 Sales` | El diagrama de ventas; mejores clientes, un pedido con sus líneas, un cliente con todo lo suyo, pedidos pendientes |
+| `2 Purchasing` | El diagrama de compras; proveedores de una pieza, stock bajo, catálogo de un proveedor, TPC-H Q2 |
+| `3 Reporting` | El diagrama completo, un panel con gráficos, pedidos por año y TPC-H Q6 |
+| `4 Views and roles` | Los clientes por nación, como dueño y como vendedor, y lo propio de un `clerk`, un cliente y un proveedor (el rol está en sus *options*) |
+
+Son archivos de `gateway/workspace/tpch/workbench`, montados en el gateway: están desde el primer `./start`, y lo que guardes
+en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench a quien puede guardar en él: `administrator`,
+`sales-manager` y `purchasing-manager`; a los demás les ofrece uno propio, en el navegador.
+
 ## Un recorrido
 
-1. `./run 4`, y la misma consulta en el IDE del Data Gateway: el esquema `tpch`, *Query 1*, con sus datos en *data*. *plan*
+1. `./run 4`, y en el IDE del Data Gateway `0 Cases of run` › `04 Nested includes`: *run* la ejecuta y *plan*
    muestra el SQL de cada include.
 2. `./run 11 12`, con Grafana abierto: suben las peticiones, y se ven la latencia, las consultas por entidad, el pool y la
    CPU de cada contenedor. Las métricas llegan cada 10 segundos.
 3. En el mismo tablero, abajo, las trazas de las peticiones lentas: una lleva de la petición HTTP a cada sentencia SQL.
-4. `./run 14`: su traza aparece en la tabla de las rechazadas.
-5. En el IDE de oversight: el estado de cada servicio, el diagrama de cómo se relacionan y, en `data-gateway`, sus métricas,
+4. `./run 14 16`: sus trazas aparecen en la tabla de las rechazadas.
+5. `./run 17 22`, y en el IDE de oversight la pestaña *History*: un gráfico por métrica; arriba se eligen los servicios, cada
+   uno con su color, y las métricas.
+6. `./run 15`, y en el IDE las `15 Roles` de `0 Cases of run`: qué ve cada rol.
+7. En el IDE de oversight: el estado de cada servicio, el diagrama de cómo se relacionan y, en `data-gateway`, sus métricas,
    logs y trazas. Desde ahí también se para: hacelo con `data-gateway`, lanzá `./run 1` para verlo fallar, y arrancalo.
 
 ## Cómo está armado
@@ -119,14 +196,14 @@ dgw execute 'Nations.include(p => p.region)'
 - **`otel-collector`** recibe las trazas, métricas y logs del gateway, y lee por su cuenta el uso de los contenedores, de la
   máquina y de PostgreSQL.
 - **`oversight`** ve y controla los contenedores por el socket de Docker. **`oversight-ops`**, que no tiene el socket, lee la
-  telemetría con λORM. Los dos se compilan de [`packages/oversight`](../packages/oversight), el código de este repositorio.
-- **Los IDE** guardan sus conexiones solo en el navegador: `tools/ide` les agrega un script que escribe la del lab.
+  telemetría con λORM. Los dos, y su IDE, se compilan del código de este repositorio.
+- **Los IDE** guardan sus conexiones solo en el navegador: sus imágenes (`tools/`) les agregan un script que escribe la del lab.
 
 | Carpeta | Qué tiene |
 | --- | --- |
 | `compose.yaml` | Los servicios, sus versiones y sus puertos |
 | `cases/` | Los casos |
-| `gateway/` | La configuración del gateway y el modelo de TPC-H (`workspace/tpch/lambdaORM.yaml`) |
+| `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
 | `oversight/` | El escenario y el catálogo de servicios |
 | `observability/` | El Collector, Prometheus, Loki, Tempo y el tablero de Grafana |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |

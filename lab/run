@@ -5,4 +5,4 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export DOCKER_GID=${DOCKER_GID:-0}
 if [ -z "$(docker compose ps -q --status running dgw)" ]; then echo "the lab isn't running: ./start" >&2; exit 1; fi
 # the variables a case may take
-exec docker compose exec -T -e CALLS -e PARALLEL -e LINES_MAX dgw bash /cases/run.sh "$@"
+exec docker compose exec -T -e CALLS -e PARALLEL -e LINES_MAX -e ROWS -e CUSTOMERS -e READERS dgw bash /cases/run.sh "$@"

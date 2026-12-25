@@ -1,0 +1,10 @@
+id: 4-views-and-roles-my-orders-as-a-clerk
+description: "The orders the clerk 951 registered, with the name of each customer"
+mode: query
+query: |-
+  Orders
+    .map(p => ({ order: p.orderKey, date: p.orderDate, status: p.orderStatus, priority: p.orderPriority, total: p.totalPrice, customer: p.customer.name }))
+    .sort(p => desc(p.date))
+    .page(1, 20)
+data: '{}'
+options: '{"view": "sales.clerk"}'

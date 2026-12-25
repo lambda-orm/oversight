@@ -1,0 +1,9 @@
+id: 4-views-and-roles-customers-as-the-owner
+description: "The 25 nations"
+mode: query
+query: |-
+  Customers
+    .map(p => ({ nation: p.nation.name, customers: count(1) }))
+    .sort(p => p.nation)
+data: '{}'
+options: '{}'

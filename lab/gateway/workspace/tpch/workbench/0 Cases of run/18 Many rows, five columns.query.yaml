@@ -1,0 +1,9 @@
+id: case-18-many-rows-five-columns
+description: "The same lines, with only five columns. The IDE stops at 100000 rows; ./run reads them all"
+mode: query
+query: |-
+  LineItems
+    .map(p => [p.orderKey, p.lineNumber, p.quantity, p.extendedPrice, p.shipDate])
+    .page(1, 1000000)
+data: '{}'
+options: '{}'

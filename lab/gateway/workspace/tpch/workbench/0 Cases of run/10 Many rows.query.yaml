@@ -1,0 +1,10 @@
+id: case-10-many-rows
+description: "50000 lines; ./run 10 reads them as a stream"
+mode: query
+query: |-
+  LineItems
+    .map(p => [p.orderKey, p.lineNumber, p.quantity, p.extendedPrice, p.shipDate])
+    .page(1, 50000)
+data: |-
+  {}
+options: '{}'

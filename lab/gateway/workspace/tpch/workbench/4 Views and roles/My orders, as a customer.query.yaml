@@ -1,0 +1,9 @@
+id: 4-views-and-roles-my-orders-as-a-customer
+description: "Every order it asks for is of the customer 7"
+mode: query
+query: |-
+  Orders
+    .map(p => [p.orderKey, p.orderDate, p.totalPrice, p.orderStatus])
+    .sort(p => desc(p.orderDate))
+data: '{}'
+options: '{"view": "sales.customer"}'

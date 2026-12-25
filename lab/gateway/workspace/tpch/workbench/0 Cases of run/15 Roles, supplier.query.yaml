@@ -1,0 +1,10 @@
+id: case-15-roles-supplier
+description: "Only what it offers"
+mode: query
+query: |-
+  PartSupps
+    .map(p => ({ supplier: p.suppKey, part: p.part.name, stock: p.availQty }))
+    .page(1, 3)
+data: |-
+  {}
+options: '{"view": "purchasing.supplier"}'

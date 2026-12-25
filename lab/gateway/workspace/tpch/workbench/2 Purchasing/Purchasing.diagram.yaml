@@ -1,0 +1,5 @@
+id: 2-purchasing-purchasing-diagram
+description: "Parts, suppliers and their offers"
+entities: [Parts, PartSupps, Suppliers, Nations, Regions]
+detail: keys
+relationNames: true

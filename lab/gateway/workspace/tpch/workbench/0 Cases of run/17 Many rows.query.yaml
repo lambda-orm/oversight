@@ -1,0 +1,8 @@
+id: case-17-many-rows
+description: "Up to a million lines, with all their columns. The IDE stops at 100000 rows; ./run reads them all"
+mode: query
+query: |-
+  LineItems
+    .page(1, 1000000)
+data: '{}'
+options: '{}'

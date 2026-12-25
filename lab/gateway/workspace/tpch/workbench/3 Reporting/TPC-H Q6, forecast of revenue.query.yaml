@@ -1,0 +1,9 @@
+id: 3-reporting-tpc-h-q6-forecast-of-revenue
+description: "What some discounts cost in a year"
+mode: query
+query: |-
+  LineItems
+    .filter(p => p.shipDate >= since && p.shipDate < until && between(p.discount, 0.05, 0.07) && p.quantity < 24)
+    .map(p => ({ revenue: sum(p.extendedPrice * p.discount) }))
+data: '{"since": "1994-01-01", "until": "1995-01-01"}'
+options: '{}'

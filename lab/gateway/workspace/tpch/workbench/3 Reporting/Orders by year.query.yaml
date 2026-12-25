@@ -1,0 +1,9 @@
+id: 3-reporting-orders-by-year
+description: "How many orders each year, and their total"
+mode: query
+query: |-
+  Orders
+    .map(p => ({ year: year(p.orderDate), orders: count(1), total: sum(p.totalPrice) }))
+    .sort(p => p.year)
+data: '{}'
+options: '{}'
