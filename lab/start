@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Starts the lab: builds what it needs, loads TPC-H (the first time) and waits until everything answers
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+usage() {
+  cat <<TEXT
+Starts the lab. The first time it builds oversight and loads the data: some minutes.
+
+  ./start [--sf <n>]
+
+  --sf <n>   scale factor of TPC-H: 0.01, 0.1, 1 or 10. By default, the one of the last start (0.1 the first time).
+             Another one than the loaded replaces the data.
+TEXT
+}
+
+sf=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --sf) sf=${2:-}; [[ $sf =~ ^(0\.01|0\.1|1|10)$ ]] || { echo "--sf is 0.01, 0.1, 1 or 10" >&2; exit 2; }; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+docker compose version > /dev/null 2>&1 || { echo "Docker with Compose is needed" >&2; exit 1; }
+# a variable given by the person wins over the one of the last start
+if [ -z "$sf" ]; then sf=${SF:-$(sed -n 's/^SF=//p' .env 2> /dev/null || true)}; fi
+# the ports the person changed stay
+ports=$(grep -E '^[A-Z_]+_PORT=' .env 2> /dev/null || true)
+# what depends on the machine, for this start and for any `docker compose` by hand
+cat > .env <<ENV
+SF=${sf:-0.1}
+DOCKER_GID=$(docker run --rm -v /var/run/docker.sock:/var/run/docker.sock postgres:17-alpine stat -c %g /var/run/docker.sock)
+LAB_UID=$(id -u)
+LAB_GID=$(id -g)
+LAB_HOST=$(docker info --format '{{.Name}}')
+$ports
+ENV
+export SF=${sf:-0.1}
+
+# without the attestation of the build, that has its time: the same content is the same image, and its container stays
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+docker compose build
+docker compose up -d
+echo "waiting for the services (the load of TPC-H: docker compose logs -f tpch)"
+if ! docker compose up -d --wait --no-deps --no-recreate data-gateway data-gateway-ide grafana oversight oversight-ops oversight-ide; then
+  docker compose ps -a
+  echo "the lab didn't start: docker compose logs <service>" >&2
+  exit 1
+fi
+
+port() { docker compose port "$1" "$2" | sed 's/.*://'; }
+cat <<TEXT
+
+The lab is running (TPC-H, SF $SF). User and password of everything: administrator / administrator
+
+  Data Gateway IDE   http://localhost:$(port data-gateway-ide 8080)
+  oversight IDE      http://localhost:$(port oversight-ide 8080)
+  Grafana            http://localhost:$(port grafana 3000)
+  Prometheus         http://localhost:$(port prometheus 9090)
+  Data Gateway       http://localhost:$(port data-gateway 9291)/tpch   (X-Api-Key: administrator)
+  PostgreSQL         localhost:$(port postgres 5432), database tpch
+
+  ./run        the list of cases
+  ./run 1      runs the case 1
+  ./stop       stops the lab
+TEXT

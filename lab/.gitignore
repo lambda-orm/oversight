@@ -1,0 +1,5 @@
+# what ./start writes, and what the gateway keeps in its workspace
+.env
+gateway/workspace/.data-gateway/
+gateway/workspace/tpch/orm_state/
+gateway/workspace/tpch/logs/

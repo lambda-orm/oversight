@@ -1,0 +1,14 @@
+# The metrics arrive by OTLP from the Collector. What is scraped is only whether each service answers (`up`): its
+# samples are dropped, since the gateway's would be the same ones twice.
+global: { scrape_interval: 10s }
+otlp: { promote_resource_attributes: [service.name, service.namespace, host.name, container.name, postgresql.database.name, postgresql.table.name] }
+storage: { tsdb: { out_of_order_time_window: 10m } }
+scrape_configs:
+  - job_name: up
+    static_configs:
+      - { targets: ["data-gateway:9291"], labels: { service_name: data-gateway } }
+      - { targets: ["prometheus:9090"], labels: { service_name: prometheus } }
+      - { targets: ["loki:3100"], labels: { service_name: loki } }
+      - { targets: ["tempo:3200"], labels: { service_name: tempo } }
+      - { targets: ["grafana:3000"], labels: { service_name: grafana } }
+    metric_relabel_configs: [{ action: drop, regex: .*, source_labels: [__name__] }]

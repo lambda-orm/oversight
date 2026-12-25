@@ -1,0 +1,48 @@
+# Everything passes here: what the gateway sends by OTLP, and what the Collector reads by itself of the containers of the
+# lab, of the machine and of PostgreSQL. Traces go to Tempo, metrics to Prometheus and logs to Loki.
+receivers:
+  otlp: { protocols: { http: { endpoint: "0.0.0.0:4318" } } }
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    api_version: "1.44"
+    collection_interval: 10s
+    # the service of the compose is the service.name, as oversight looks for it
+    container_labels_to_metric_labels: { com.docker.compose.service: service.name, com.docker.compose.project: service.namespace }
+  hostmetrics:
+    collection_interval: 10s
+    scrapers:
+      cpu: { metrics: { system.cpu.utilization: { enabled: true } } }
+      memory: { metrics: { system.memory.utilization: { enabled: true } } }
+      load: {}
+      paging: {}
+      disk: {}
+  postgresql:
+    endpoint: postgres:5432
+    username: administrator
+    password: administrator
+    databases: [tpch]
+    collection_interval: 10s
+    tls: { insecure: true }
+processors:
+  batch: { timeout: 1s }
+  # docker_stats reads every container of the machine: only the ones of the lab stay
+  filter/lab:
+    metrics: { metric: ['resource.attributes["service.namespace"] != "${env:LAB_PROJECT}"'] }
+  resource/host: { attributes: [{ key: host.name, value: "${env:LAB_HOST}", action: upsert }] }
+  resource/postgres: { attributes: [{ key: service.name, value: postgres, action: upsert }] }
+  # the health checks and the scrapes are not traced: they would bury the queries
+  filter/health:
+    error_mode: ignore
+    traces: { span: ['IsMatch(name, "^GET /(health|metrics|ping)")'] }
+exporters:
+  otlphttp/tempo: { endpoint: "http://tempo:4318" }
+  otlphttp/prometheus: { endpoint: "http://prometheus:9090/api/v1/otlp" }
+  otlphttp/loki: { endpoint: "http://loki:3100/otlp" }
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [filter/health, batch], exporters: [otlphttp/tempo] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [otlphttp/loki] }
+    metrics: { receivers: [otlp], processors: [batch], exporters: [otlphttp/prometheus] }
+    metrics/containers: { receivers: [docker_stats], processors: [filter/lab, batch], exporters: [otlphttp/prometheus] }
+    metrics/host: { receivers: [hostmetrics], processors: [resource/host, batch], exporters: [otlphttp/prometheus] }
+    metrics/postgres: { receivers: [postgresql], processors: [resource/postgres, batch], exporters: [otlphttp/prometheus] }

@@ -1,0 +1,216 @@
+# TPC-H for λORM: its 8 tables as entities in plural and camelCase, mapped to the columns of the standard (c_custkey is
+# Customers.custKey). The tables are created and loaded by tools/tpch, never pushed from here. The relations are declared
+# in the child, and `target` names the inverse (Customers.orders, Orders.lineItems).
+# The comments of TPC-H are `remark` and p_size is `partSize`: `comment` and `size` are reserved words of some engines.
+domain:
+  entities:
+    - name: Regions
+      primaryKey: [regionKey]
+      properties:
+        - { name: regionKey, type: integer, required: true }
+        - { name: name, length: 25, required: true }
+        - { name: remark, length: 152 }
+    - name: Nations
+      primaryKey: [nationKey]
+      properties:
+        - { name: nationKey, type: integer, required: true }
+        - { name: name, length: 25, required: true }
+        - { name: regionKey, type: integer, required: true }
+        - { name: remark, length: 152 }
+      relations:
+        - { name: region, from: regionKey, entity: Regions, to: regionKey, target: nations }
+    - name: Parts
+      primaryKey: [partKey]
+      properties:
+        - { name: partKey, type: integer, required: true }
+        - { name: name, length: 55, required: true }
+        - { name: mfgr, length: 25, required: true }
+        - { name: brand, length: 10, required: true }
+        - { name: type, length: 25, required: true }
+        - { name: partSize, type: integer, required: true }
+        - { name: container, length: 10, required: true }
+        - { name: retailPrice, type: decimal, required: true }
+        - { name: remark, length: 23, required: true }
+    - name: Suppliers
+      primaryKey: [suppKey]
+      properties:
+        - { name: suppKey, type: integer, required: true }
+        - { name: name, length: 25, required: true }
+        - { name: address, length: 40, required: true }
+        - { name: nationKey, type: integer, required: true }
+        - { name: phone, length: 15, required: true }
+        - { name: acctBal, type: decimal, required: true }
+        - { name: remark, length: 101, required: true }
+      relations:
+        - { name: nation, from: nationKey, entity: Nations, to: nationKey, target: suppliers }
+    - name: PartSupps
+      primaryKey: [partKey, suppKey]
+      indexes:
+        - { name: supplier, fields: [suppKey] }
+      properties:
+        - { name: partKey, type: integer, required: true }
+        - { name: suppKey, type: integer, required: true }
+        - { name: availQty, type: integer, required: true }
+        - { name: supplyCost, type: decimal, required: true }
+        - { name: remark, length: 199, required: true }
+      relations:
+        - { name: part, from: partKey, entity: Parts, to: partKey, target: partSupps }
+        - { name: supplier, from: suppKey, entity: Suppliers, to: suppKey, target: partSupps }
+    - name: Customers
+      primaryKey: [custKey]
+      properties:
+        - { name: custKey, type: integer, required: true }
+        - { name: name, length: 25, required: true }
+        - { name: address, length: 40, required: true }
+        - { name: nationKey, type: integer, required: true }
+        - { name: phone, length: 15, required: true }
+        - { name: acctBal, type: decimal, required: true }
+        - { name: mktSegment, length: 10, required: true }
+        - { name: remark, length: 117, required: true }
+      relations:
+        - { name: nation, from: nationKey, entity: Nations, to: nationKey, target: customers }
+    - name: Orders
+      primaryKey: [orderKey]
+      indexes:
+        - { name: customer, fields: [custKey] }
+      properties:
+        - { name: orderKey, type: integer, required: true }
+        - { name: custKey, type: integer, required: true }
+        - { name: orderStatus, length: 1, required: true }
+        - { name: totalPrice, type: decimal, required: true }
+        - { name: orderDate, type: date, required: true }
+        - { name: orderPriority, length: 15, required: true }
+        - { name: clerk, length: 15, required: true }
+        - { name: shipPriority, type: integer, required: true }
+        - { name: remark, length: 79, required: true }
+      relations:
+        - { name: customer, from: custKey, entity: Customers, to: custKey, target: orders }
+    - name: LineItems
+      primaryKey: [orderKey, lineNumber]
+      indexes:
+        - { name: part, fields: [partKey] }
+        - { name: supplier, fields: [suppKey] }
+      properties:
+        - { name: orderKey, type: integer, required: true }
+        - { name: partKey, type: integer, required: true }
+        - { name: suppKey, type: integer, required: true }
+        - { name: lineNumber, type: integer, required: true }
+        - { name: quantity, type: decimal, required: true }
+        - { name: extendedPrice, type: decimal, required: true }
+        - { name: discount, type: decimal, required: true }
+        - { name: tax, type: decimal, required: true }
+        - { name: returnFlag, length: 1, required: true }
+        - { name: lineStatus, length: 1, required: true }
+        - { name: shipDate, type: date, required: true }
+        - { name: commitDate, type: date, required: true }
+        - { name: receiptDate, type: date, required: true }
+        - { name: shipInstruct, length: 25, required: true }
+        - { name: shipMode, length: 10, required: true }
+        - { name: remark, length: 44, required: true }
+      relations:
+        - { name: order, from: orderKey, entity: Orders, to: orderKey, target: lineItems }
+        - { name: part, from: partKey, entity: Parts, to: partKey, target: lineItems }
+        - { name: supplier, from: suppKey, entity: Suppliers, to: suppKey, target: lineItems }
+infrastructure:
+  views:
+    - name: default
+      entities:
+        - { name: "*" }
+      roles:
+        - name: owner
+          entities:
+            - { name: "*", read: true, write: true }
+  mappings:
+    - name: tpch
+      entities:
+        - name: Regions
+          mapping: region
+          properties:
+            - { name: regionKey, mapping: r_regionkey }
+            - { name: name, mapping: r_name }
+            - { name: remark, mapping: r_comment }
+        - name: Nations
+          mapping: nation
+          properties:
+            - { name: nationKey, mapping: n_nationkey }
+            - { name: name, mapping: n_name }
+            - { name: regionKey, mapping: n_regionkey }
+            - { name: remark, mapping: n_comment }
+        - name: Parts
+          mapping: part
+          properties:
+            - { name: partKey, mapping: p_partkey }
+            - { name: name, mapping: p_name }
+            - { name: mfgr, mapping: p_mfgr }
+            - { name: brand, mapping: p_brand }
+            - { name: type, mapping: p_type }
+            - { name: partSize, mapping: p_size }
+            - { name: container, mapping: p_container }
+            - { name: retailPrice, mapping: p_retailprice, dbType: "numeric(15,2)" }
+            - { name: remark, mapping: p_comment }
+        - name: Suppliers
+          mapping: supplier
+          properties:
+            - { name: suppKey, mapping: s_suppkey }
+            - { name: name, mapping: s_name }
+            - { name: address, mapping: s_address }
+            - { name: nationKey, mapping: s_nationkey }
+            - { name: phone, mapping: s_phone }
+            - { name: acctBal, mapping: s_acctbal, dbType: "numeric(15,2)" }
+            - { name: remark, mapping: s_comment }
+        - name: PartSupps
+          mapping: partsupp
+          properties:
+            - { name: partKey, mapping: ps_partkey }
+            - { name: suppKey, mapping: ps_suppkey }
+            - { name: availQty, mapping: ps_availqty }
+            - { name: supplyCost, mapping: ps_supplycost, dbType: "numeric(15,2)" }
+            - { name: remark, mapping: ps_comment }
+        - name: Customers
+          mapping: customer
+          properties:
+            - { name: custKey, mapping: c_custkey }
+            - { name: name, mapping: c_name }
+            - { name: address, mapping: c_address }
+            - { name: nationKey, mapping: c_nationkey }
+            - { name: phone, mapping: c_phone }
+            - { name: acctBal, mapping: c_acctbal, dbType: "numeric(15,2)" }
+            - { name: mktSegment, mapping: c_mktsegment }
+            - { name: remark, mapping: c_comment }
+        - name: Orders
+          mapping: orders
+          properties:
+            - { name: orderKey, mapping: o_orderkey, dbType: bigint }
+            - { name: custKey, mapping: o_custkey }
+            - { name: orderStatus, mapping: o_orderstatus }
+            - { name: totalPrice, mapping: o_totalprice, dbType: "numeric(15,2)" }
+            - { name: orderDate, mapping: o_orderdate }
+            - { name: orderPriority, mapping: o_orderpriority }
+            - { name: clerk, mapping: o_clerk }
+            - { name: shipPriority, mapping: o_shippriority }
+            - { name: remark, mapping: o_comment }
+        - name: LineItems
+          mapping: lineitem
+          properties:
+            - { name: orderKey, mapping: l_orderkey, dbType: bigint }
+            - { name: partKey, mapping: l_partkey }
+            - { name: suppKey, mapping: l_suppkey }
+            - { name: lineNumber, mapping: l_linenumber }
+            - { name: quantity, mapping: l_quantity, dbType: "numeric(15,2)" }
+            - { name: extendedPrice, mapping: l_extendedprice, dbType: "numeric(15,2)" }
+            - { name: discount, mapping: l_discount, dbType: "numeric(15,2)" }
+            - { name: tax, mapping: l_tax, dbType: "numeric(15,2)" }
+            - { name: returnFlag, mapping: l_returnflag }
+            - { name: lineStatus, mapping: l_linestatus }
+            - { name: shipDate, mapping: l_shipdate }
+            - { name: commitDate, mapping: l_commitdate }
+            - { name: receiptDate, mapping: l_receiptdate }
+            - { name: shipInstruct, mapping: l_shipinstruct }
+            - { name: shipMode, mapping: l_shipmode }
+            - { name: remark, mapping: l_comment }
+  sources:
+    - { name: tpch, dialect: PostgreSQL, mapping: tpch, connection: "${CNN_TPCH}" }
+  stages:
+    - name: default
+      sources:
+        - { name: tpch }

@@ -1,0 +1,153 @@
+# The lab: PostgreSQL with TPC-H, the Data Gateway and its IDE, dgw, and oversight and its IDE over Grafana, Loki, Tempo
+# and Prometheus. ./start runs it (it gives the variables that depend on the machine), ./stop stops it.
+# Everything is published on 127.0.0.1 only: the credentials, administrator / administrator, are public.
+name: oversight-lab
+
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  # ── the data ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  postgres:
+    <<: *restart
+    image: postgres:17-alpine
+    command: [postgres, -c, shared_buffers=512MB, -c, max_wal_size=4GB, -c, max_connections=100]
+    shm_size: 512m
+    environment: { POSTGRES_USER: administrator, POSTGRES_PASSWORD: administrator, POSTGRES_DB: tpch }
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-28054}:5432"]
+    healthcheck:
+      # by TCP: while the image creates the database, the server listens only on its socket
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "administrator", "-d", "tpch"]
+      interval: 2s
+      retries: 60
+  # generates and loads TPC-H, only when the database doesn't have that scale factor, and ends
+  tpch:
+    build: ./tools/tpch
+    environment: { SF: "${SF:-0.1}", PGHOST: postgres, PGUSER: administrator, PGPASSWORD: administrator, PGDATABASE: tpch }
+    depends_on: { postgres: { condition: service_healthy } }
+
+  # ── the gateway ───────────────────────────────────────────────────────────────────────────────────────────────────
+  data-gateway:
+    <<: *restart
+    image: flaviorita/data-gateway:9.38.7
+    # the owner of the folder of the lab: what the IDE saves is written in gateway/workspace
+    user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
+    environment:
+      GRAFANA_URL: http://localhost:${GRAFANA_PORT:-28030}
+      CNN_TPCH: '{"host":"postgres","port":5432,"user":"administrator","password":"administrator","database":"tpch","max":20}'
+    volumes:
+      - ./gateway/data-gateway.config.yaml:/config/data-gateway.config.yaml:ro
+      - ./gateway/workspace:/workspace
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-28091}:9291"
+      - "127.0.0.1:${MANAGEMENT_PORT:-28092}:9292"
+      - "127.0.0.1:${WEBSOCKET_PORT:-28093}:9293"
+    depends_on: { tpch: { condition: service_completed_successfully } }
+    healthcheck:
+      # the image has no curl: bash asks for /health, that answers 200 when the schema is ready
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9291 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      interval: 5s
+      retries: 30
+  data-gateway-ide:
+    <<: *restart
+    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.38.1", CONNECTION: data-gateway-ide.js } }
+    environment: { DATA_GATEWAY_IDE_TARGETS: "http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293" }
+    ports: ["127.0.0.1:${GATEWAY_IDE_PORT:-28098}:8080"]
+    healthcheck: { interval: 5s }
+  # where ./run runs the cases
+  dgw:
+    <<: *restart
+    build: ./tools/dgw
+    environment: { DATA_GATEWAY_URL: "http://data-gateway:9291/tpch", DATA_GATEWAY_API_KEY: administrator }
+    volumes: ["./cases:/cases:ro"]
+    # each call of the cases of concurrency is a dgw with its connection: without this, some tens of thousands in a
+    # minute leave it without local ports
+    sysctls: { net.ipv4.ip_local_port_range: "1024 65535", net.ipv4.tcp_tw_reuse: "1" }
+
+  # ── the telemetry ─────────────────────────────────────────────────────────────────────────────────────────────────
+  otel-collector:
+    <<: *restart
+    image: otel/opentelemetry-collector-contrib:0.118.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    # it reads the use of each container from the engine
+    group_add: ["${DOCKER_GID:?run ./start, that gives the id of the group of the socket of docker}"]
+    environment: { LAB_PROJECT: "${COMPOSE_PROJECT_NAME}", LAB_HOST: "${LAB_HOST:-lab}" }
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: { postgres: { condition: service_healthy } }
+  prometheus:
+    <<: *restart
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prometheus/prometheus.yaml", "--web.enable-otlp-receiver", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    volumes: ["./observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro", "prometheus:/prometheus"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-28090}:9090"]
+  loki:
+    <<: *restart
+    image: grafana/loki:3.4.2
+    user: "0"
+    command: ["-config.file=/etc/loki/lab.yaml"]
+    volumes: ["./observability/loki.yaml:/etc/loki/lab.yaml:ro", "loki:/loki"]
+  tempo:
+    <<: *restart
+    image: grafana/tempo:2.7.2
+    user: "0"
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./observability/tempo.yaml:/etc/tempo.yaml:ro", "tempo:/var/tempo"]
+  grafana:
+    <<: *restart
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: administrator
+      GF_SECURITY_ADMIN_PASSWORD: administrator
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/lab.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_PORT:-28030}:3000"]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"], interval: 5s, retries: 30 }
+
+  # ── oversight, from the source of this repository ─────────────────────────────────────────────────────────────────
+  oversight:
+    <<: *restart
+    build: ../packages/oversight
+    image: oversight-lab/oversight
+    # it reads the containers and starts and stops them: the socket gives control of the engine
+    group_add: ["${DOCKER_GID:?run ./start, that gives the id of the group of the socket of docker}"]
+    environment: &oversight-environment
+      OVERSIGHT_CONFIG: /etc/oversight/lab/scenario.yaml
+      OVERSIGHT_STATE: /var/lib/oversight
+      OVERSIGHT_TOKEN: administrator
+      LAB_PROJECT: ${COMPOSE_PROJECT_NAME}
+      GRAFANA_URL: http://localhost:${GRAFANA_PORT:-28030}
+    volumes:
+      - ./oversight:/etc/oversight/lab:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    # the desired state and the layout of the diagram live as long as the container
+    tmpfs: ["/var/lib/oversight:mode=1777"]
+    healthcheck: { test: ["CMD", "/usr/local/bin/oversight", "health"], interval: 5s, retries: 30 }
+  # the half that reads the telemetry: the same scenario, without the socket
+  oversight-ops:
+    <<: *restart
+    image: oversight-lab/oversight
+    command: [ops, serve]
+    environment: { <<: *oversight-environment, OVERSIGHT_OPS_LISTEN: "0.0.0.0:9481" }
+    volumes: ["./oversight:/etc/oversight/lab:ro"]
+    healthcheck: { test: ["CMD", "/usr/local/bin/oversight", "health", "--listen", "127.0.0.1:9481"], interval: 5s, retries: 30 }
+    depends_on: { oversight: { condition: service_healthy } }
+  oversight-ide:
+    <<: *restart
+    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/oversight-ide:0.2.0", CONNECTION: oversight-ide.js } }
+    environment: { OVERSIGHT_IDE_TARGETS: "http://oversight:9480,http://oversight-ops:9481" }
+    ports: ["127.0.0.1:${OVERSIGHT_IDE_PORT:-28099}:8080"]
+    healthcheck: { interval: 5s }
+
+volumes:
+  postgres:
+  prometheus:
+  loki:
+  tempo:
+  grafana:
