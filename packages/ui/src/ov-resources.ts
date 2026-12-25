@@ -30,6 +30,7 @@ export class OvResources extends LitElement {
 	by: 'cpuPercent' | 'memoryBytes' = 'cpuPercent'
 	private timer?: ReturnType<typeof setTimeout>
 	private abort?: AbortController
+	private retried = false
 
 	static override styles = css`
 		:host { display: block; font: 14px/1.4 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
@@ -74,7 +75,11 @@ export class OvResources extends LitElement {
 			this.error = (e as Error).message
 			this.dispatchEvent(new CustomEvent('ov-error', { detail: { message: this.error, status: (e as OversightError).status } }))
 		}
-		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
+		// a first reading comes without CPU (a rate needs two): once more in a second, not in a whole interval
+		const early = !this.error && !this.retried && Object.values(this.stats?.services ?? {}).flat().some(i => i.cpuPercent == null)
+		this.retried = early
+		if (early) this.timer = setTimeout(() => this.load(), 1100)
+		else if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
 	}
 
 	override render () {

@@ -731,7 +731,7 @@ in `packages/oversight`, a Cargo workspace:
   one compose project become workloads (by `com.docker.compose.service`, health from their status, restarts), start/stop/
   restart of every container of a service, hosts from `/info`, logs (`LogReader`), stats (0.3.0). Pending of A1: events, scale.
 - 0.3.0, the start of A7/A8 and stats: `oversight-http` (the HTTP/1.1 client, now shared: headers and a timeout per
-  request); `StatsReader` (§6.5) on `docker` (`/containers/{id}/stats?stream=false`, CPU as a rate, memory without the page
+  request); `StatsReader` (§6.5) on `docker` (`/containers/{id}/stats`, one sample and the CPU as a rate since the one before (0.5.1), memory without the page
   cache, network, block I/O, processes) and on `fake`, served as `GET /v1/services/{id}/stats` and `GET /v1/stats` (every
   service at once, one thread each). `oversight ops serve` (§3; `OVERSIGHT_OPS_LISTEN`, default `127.0.0.1:9481`): the same
   binary and scenario, no platform, permission `telemetry` — `GET /v1/telemetry`, `GET /v1/services/{id}/logs?since=&limit=
