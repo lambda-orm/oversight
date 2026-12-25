@@ -1,0 +1,13 @@
+# Where the Collector sends each signal (the rest of its configuration: observability/otel-collector.yaml)
+exporters:
+  otlphttp/tempo: { endpoint: "http://tempo:4318" }
+  otlphttp/prometheus: { endpoint: "http://prometheus:9090/api/v1/otlp" }
+  otlphttp/loki: { endpoint: "http://loki:3100/otlp" }
+service:
+  pipelines:
+    traces: { exporters: [otlphttp/tempo] }
+    logs: { exporters: [otlphttp/loki] }
+    metrics: { exporters: [otlphttp/prometheus] }
+    metrics/containers: { exporters: [otlphttp/prometheus] }
+    metrics/host: { exporters: [otlphttp/prometheus] }
+    metrics/postgres: { exporters: [otlphttp/prometheus] }

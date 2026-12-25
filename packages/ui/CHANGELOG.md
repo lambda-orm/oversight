@@ -1,15 +1,34 @@
 # Changelog
 
-### Unreleased
+### 0.5.0 (2026-12-25)
 
 - `<ov-services>`: the tab Resources is Current (`tab="current"`; `resources` still opens it), and there is a new one, History.
 - `<ov-history>`: a chart per metric instead of one at a time, with the range, the services and the metrics to choose
   above (all of them at first). Each service has its colour, the same in the list and in every chart; without `services`,
   it takes the supervised ones from `api`. `<ov-resources>` doesn't include it any more, and
-  its table no longer runs over the detail of a service.
+  its table no longer runs over the detail of a service. A first reading without CPU is repeated in a second.
 - `<ov-chart>`: a metric of several services in the form that suits it: stacked areas (CPU, memory), stacked columns
   (requests, errors), lines (latency, I/O) or a band per service (up or down); every value at a time with the pointer or
   the arrow keys, and a table. Theme: `--ov-service-1` … `--ov-service-12`.
+- `<ov-status>`: one table with a group per layer, so the state and the replicas line up from one layer to the next.
+- `<ov-topology>`: the groups go on a grid of 12 columns and as many rows as needed, each one with its place, its size and
+  its services side by side (horizontal) or one under another (vertical). They are edited by dragging or in a form, with
+  undo and redo, and saved in the view's layout (`grid`). A layout saved before, with places and no grid, is drawn as it
+  was. A link over other services of its line goes round them. The PNG is downloaded again in the oversight IDE.
+- `<ov-node>`: a side panel that reads well from 300 px, with its name, state and controls always in sight and six tabs:
+  Summary, Metrics (every one of them, a chart each), Logs, Traces, Relations (what it depends on and what uses it; a click
+  goes there: `ov-select`) and Details. Only the open tab is asked for. `<ov-traces>` fits in it.
+- `<ov-services>`: the detail is 400 px wide at first, and is sized by dragging its border (or with ← →; double-click puts
+  it back); the browser remembers it. Its height: `--ov-detail-height`.
+- `<ov-toolbar>`: a bar with the tools of what is shown (edit, save, undo, zoom, PNG, refresh, search), always in the same
+  place. `<ov-services>` has it above its tabs, or uses the one of the page (`toolbar`). `barless` on `<ov-status>`,
+  `<ov-resources>`, `<ov-history>` and `<ov-topology>` leaves their own tools out.
+
+### 0.4.0 (2026-12-23)
+
+- `<ov-topology>` (the scenario's diagram, JointJS), `<ov-traces>` and `<ov-history>`; `<ov-services>`, `<ov-node>`,
+  `<ov-resources>` and `<ov-hosts>` use them.
+- Licence: from MIT to Elastic License 2.0.
 
 ### 0.3.0 (2026-12-21)
 

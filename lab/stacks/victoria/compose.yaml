@@ -1,0 +1,53 @@
+# The lab victoria: VictoriaMetrics, VictoriaLogs and VictoriaTraces. Added to ../../compose.yaml, whose folder the paths
+# are relative to.
+x-restart: &restart { restart: unless-stopped }
+
+services:
+  otel-collector:
+    volumes: ["./stacks/victoria/otel-collector.yaml:/etc/otelcol/stack.yaml:ro"]
+  victoriametrics:
+    <<: *restart
+    image: victoriametrics/victoria-metrics:v1.158.0
+    # the names Prometheus gives to the metrics of OpenTelemetry: the ones of the dashboard and of oversight. And the last
+    # samples are seen after 5 seconds: by default, 30
+    command: ["-opentelemetry.usePrometheusNaming", "-promscrape.config=/etc/scrape.yaml", "-storageDataPath=/data", "-retentionPeriod=7d", "-search.latencyOffset=5s"]
+    volumes: ["./stacks/victoria/scrape.yaml:/etc/scrape.yaml:ro", "victoriametrics:/data"]
+    ports: ["127.0.0.1:${VICTORIAMETRICS_PORT:-28090}:8428"]
+  victorialogs:
+    <<: *restart
+    image: victoriametrics/victoria-logs:v1.56.0
+    command: ["-storageDataPath=/data", "-retentionPeriod=7d"]
+    volumes: ["victorialogs:/data"]
+    ports: ["127.0.0.1:${VICTORIALOGS_PORT:-28094}:9428"]
+  victoriatraces:
+    <<: *restart
+    image: victoriametrics/victoria-traces:v0.13.0
+    # a trace is seen when it arrives: by default, 30 seconds later
+    command: ["-storageDataPath=/data", "-retentionPeriod=2d", "-search.latencyOffset=0s"]
+    volumes: ["victoriatraces:/data"]
+    ports: ["127.0.0.1:${VICTORIATRACES_PORT:-28095}:10428"]
+  grafana:
+    environment:
+      GF_INSTALL_PLUGINS: victoriametrics-logs-datasource 0.36.1
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /tmp/dashboards/lab.json
+    # the dashboard is the same one, with its panel of logs over VictoriaLogs
+    entrypoint:
+      - sh
+      - -c
+      - |
+        mkdir -p /tmp/dashboards
+        sed -e 's/"loki"/"victoriametrics-logs-datasource"/' -e 's/{service_name=\\"data-gateway\\"}"/{service.name=\\"data-gateway\\"}"/' /var/lib/grafana/dashboards/lab.json > /tmp/dashboards/lab.json
+        exec /run.sh
+    volumes:
+      - ./stacks/victoria/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./stacks/victoria/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - victoria-grafana:/var/lib/grafana
+
+  oversight: { environment: &vmui { VMUI_URL: "http://localhost:${VICTORIAMETRICS_PORT:-28090}/vmui" } }
+  oversight-ops: { environment: *vmui }
+
+volumes:
+  victoriametrics:
+  victorialogs:
+  victoriatraces:
+  victoria-grafana:

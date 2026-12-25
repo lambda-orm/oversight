@@ -1,0 +1,13 @@
+# Where the Collector sends each signal (the rest of its configuration: observability/otel-collector.yaml)
+exporters:
+  otlphttp/victoriatraces: { traces_endpoint: "http://victoriatraces:10428/insert/opentelemetry/v1/traces" }
+  otlphttp/victoriametrics: { endpoint: "http://victoriametrics:8428/opentelemetry" }
+  otlphttp/victorialogs: { logs_endpoint: "http://victorialogs:9428/insert/opentelemetry/v1/logs" }
+service:
+  pipelines:
+    traces: { exporters: [otlphttp/victoriatraces] }
+    logs: { exporters: [otlphttp/victorialogs] }
+    metrics: { exporters: [otlphttp/victoriametrics] }
+    metrics/containers: { exporters: [otlphttp/victoriametrics] }
+    metrics/host: { exporters: [otlphttp/victoriametrics] }
+    metrics/postgres: { exporters: [otlphttp/victoriametrics] }

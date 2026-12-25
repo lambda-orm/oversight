@@ -4,8 +4,9 @@
 // first three opens next to the list (<ov-node>). Properties: api, opsApi (attribute ops-api, the
 // `oversight ops` for logs and metrics; without it the platform's logs only), getToken, lang, pollInterval (the list's,
 // ms), tab (services | diagram | current | history | hosts; resources, its name until 0.4, is current). Below 900 px wide the detail goes under the list. Events: those of the
-// elements, and ov-tab (detail: { tab }).
-import { LitElement, css, html, nothing } from 'lit'
+// elements, and ov-tab (detail: { tab }). Above, <ov-toolbar> with what its tab offers; a page with its own gives it in
+// `toolbar`, and it is that one that has it.
+import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import type { TokenSource } from './client.ts'
 import { t } from './texts.ts'
 import type { ServiceStatus } from './types.ts'
@@ -15,6 +16,15 @@ import './ov-resources.ts'
 import './ov-history.ts'
 import './ov-hosts.ts'
 import './ov-topology.ts'
+import './ov-toolbar.ts'
+import type { OvToolbar, Tools, ToolSearch } from './ov-toolbar.ts'
+
+/** The width of the detail, in px: at first, and the least it and the list keep; the one the person leaves is remembered */
+const DETAIL = 400
+const DETAIL_MIN = 300
+const LIST_MIN = 320
+const DETAIL_KEY = 'oversight-ui.detail'
+const savedWidth = () => { try { return Number(localStorage.getItem(DETAIL_KEY)) || DETAIL } catch { return DETAIL } }
 
 export type Tab = 'services' | 'diagram' | 'current' | 'history' | 'hosts'
 const TABS: Tab[] = ['services', 'diagram', 'current', 'history', 'hosts']
@@ -27,7 +37,11 @@ export class OvServices extends LitElement {
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		tab: { type: String },
 		getToken: { attribute: false },
-		selected: { state: true }
+		toolbar: { attribute: false },
+		selected: { state: true },
+		tools: { state: true },
+		search: { state: true },
+		detail: { state: true }
 	}
 
 	api = ''
@@ -36,19 +50,32 @@ export class OvServices extends LitElement {
 	pollInterval = 10000
 	tab: Tab = 'services'
 	getToken?: TokenSource
+	/** The bar of the page, instead of one here */
+	toolbar?: OvToolbar
 	selected?: string
+	private tools: Tools = {}
+	private search = ''
+	private detail = savedWidth()
 
 	static override styles = css`
 		:host { display: block; font: 14px/1.4 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
+		ov-toolbar { margin-bottom: 10px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; }
 		nav { display: flex; gap: 4px; border-bottom: 1px solid var(--ov-border, #d9dee4); margin-bottom: 12px; }
 		nav button { padding: 6px 14px; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--ov-muted, #6b7785); font: inherit; cursor: pointer; margin-bottom: -1px; }
 		nav button.on { color: var(--ov-fg, #1f2933); border-bottom-color: var(--ov-accent, #2f6fde); font-weight: 600; }
-		.wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-		.wrap.open { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); }
-		.detail { border-left: 1px solid var(--ov-border, #d9dee4); padding-left: 20px; min-width: 0; }
+		.wrap { display: grid; grid-template-columns: minmax(0, 1fr); }
+		.wrap.open { grid-template-columns: minmax(${unsafeCSS(LIST_MIN)}px, 1fr) 13px minmax(${unsafeCSS(DETAIL_MIN)}px, var(--detail)); }
+		.grip { position: relative; cursor: col-resize; touch-action: none; outline: none; }
+		.grip::before { content: ''; position: absolute; inset: 0 6px; background: transparent; border-radius: 1px; }
+		.grip::after { content: ''; position: sticky; display: block; top: 40vh; width: 3px; height: 32px; margin: 120px auto 0; border-radius: 2px; background: var(--ov-border, #d9dee4); }
+		.grip:hover::before, .grip:focus-visible::before, .grip.on::before { background: var(--ov-accent, #2f6fde); }
+		.grip:hover::after, .grip:focus-visible::after, .grip.on::after { background: var(--ov-accent, #2f6fde); }
+		.detail { position: sticky; top: 0; align-self: start; display: flex; min-width: 0; height: var(--ov-detail-height, calc(100vh - 118px)); min-height: 380px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; overflow: hidden; background: var(--ov-bg, #fff); }
+		.detail ov-node { flex: 1; }
 		@media (max-width: 900px) {
-			.wrap.open { grid-template-columns: minmax(0, 1fr); }
-			.detail { border-left: none; padding-left: 0; border-top: 1px solid var(--ov-border, #d9dee4); padding-top: 12px; }
+			.wrap.open { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+			.grip { display: none; }
+			.detail { position: static; height: auto; min-height: 0; }
 		}
 	`
 
@@ -61,30 +88,94 @@ export class OvServices extends LitElement {
 	private list () {
 		switch (this.tab) {
 			case 'current':
-				return html`<ov-resources .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
+				return html`<ov-resources class="shown" barless .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<{ id: string }>) => this.pick(e.detail.id)}></ov-resources>`
 			case 'diagram':
-				return html`<ov-topology .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
+				return html`<ov-topology class="shown" barless @ov-tools=${(e: CustomEvent<Tools>) => { this.tools = e.detail }} .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<ServiceStatus | undefined>) => { this.selected = e.detail?.id }}></ov-topology>`
 			case 'history':
-				return html`<ov-history .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-history>`
+				return html`<ov-history class="shown" barless .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-history>`
 			case 'hosts':
-				return html`<ov-hosts .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-hosts>`
+				return html`<ov-hosts class="shown" .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-hosts>`
 			default:
-				return html`<ov-status .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
+				return html`<ov-status class="shown" barless .search=${this.search} .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<ServiceStatus>) => this.pick(e.detail.id)}></ov-status>`
 		}
 	}
 
+	/** The detail's width, within what leaves room for the list, remembered */
+	private setDetail (width: number) {
+		const all = this.renderRoot.querySelector('.wrap')?.clientWidth ?? Infinity
+		this.detail = Math.round(Math.max(DETAIL_MIN, Math.min(width, all - LIST_MIN - 13)))
+		try { localStorage.setItem(DETAIL_KEY, String(this.detail)) } catch { /* a page without storage: until it is closed */ }
+	}
+
+	private resize = (e: PointerEvent) => {
+		const grip = e.currentTarget as HTMLElement
+		// what is seen may be less than what was left, in a narrower window
+		const width = this.renderRoot.querySelector('.detail')?.getBoundingClientRect().width ?? this.detail
+		const from = e.clientX
+		e.preventDefault()
+		grip.setPointerCapture(e.pointerId)
+		grip.classList.add('on')
+		const move = (m: PointerEvent) => this.setDetail(width + from - m.clientX)
+		const end = () => {
+			grip.classList.remove('on')
+			grip.removeEventListener('pointermove', move)
+			grip.removeEventListener('pointerup', end)
+			grip.removeEventListener('pointercancel', end)
+		}
+		grip.addEventListener('pointermove', move)
+		grip.addEventListener('pointerup', end)
+		grip.addEventListener('pointercancel', end)
+	}
+
+	private resizeKey = (e: KeyboardEvent) => {
+		const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0
+		if (!step) return
+		e.preventDefault()
+		this.setDetail(this.detail + step)
+	}
+
+	private go (tab: Tab) {
+		if (tab === this.tab) return
+		if (this.renderRoot.querySelector('ov-topology')?.unsaved && !confirm(t(this.lang, 'discard'))) return
+		this.tools = {}
+		this.tab = tab
+		this.dispatchEvent(new CustomEvent('ov-tab', { detail: { tab } }))
+	}
+
+	/** What the bar has now: the diagram gives its own tools; the rest, reading again */
+	private offered (): { tools: Tools, search?: ToolSearch } {
+		const refresh = () => { this.renderRoot.querySelector<HTMLElement & { load(): void }>('.shown')?.load() }
+		return {
+			tools: { refresh: { run: refresh }, ...this.tools },
+			search: this.tab === 'services' ? { value: this.search, input: value => { this.search = value } } : undefined
+		}
+	}
+
+	override updated () {
+		if (this.toolbar) Object.assign(this.toolbar, { lang: this.lang }, { search: undefined }, this.offered())
+	}
+
+	override disconnectedCallback () {
+		super.disconnectedCallback()
+		if (this.toolbar) Object.assign(this.toolbar, { tools: {}, search: undefined })
+	}
+
 	override render () {
+		const offered = this.offered()
 		const open = !!this.selected && this.tab !== 'hosts' && this.tab !== 'history'
 		return html`
+			${this.toolbar ? nothing : html`<ov-toolbar .lang=${this.lang} .tools=${offered.tools} .search=${offered.search}></ov-toolbar>`}
 			<nav>${TABS.map(tab => html`<button class=${tab === this.tab ? 'on' : ''}
-				@click=${() => { this.tab = tab; this.dispatchEvent(new CustomEvent('ov-tab', { detail: { tab } })) }}>${t(this.lang, tab)}</button>`)}</nav>
-			<div class="wrap ${open ? 'open' : ''}">
+				@click=${() => this.go(tab)}>${t(this.lang, tab)}</button>`)}</nav>
+			<div class="wrap ${open ? 'open' : ''}" style="--detail:${this.detail}px">
 				<div>${this.list()}</div>
-				${open ? html`<div class="detail"><ov-node closable .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}
-					.serviceId=${this.selected} @ov-close=${() => { this.selected = undefined }}
+				${open ? html`<div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t(this.lang, 'resizePanel')} title=${t(this.lang, 'resizePanel')}
+					aria-valuenow=${this.detail} aria-valuemin=${DETAIL_MIN} @pointerdown=${this.resize} @dblclick=${() => this.setDetail(DETAIL)} @keydown=${this.resizeKey}></div>
+				<div class="detail"><ov-node closable .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}
+					.serviceId=${this.selected} @ov-close=${() => { this.selected = undefined }} @ov-select=${(e: CustomEvent<{ id: string }>) => this.pick(e.detail.id)}
 					@ov-action=${() => this.renderRoot.querySelector('ov-status')?.load()}></ov-node></div>` : nothing}
 			</div>`
 	}

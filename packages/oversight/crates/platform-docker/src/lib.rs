@@ -6,8 +6,10 @@
 //! reported missing, and creating it is the deployment's job.
 use oversight_http as http;
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use oversight_application::{
     AppError, AppResult, Host, HostReader, Instance, InstanceStats, LogLine, LogReader,
@@ -85,6 +87,8 @@ impl PlatformFactory for DockerFactory {
             .ok_or("compose.project: the compose project whose containers are the workloads")?;
         let engine = Engine {
             api: Arc::new(OnceLock::new()),
+            samples: Arc::default(),
+            sampling: Arc::default(),
             endpoint: Endpoint::parse(&s.endpoint)?,
             project,
             zone_label: s.zone_label,
@@ -108,13 +112,58 @@ impl PlatformFactory for DockerFactory {
 struct Engine {
     /// The version prefix (`/v1.47`), asked once of the engine.
     api: Arc<OnceLock<String>>,
+    /// The CPU counters read last of each container.
+    samples: Arc<Mutex<Samples>>,
+    /// Whether they are being read ahead (`Docker::sample_ahead`).
+    sampling: Arc<AtomicBool>,
     endpoint: Endpoint,
     project: String,
     zone_label: Option<String>,
     stop_timeout: u32,
 }
 
+#[derive(Clone)]
 struct Docker(Engine);
+
+/// Two samples closer than this say little of the CPU.
+const SAMPLE_MIN: Duration = Duration::from_secs(1);
+/// A rate since longer ago isn't what is used now.
+const SAMPLE_MAX: Duration = Duration::from_secs(60);
+
+/// The CPU counters (`cpu_stats`) of each container, to have its CPU as a rate
+/// without waiting for the engine to take two samples.
+#[derive(Default)]
+struct Samples(HashMap<String, Sample>);
+
+struct Sample {
+    at: Instant,
+    cpu: Value,
+    /// The one before, for a reading that comes too soon after this one.
+    before: Option<Value>,
+}
+
+impl Samples {
+    /// Keeps the counters of a container and gives the ones to compare them
+    /// with; none when it wasn't read in the last minute.
+    fn swap(&mut self, id: &str, cpu: &Value, now: Instant) -> Option<Value> {
+        self.0
+            .retain(|_, s| now.saturating_duration_since(s.at) <= SAMPLE_MAX);
+        let last = self.0.get(id);
+        if let Some(s) = last
+            && now.saturating_duration_since(s.at) < SAMPLE_MIN
+        {
+            return s.before.clone();
+        }
+        let before = last.map(|s| s.cpu.clone());
+        let sample = Sample {
+            at: now,
+            cpu: cpu.clone(),
+            before: before.clone(),
+        };
+        self.0.insert(id.to_owned(), sample);
+        before
+    }
+}
 
 /// One container of `GET /containers/json`, what is read of it.
 #[derive(Deserialize)]
@@ -365,6 +414,7 @@ fn workloads(
 impl WorkloadReader for Docker {
     fn snapshot(&self) -> AppResult<PlatformSnapshot> {
         let cs = self.containers()?;
+        self.sample_ahead(&cs);
         Ok(PlatformSnapshot {
             workloads: workloads(&cs, self.0.zone_label.as_deref(), |id| self.restarts(id)),
         })
@@ -434,9 +484,52 @@ impl HostReader for Docker {
     }
 }
 
-/// `GET /containers/{id}/stats?stream=false`: the engine waits for a second
-/// sample, so the CPU comes as a rate; the containers of a service are asked
-/// at once.
+impl Docker {
+    /// `GET /containers/{id}/stats?one-shot=true`: the engine answers at once
+    /// with one sample (with two it takes a second), and the one read before
+    /// here goes in as `precpu_stats`.
+    fn sample(&self, id: &str) -> AppResult<Value> {
+        let mut v = self.json(&format!(
+            "/containers/{id}/stats?stream=false&one-shot=true"
+        ))?;
+        if let Some(cpu) = v.get("cpu_stats").cloned() {
+            let before = self
+                .0
+                .samples
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .swap(id, &cpu, Instant::now());
+            if let Some(o) = v.as_object_mut() {
+                o.insert("precpu_stats".into(), before.unwrap_or(Value::Null));
+            }
+        }
+        Ok(v)
+    }
+
+    /// Reads the CPU counters of the running containers in the background, so
+    /// whoever looks at the services finds their CPU ready. One at a time.
+    fn sample_ahead(&self, containers: &[Container]) {
+        let ids: Vec<String> = containers
+            .iter()
+            .filter(|c| c.state == "running")
+            .map(|c| c.id.clone())
+            .collect();
+        if ids.is_empty() || self.0.sampling.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let docker = self.clone();
+        std::thread::spawn(move || {
+            for id in ids {
+                // one that stopped meanwhile has nothing to read
+                let _ = docker.sample(&id);
+            }
+            docker.0.sampling.store(false, Ordering::Release);
+        });
+    }
+}
+
+/// The containers of a service are asked at once. The first reading of a
+/// container has no CPU: there is nothing to compare it with.
 impl StatsReader for Docker {
     fn stats(&self, s: &ServiceRef) -> AppResult<Vec<InstanceStats>> {
         let running: Vec<Container> = self
@@ -454,8 +547,7 @@ impl StatsReader for Docker {
                             .first()
                             .map_or(c.id.as_str(), |n| n.trim_start_matches('/'))
                             .to_owned();
-                        self.json(&format!("/containers/{}/stats?stream=false", c.id))
-                            .map(|v| stats_of(name, &v))
+                        self.sample(&c.id).map(|v| stats_of(name, &v))
                     })
                 })
                 .collect();
@@ -698,6 +790,25 @@ mod tests {
             ),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn cpu_against_the_sample_before() {
+        let cpu = |n: u64| serde_json::json!({ "cpu_usage": { "total_usage": n } });
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut s = Samples::default();
+        assert_eq!(s.swap("a", &cpu(1), at(0)), None);
+        // too soon and nothing before it: still unknown
+        assert_eq!(s.swap("a", &cpu(2), at(500)), None);
+        assert_eq!(s.swap("a", &cpu(3), at(1000)), Some(cpu(1)));
+        // too soon: against the one before, and the last one stays
+        assert_eq!(s.swap("a", &cpu(4), at(1100)), Some(cpu(1)));
+        assert_eq!(s.swap("a", &cpu(5), at(11_000)), Some(cpu(3)));
+        assert_eq!(s.swap("b", &cpu(9), at(11_000)), None);
+        // over a minute ago: forgotten
+        assert_eq!(s.swap("a", &cpu(6), at(72_000)), None);
+        assert_eq!(s.0.len(), 1);
     }
 
     #[test]

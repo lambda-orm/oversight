@@ -58,7 +58,7 @@ export class OvTraces extends LitElement {
 	private abort?: AbortController
 
 	static override styles = css`
-		:host { display: block; font: 13px/1.4 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
+		:host { display: block; container-type: inline-size; font: 13px/1.4 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
 		.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 		.bar .spacer { flex: 1; }
 		input[type=search] { font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; padding: 4px 9px; min-width: 130px; }
@@ -109,6 +109,17 @@ export class OvTraces extends LitElement {
 		dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; margin: 0; font-size: 12px; }
 		dt { color: var(--ov-muted, #6b7785); font-family: ui-monospace, monospace; }
 		dd { margin: 0; font-family: ui-monospace, monospace; word-break: break-all; }
+		/* in a side panel: what matters of each trace; the waterfall, with the names over the bars */
+		@container (max-width: 560px) {
+			.spans { display: none; }
+			col.time { width: 74px !important; }
+			col.status { width: 76px !important; }
+			th, td { padding-left: 4px; padding-right: 4px; }
+			.time .ms { display: none; }
+			.wf .scale > div:first-child { display: none; }
+			.wf .scale, .wf .span { grid-template-columns: minmax(0, 1fr); }
+			.wf .label { border-right: none; padding-bottom: 0; }
+		}
 	`
 
 	override connectedCallback () {
@@ -184,13 +195,13 @@ export class OvTraces extends LitElement {
 			${list === undefined ? html`<div class="muted">${t(L, 'loading')}</div>`
 				: !list.length ? html`<div class="muted">${t(L, 'noTraces')}</div>`
 				: html`<table>
-					<colgroup><col style="width:110px"><col><col style="width:34%"><col style="width:64px"><col style="width:70px"></colgroup>
-					<thead><tr><th>${t(L, 'time')}</th><th>${t(L, 'operation')}</th><th>${t(L, 'duration')}</th><th class="n">${t(L, 'spans')}</th><th class="n">${t(L, 'status')}</th></tr></thead>
+					<colgroup><col class="time" style="width:110px"><col><col style="width:34%"><col class="spans" style="width:64px"><col class="status" style="width:70px"></colgroup>
+					<thead><tr><th>${t(L, 'time')}</th><th>${t(L, 'operation')}</th><th>${t(L, 'duration')}</th><th class="n spans">${t(L, 'spans')}</th><th class="n">${t(L, 'status')}</th></tr></thead>
 					<tbody>${list.map(x => html`<tr class="row" @click=${() => this.open(x.traceId)} title=${x.traceId}>
-						<td class="mono">${clockOf(x.startMs)}</td>
+						<td class="mono time">${clockOf(x.startMs).split('.')[0]}<span class="ms">.${clockOf(x.startMs).split('.')[1] ?? ''}</span></td>
 						<td><b>${x.rootName || '—'}</b> <span class="muted">${x.rootService}</span></td>
 						<td><div class="dur"><div class="track"><span class=${x.errors ? 'err' : ''} style="width:${Math.max(1, x.durationMs / max * 100).toFixed(1)}%"></span></div><b>${formatDuration(x.durationMs)}</b></div></td>
-						<td class="n">${x.spans}</td>
+						<td class="n spans">${x.spans}</td>
 						<td class="n">${x.errors ? html`<span class="badge">${x.errors} ${t(L, 'errorsShort')}</span>` : html`<span class="ok" title="OK"></span>`}</td>
 					</tr>`)}</tbody></table>`}`
 	}

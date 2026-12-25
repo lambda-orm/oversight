@@ -1,5 +1,6 @@
 // <ov-status>: the services of one oversight and their state, grouped by layer, with search (docs/OVERSIGHT.md §12, a
-// first version of <ov-nodes>). Properties: api (the base URL), getToken, lang, pollInterval (ms; 0 = never).
+// first version of <ov-nodes>). Properties: api (the base URL), getToken, lang, pollInterval (ms; 0 = never), search,
+// barless (without its search and its refresh: a bar out of it has them).
 // Theme: CSS variables --ov-bg, --ov-fg, --ov-muted, --ov-border, --ov-accent, --ov-font and one per state
 // (--ov-running, --ov-starting, --ov-stopped, --ov-blocked, --ov-degraded, --ov-missing, --ov-unknown).
 // Events: ov-status (detail: the status), ov-error (detail: { message, status }), ov-select (detail: the service).
@@ -21,7 +22,8 @@ export class OvStatus extends LitElement {
 		selected: { type: String },
 		status: { state: true },
 		error: { state: true },
-		search: { state: true },
+		search: { type: String },
+		barless: { type: Boolean },
 		loading: { state: true }
 	}
 
@@ -34,6 +36,7 @@ export class OvStatus extends LitElement {
 	status?: Status
 	error?: string
 	search = ''
+	barless = false
 	loading = false
 	private timer?: ReturnType<typeof setTimeout>
 	private abort?: AbortController
@@ -53,6 +56,8 @@ export class OvStatus extends LitElement {
 		table { width: 100%; border-collapse: collapse; }
 		td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--ov-border, #d9dee4); vertical-align: top; }
 		th { font-weight: 500; font-size: 12px; color: var(--ov-muted, #6b7785); }
+		th.layer { padding-top: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+		td.fit { white-space: nowrap; }
 		tr.row { cursor: pointer; }
 		tr.picked td { background: color-mix(in srgb, var(--ov-accent, #2f6fde) 12%, transparent); }
 		tr.row:hover td { background: color-mix(in srgb, var(--ov-accent, #2f6fde) 6%, transparent); }
@@ -106,9 +111,9 @@ export class OvStatus extends LitElement {
 		const select = () => this.dispatchEvent(new CustomEvent('ov-select', { detail: s }))
 		return html`<tr class="row ${s.id === this.selected ? 'picked' : ''}" @click=${select}>
 			<td><div class="id">${s.id}</div><div class="muted">${textOf(s.description, this.lang)}</div></td>
-			<td><span class="chip">${this.dot(s.workload.state)}${t(this.lang, s.workload.state)}</span>
+			<td class="fit"><span class="chip">${this.dot(s.workload.state)}${t(this.lang, s.workload.state)}</span>
 				${s.supervised ? nothing : html` <span class="muted">(${t(this.lang, 'remote')})</span>`}</td>
-			<td>${s.supervised ? `${s.workload.replicas.ready}/${s.workload.replicas.current}` : '—'}</td>
+			<td class="fit">${s.supervised ? `${s.workload.replicas.ready}/${s.workload.replicas.current}` : '—'}</td>
 			<td>${needs.length ? html`<span class="needs">${t(this.lang, 'needs')}: ${needs.join(', ')}</span>` : nothing}</td>
 		</tr>`
 	}
@@ -123,18 +128,19 @@ export class OvStatus extends LitElement {
 				${st ? html`<span class="chip">${this.dot(st.state)}<span class="title">${t(lang, 'site')} ${st.site}</span></span>
 					${st.stages.length ? html`<span class="muted">${t(lang, 'stages')}: ${st.stages.join(', ')}</span>` : nothing}
 					<span class="chips">${STATES.filter(s => counts[s]).map(s => html`<span class="chip">${this.dot(s)}${counts[s]} ${t(lang, s)}</span>`)}</span>` : nothing}
-				<input type="search" placeholder=${t(lang, 'search')} .value=${this.search} @input=${(e: Event) => { this.search = (e.target as HTMLInputElement).value }}>
-				<button @click=${() => this.load()} ?disabled=${this.loading}>${t(lang, 'refresh')}</button>
+				${this.barless ? nothing : html`<input type="search" placeholder=${t(lang, 'search')} .value=${this.search} @input=${(e: Event) => { this.search = (e.target as HTMLInputElement).value }}>
+				<button @click=${() => this.load()} ?disabled=${this.loading}>${t(lang, 'refresh')}</button>`}
 			</header>
 			${this.error ? html`<div class="error">${t(lang, 'unreachable')}: ${this.error}</div>` : nothing}
 			${!st && !this.error ? html`<div class="muted">${t(lang, 'loading')}</div>` : nothing}
 			${st && !services.length ? html`<div class="muted">${t(lang, 'noServices')}</div>` : nothing}
-			${byLayer(services).map(([layer, list]) => html`
-				<h3>${layer || t(lang, 'otherLayer')}</h3>
-				<table>
-					<thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'replicas')}</th><th></th></tr></thead>
-					<tbody>${list.map(s => this.row(s))}</tbody>
-				</table>`)}
+			${services.length ? html`<table>
+				<thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'replicas')}</th><th></th></tr></thead>
+				${byLayer(services).map(([layer, list]) => html`<tbody>
+					<tr><th class="layer" colspan="4" scope="rowgroup">${layer || t(lang, 'otherLayer')}</th></tr>
+					${list.map(s => this.row(s))}
+				</tbody>`)}
+			</table>` : nothing}
 			${st?.undeclared.length ? html`<h3>${t(lang, 'undeclared')}</h3>
 				<table><tbody>${st.undeclared.map(u => html`<tr><td class="id">${u.platform}/${u.workload}</td><td class="muted">${u.kind}</td></tr>`)}</tbody></table>` : nothing}
 			${st ? Object.entries(st.platformErrors).map(([p, e]) => html`<div class="error">${t(lang, 'platform')} ${p}: ${e}</div>`) : nothing}

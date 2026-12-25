@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
-# Starts the lab: builds what it needs, loads TPC-H (the first time) and waits until everything answers
+# Starts one of the labs, lgtm or victoria: builds what it needs, loads TPC-H (the first time) and waits until everything answers
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 usage() {
   cat <<TEXT
-Starts the lab. The first time it builds oversight and loads the data: some minutes.
+Starts a lab. The first time it builds oversight and loads the data: some minutes.
 
-  ./start [--sf <n>]
+  ./start [lgtm | victoria] [--sf <n>]
 
+  lgtm       the telemetry in Prometheus, Loki and Tempo
+  victoria   the telemetry in VictoriaMetrics, VictoriaLogs and VictoriaTraces
+             By default, the one of the last start (lgtm the first time). Only one runs at a time: it replaces the other,
+             whose telemetry stays for its next start. TPC-H, the gateway and the cases are the same ones.
   --sf <n>   scale factor of TPC-H: 0.01, 0.1, 1 or 10. By default, the one of the last start (0.1 the first time).
              Another one than the loaded replaces the data.
 TEXT
 }
 
-sf=''
+sf='' stack=''
 while [ $# -gt 0 ]; do
   case $1 in
     --sf) sf=${2:-}; [[ $sf =~ ^(0\.01|0\.1|1|10)$ ]] || { echo "--sf is 0.01, 0.1, 1 or 10" >&2; exit 2; }; shift 2 ;;
+    lgtm | victoria) stack=$1; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -26,10 +31,14 @@ done
 docker compose version > /dev/null 2>&1 || { echo "Docker with Compose is needed" >&2; exit 1; }
 # a variable given by the person wins over the one of the last start
 if [ -z "$sf" ]; then sf=${SF:-$(sed -n 's/^SF=//p' .env 2> /dev/null || true)}; fi
+if [ -z "$stack" ]; then stack=$(sed -n 's/^LAB_STACK=//p' .env 2> /dev/null || true); fi
+stack=${stack:-lgtm}
 # the ports the person changed stay
 ports=$(grep -E '^[A-Z_]+_PORT=' .env 2> /dev/null || true)
 # what depends on the machine, for this start and for any `docker compose` by hand
 cat > .env <<ENV
+LAB_STACK=$stack
+COMPOSE_FILE=compose.yaml:stacks/$stack/compose.yaml
 SF=${sf:-0.1}
 DOCKER_GID=$(docker run --rm -v /var/run/docker.sock:/var/run/docker.sock postgres:17-alpine stat -c %g /var/run/docker.sock)
 LAB_UID=$(id -u)
@@ -38,11 +47,14 @@ LAB_HOST=$(docker info --format '{{.Name}}')
 $ports
 ENV
 export SF=${sf:-0.1}
+# these win over any other of the shell
+export LAB_STACK=$stack COMPOSE_FILE=compose.yaml:stacks/$stack/compose.yaml
 
 # without the attestation of the build, that has its time: the same content is the same image, and its container stays
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 docker compose build
-docker compose up -d
+# the stores of the other lab leave; their volumes stay
+docker compose up -d --remove-orphans
 echo "waiting for the services (the load of TPC-H: docker compose logs -f tpch)"
 if ! docker compose up -d --wait --no-deps --no-recreate data-gateway data-gateway-ide grafana oversight oversight-ops oversight-ide; then
   docker compose ps -a
@@ -51,14 +63,21 @@ if ! docker compose up -d --wait --no-deps --no-recreate data-gateway data-gatew
 fi
 
 port() { docker compose port "$1" "$2" | sed 's/.*://'; }
+if [ "$stack" = victoria ]; then
+  stores="  VictoriaMetrics    http://localhost:$(port victoriametrics 8428)/vmui
+  VictoriaLogs       http://localhost:$(port victorialogs 9428)/select/vmui
+  VictoriaTraces     http://localhost:$(port victoriatraces 10428)/select/vmui"
+else
+  stores="  Prometheus         http://localhost:$(port prometheus 9090)"
+fi
 cat <<TEXT
 
-The lab is running (TPC-H, SF $SF). User and password of everything: administrator / administrator
+The lab $stack is running (TPC-H, SF $SF). User and password of everything: administrator / administrator
 
   Data Gateway IDE   http://localhost:$(port data-gateway-ide 8080)
   oversight IDE      http://localhost:$(port oversight-ide 8080)
   Grafana            http://localhost:$(port grafana 3000)
-  Prometheus         http://localhost:$(port prometheus 9090)
+$stores
   Data Gateway       http://localhost:$(port data-gateway 9291)/tpch   (X-Api-Key: administrator)
   PostgreSQL         localhost:$(port postgres 5432), database tpch
 
