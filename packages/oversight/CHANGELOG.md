@@ -1,5 +1,9 @@
 # Changelog
 
+### Unreleased
+
+- λORM 0.3.2 (it was 0.3.1) in `oversight-ops`. Nothing changes in the configuration or the API.
+
 ### 0.6.0 (2026-12-25)
 
 - **`elasticsearch` and `influxdb`** (InfluxDB 3): metrics, logs and traces, so the stacks `elk` and `tig` have theirs. They read
