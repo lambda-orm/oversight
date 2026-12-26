@@ -1,42 +1,25 @@
 # OpenSearch + OpenSearch Dashboards, the OpenTelemetry Collector writing in OTel mode (§7). Apache-2.0.
-observability:
-  metrics:
-    opensearch:
+infrastructure:
+  sources:
+    - name: opensearch
       adapter: opensearch
       default: true
       url: ${opensearchUrl:http://opensearch:9200}
       headers: { Authorization: "Basic ${OPENSEARCH_AUTH}" }
-      index: metrics-*
-      timeout: 5s
-      fields: { service.name: resource.attributes.service.name }
-      presets: ppl
-  logs:
-    opensearch:
-      adapter: opensearch
-      default: true
-      url: ${opensearchUrl:http://opensearch:9200}
-      headers: { Authorization: "Basic ${OPENSEARCH_AUTH}" }
-      index: logs-*
-      timeout: 10s
-      maxLines: 5000
-      fields: { service.name: resource.attributes.service.name, severity: severity_text, trace.id: trace_id }
-    platform: { adapter: platform }
-  traces:
-    opensearch:
-      adapter: opensearch
-      default: true
-      url: ${opensearchUrl:http://opensearch:9200}
-      headers: { Authorization: "Basic ${OPENSEARCH_AUTH}" }
-      index: traces-*
       timeout: 10s
       fields: { service.name: resource.attributes.service.name }
-  ui:
-    dashboards:
-      adapter: opensearch-dashboards
-      default: true
-      url: ${dashboardsUrl:http://opensearch-dashboards:5601}
-  presets:
-    ppl:
-      httpRate: 'source = metrics-* | where {{filter}} | stats count() as rate by span(@timestamp, {{window}})'
-      cpu: 'source = metrics-* | where {{filter}} | stats max(`metrics.process.cpu.time`) as cpu by span(@timestamp, {{window}})'
-      memory: 'source = metrics-* | where {{filter}} | stats max(`metrics.process.memory.usage`) as memory by span(@timestamp, {{window}})'
+      signals:
+        metrics: { index: metrics-*, timeout: 5s, mapping: opensearch }
+        logs:
+          index: logs-*
+          maxLines: 5000
+          fields: { service.name: resource.attributes.service.name, severity: severity_text, trace.id: trace_id }
+        traces: { index: traces-* }
+    - { name: platform, adapter: platform }
+    - { name: dashboards, adapter: opensearch-dashboards, default: true, url: "${dashboardsUrl:http://opensearch-dashboards:5601}" }
+  mappings:
+    - name: opensearch
+      presets:
+        httpRate: 'source = metrics-* | where {{filter}} | stats count() as rate by span(@timestamp, {{window}})'
+        cpu: 'source = metrics-* | where {{filter}} | stats max(`metrics.process.cpu.time`) as cpu by span(@timestamp, {{window}})'
+        memory: 'source = metrics-* | where {{filter}} | stats max(`metrics.process.memory.usage`) as memory by span(@timestamp, {{window}})'

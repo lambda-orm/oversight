@@ -1,5 +1,12 @@
 # Changelog
 
+### Unreleased
+
+- `<ov-services>`: with several views in the scenario (oversight with `/v1/views`), one is picked at the right of the tabs, and every
+  tab but Hosts has only its services, by its groups. Property `view`, event `ov-view`. With an older oversight, as before.
+- `<ov-status>`, `<ov-resources>`, `<ov-history>`: property `view`. `<ov-topology>` draws only what its `view` shows.
+- The client: `views()`, and the view in `status`, `allStats` and `topology`.
+
 ### 0.5.0 (2026-12-25)
 
 - `<ov-services>`: the tab Resources is Current (`tab="current"`; `resources` still opens it), and there is a new one, History.

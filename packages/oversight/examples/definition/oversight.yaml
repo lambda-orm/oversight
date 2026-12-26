@@ -1,0 +1,74 @@
+# A whole definition in the form of docs/OVERSIGHT.md §4.9: the domain (every service and how they relate) and the
+# infrastructure (where they run, where their telemetry is, the stages and the views, each in its file). To try it without
+# containers: oversight serve --config oversight.yaml [--stage production]
+version: 1
+instance: { name: shop, site: main, fragmentPath: [../../fragments] }
+
+domain:
+  layers:
+    - { name: front, title: { en: Front, es: Frente }, groups: [front] }
+    - { name: back, title: { en: Services, es: Servicios }, groups: [back] }
+    - { name: data, title: { en: Data, es: Datos }, groups: [data] }
+    - { name: telemetry, title: { en: Telemetry, es: Telemetría }, groups: [telemetry] }
+  services:
+    - name: web
+      description: { en: The shop, es: La tienda }
+      group: front
+      relations: [{ to: orders, required: true }, { to: catalog }]
+    - name: orders
+      description: { en: Takes the orders, es: Toma los pedidos }
+      group: back
+      tags: [sales]
+      relations: [{ to: database, kind: writes, required: true }, { to: collector, kind: writes, label: OTLP }]
+    - name: catalog
+      description: { en: What is sold, es: Lo que se vende }
+      group: back
+      relations: [{ to: database, kind: reads, required: true }, { to: collector, kind: writes, label: OTLP }]
+    - { name: database, group: data, tags: [sales] }
+    # the telemetry: each stage has its own stores
+    - name: collector
+      group: telemetry
+      relations:
+        - { to: victoriametrics, kind: writes, label: metrics }
+        - { to: victorialogs, kind: writes, label: logs }
+        - { to: prometheus, kind: writes, label: metrics }
+        - { to: loki, kind: writes, label: logs }
+        - { to: tempo, kind: writes, label: traces }
+    - { name: victoriametrics, group: telemetry }
+    - { name: victorialogs, group: telemetry }
+    - { name: prometheus, group: telemetry }
+    - { name: loki, group: telemetry }
+    - { name: tempo, group: telemetry }
+  order: { start: [data, telemetry, back, front] }
+
+infrastructure:
+  platforms:
+    - { name: fake, adapter: fake }
+  # what the metrics are called in each source: how a mapping is written is in fragments/mappings/otel.yaml
+  mappings:
+    - name: otel
+      entities:
+        Up: { metric: up, properties: { value: value } }
+        HttpRequests: { metric: http_server_request_duration_seconds, properties: { status: http_response_status_code, perSecond: "_count:rate" } }
+      presets:
+        up: 'Up.filter(p => {{matchers}}).map(p => { time: p.time, value: p.value, labels: p.labels })'
+        httpRate: 'HttpRequests.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.perSecond) })'
+  sources:
+    - { name: victoriametrics, adapter: victoriametrics, url: "http://victoriametrics:8428", mapping: otel }
+    - { name: victorialogs, adapter: victorialogs, url: "http://victorialogs:9428" }
+    - { name: prometheus, adapter: prometheus, url: "${PROMETHEUS_URL:http://prometheus:9090}", mapping: otel }
+    - { name: loki, adapter: loki, url: "${LOKI_URL:http://loki:3100}" }
+    - { name: tempo, adapter: tempo, url: "${TEMPO_URL:http://tempo:3200}" }
+    - { name: grafana, adapter: grafana, url: "${GRAFANA_URL:http://grafana:3000}" }
+  # the first one is the default; --stage or OVERSIGHT_STAGE for another
+  stages:
+    - name: development
+      description: { en: "Light, without traces", es: "Liviano, sin trazas" }
+      sources: [victoriametrics, victorialogs]
+      services: ["*", { name: prometheus, exclude: true }, { name: loki, exclude: true }, { name: tempo, exclude: true }]
+    - name: production
+      sources: [prometheus, loki, tempo, grafana]
+      services: ["*", { name: "victoria*", exclude: true }]
+  views:
+    - { name: all, file: views/all.yaml }
+    - { name: sales, file: views/sales.yaml }

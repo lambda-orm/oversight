@@ -1,0 +1,151 @@
+# What oversight supervises in the labs: the containers of this compose project, by their name in compose.yaml. It is one
+# definition for the five of them: each lab is a stage (./start gives it in OVERSIGHT_STAGE). The views are in views/.
+version: 1
+# the platform, and each stack's sources (with what their metrics are called): they are in the image of oversight
+include: [platforms/docker-compose.yaml, stacks/lgtm.yaml, stacks/victoria.yaml, stacks/elk.yaml, stacks/tig.yaml]
+vars:
+  composeProject: ${LAB_PROJECT}
+instance: { name: lab, site: lab }
+auth:
+  credentials:
+    administrator: { adapter: token, token: "${OVERSIGHT_TOKEN}", grant: [read, control, scale, logs, telemetry, layout] }
+
+# the services and how they relate; a relation with one that isn't in the stage isn't there either
+domain:
+  sites:
+    - { name: lab, title: { en: TPC-H lab, es: Laboratorio TPC-H } }
+  layers:
+    - { name: clients, title: { en: Clients, es: Clientes }, groups: [clients] }
+    - { name: apps, title: { en: Gateway, es: Gateway }, groups: [apps] }
+    - { name: data, title: { en: Data, es: Datos }, groups: [data] }
+    - { name: observability, title: { en: Observability, es: Observabilidad }, groups: [observability] }
+    - { name: supervision, title: { en: Supervision, es: Supervisión }, groups: [supervision] }
+  defaults:
+    observability: { service: "{{name}}" }
+  services:
+    - name: dgw
+      description: { en: The terminal client that runs the cases, es: El cliente de terminal que ejecuta los casos }
+      group: clients
+      relations: [{ to: data-gateway, label: REST }]
+    - name: data-gateway-ide
+      description: { en: The IDE of the Data Gateway, es: El IDE del Data Gateway }
+      group: clients
+      ports: { 8080: { name: http, protocol: http } }
+      relations: [{ to: data-gateway, label: management }]
+    - name: data-gateway
+      description: { en: "λORM over TPC-H: REST, WebSocket and management", es: "λORM sobre TPC-H: REST, WebSocket y administración" }
+      group: apps
+      icon: gateway
+      criticality: N1
+      ports: { 9291: { name: http, protocol: http }, 9292: { name: management, protocol: http }, 9293: { name: websocket, protocol: http } }
+      relations:
+        - { to: postgres, kind: reads, required: true }
+        - { to: otel-collector, kind: writes, label: OTLP }
+    - name: postgres
+      description: { en: PostgreSQL with TPC-H, es: PostgreSQL con TPC-H }
+      group: data
+      criticality: N1
+      ports: { 5432: { name: postgres, protocol: tcp } }
+
+    - name: otel-collector
+      description: { en: Receives the telemetry and writes it to the stores, es: Recibe la telemetría y la escribe en los almacenes }
+      group: observability
+      ports: { 4318: { name: otlp-http, protocol: http } }
+      relations:
+        - { to: postgres, kind: reads, label: metrics, stages: [lgtm, victoria, elk, tig] }
+        - { to: prometheus, kind: writes, label: metrics }
+        - { to: loki, kind: writes, label: logs }
+        - { to: tempo, kind: writes, label: traces }
+        - { to: victoriametrics, kind: writes, label: metrics }
+        - { to: victorialogs, kind: writes, label: logs }
+        - { to: victoriatraces, kind: writes, label: traces }
+        - { to: elasticsearch, kind: writes, label: "metrics, logs, traces" }
+        - { to: telegraf, kind: writes, label: OTLP }
+        - { to: glitchtip, kind: writes, label: "traces, logs" }
+        - { to: issues, kind: writes, label: traces }
+    # lgtm
+    - { name: prometheus, description: { en: Metrics, es: Métricas }, group: observability, ports: { 9090: { name: http, protocol: http } } }
+    - { name: loki, description: { en: Logs, es: Logs }, group: observability, ports: { 3100: { name: http, protocol: http } } }
+    - { name: tempo, description: { en: Traces, es: Trazas }, group: observability, ports: { 3200: { name: http, protocol: http } } }
+    # victoria
+    - { name: victoriametrics, description: { en: Metrics, es: Métricas }, group: observability, ports: { 8428: { name: http, protocol: http } } }
+    - { name: victorialogs, description: { en: Logs, es: Logs }, group: observability, ports: { 9428: { name: http, protocol: http } } }
+    - { name: victoriatraces, description: { en: Traces, es: Trazas }, group: observability, ports: { 10428: { name: http, protocol: http } } }
+    # elk
+    - { name: elasticsearch, description: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" }, group: observability, ports: { 9200: { name: http, protocol: http } } }
+    - { name: kibana, description: { en: Dashboards, es: Tableros }, group: observability, ports: { 5601: { name: http, protocol: http } }, relations: [{ to: elasticsearch, kind: reads }] }
+    # tig
+    - { name: telegraf, description: { en: Takes the telemetry to InfluxDB, es: Lleva la telemetría a InfluxDB }, group: observability, relations: [{ to: influxdb, kind: writes, label: "metrics, logs, traces" }] }
+    - { name: influxdb, description: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" }, group: observability, ports: { 8181: { name: http, protocol: http } } }
+    # sentry
+    - name: glitchtip
+      description: { en: "Errors, traces and logs", es: "Errores, trazas y logs" }
+      group: observability
+      ports: { 8000: { name: http, protocol: http } }
+      relations: [{ to: glitchtip-db, kind: reads, required: true }]
+    - { name: glitchtip-db, description: { en: The database of GlitchTip, es: La base de datos de GlitchTip }, group: observability, ports: { 5432: { name: postgres, protocol: tcp } } }
+    - name: issues
+      description: { en: "The failed requests, as errors of Sentry", es: "Los pedidos fallidos, como errores de Sentry" }
+      group: observability
+      relations: [{ to: glitchtip, kind: writes, label: errors }]
+    # lgtm, victoria and tig
+    - name: grafana
+      description: { en: Dashboards, es: Tableros }
+      group: observability
+      ports: { 3000: { name: http, protocol: http } }
+      relations: &stores
+        - { to: prometheus, kind: reads }
+        - { to: loki, kind: reads }
+        - { to: tempo, kind: reads }
+        - { to: victoriametrics, kind: reads }
+        - { to: victorialogs, kind: reads }
+        - { to: victoriatraces, kind: reads }
+        - { to: influxdb, kind: reads }
+        - { to: elasticsearch, kind: reads }
+
+    - name: oversight
+      description: { en: The state of the services and their control, es: El estado de los servicios y su control }
+      group: supervision
+      ports: { 9480: { name: http, protocol: http } }
+    - name: oversight-ops
+      description: { en: "Their logs, metrics and traces, read by λORM", es: "Sus logs, métricas y trazas, leídos por λORM" }
+      group: supervision
+      ports: { 9481: { name: http, protocol: http } }
+      relations: *stores
+    - name: oversight-ide
+      description: { en: The IDE of oversight, es: El IDE de oversight }
+      group: supervision
+      ports: { 8080: { name: http, protocol: http } }
+      relations: [{ to: oversight, label: REST }, { to: oversight-ops, label: REST }]
+
+infrastructure:
+  # each lab: which services it has, where their telemetry is and where its links open in the browser
+  stages:
+    - name: lgtm
+      title: Prometheus, Loki, Tempo
+      sources: [prometheus, loki, tempo, platform, grafana]
+      services: [dgw, "data-gateway*", postgres, "oversight*", otel-collector, prometheus, loki, tempo, grafana]
+      vars: { grafanaUrl: "${GRAFANA_URL}" }
+    - name: victoria
+      title: VictoriaMetrics, VictoriaLogs, VictoriaTraces
+      sources: [victoriametrics, victorialogs, victoriatraces, platform, vmui]
+      services: [dgw, "data-gateway*", postgres, "oversight*", otel-collector, "victoria*", grafana]
+      vars: { vmuiUrl: "${VMUI_URL}" }
+    - name: elk
+      title: Elasticsearch
+      sources: [elasticsearch, platform, kibana]
+      services: [dgw, "data-gateway*", postgres, "oversight*", otel-collector, elasticsearch, kibana]
+    - name: tig
+      title: InfluxDB
+      sources: [influxdb, platform, grafana]
+      services: [dgw, "data-gateway*", postgres, "oversight*", otel-collector, telegraf, influxdb, grafana]
+      vars: { grafanaUrl: "${GRAFANA_URL}" }
+    # it doesn't read GlitchTip: the logs are the ones of the containers, and there are no metrics or traces
+    - name: sentry
+      title: GlitchTip
+      sources: [platform]
+      services: [dgw, "data-gateway*", postgres, "oversight*", otel-collector, "glitchtip*", issues]
+  views:
+    - { name: lab, file: views/lab.yaml }
+    - { name: gateway, file: views/gateway.yaml }
+    - { name: telemetry, file: views/telemetry.yaml }

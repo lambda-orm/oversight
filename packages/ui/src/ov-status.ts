@@ -16,6 +16,7 @@ const STATES: State[] = ['running', 'starting', 'degraded', 'blocked', 'stopped'
 export class OvStatus extends LitElement {
 	static override properties = {
 		api: { type: String },
+		view: { type: String },
 		lang: { type: String },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
@@ -28,6 +29,8 @@ export class OvStatus extends LitElement {
 	}
 
 	api = ''
+	/** Only what this view shows */
+	view?: string
 	lang = 'en'
 	pollInterval = 10000
 	getToken?: TokenSource
@@ -78,7 +81,7 @@ export class OvStatus extends LitElement {
 	}
 
 	override updated (changed: Map<string, unknown>) {
-		if (changed.has('api') && changed.get('api') !== undefined) this.load()
+		if (['api', 'view'].some(p => changed.has(p) && changed.get(p) !== undefined)) this.load()
 	}
 
 	/** Reads the status now, then every pollInterval */
@@ -89,7 +92,7 @@ export class OvStatus extends LitElement {
 		this.abort = new AbortController()
 		this.loading = true
 		try {
-			this.status = await createClient(this.api, this.getToken).status(this.abort.signal)
+			this.status = await createClient(this.api, this.getToken).status(this.abort.signal, this.view)
 			this.error = undefined
 			this.dispatchEvent(new CustomEvent('ov-status', { detail: this.status }))
 		} catch (e) {

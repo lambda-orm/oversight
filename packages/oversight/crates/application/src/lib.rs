@@ -8,12 +8,13 @@ pub mod oversight;
 pub mod ports;
 pub mod status;
 pub mod telemetry;
+pub mod views;
 
 pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
 pub use error::{AppError, AppResult};
 pub use layouts::{FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore};
 pub use oversight::{
-    Action, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,
+    Action, AllStats, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,
 };
 pub use ports::{
     Devices, Host, HostDevices, HostReader, Instance, InstanceStats, LogLine, LogQuery, LogReader,
@@ -24,3 +25,4 @@ pub use ports::{
 };
 pub use status::{Caller, Dependency, Replicas, ServiceStatus, Status, Undeclared};
 pub use telemetry::{Compared, Telemetry, TelemetryRegistry, TraceFilter};
+pub use views::{EVERYTHING, ViewInfo, ViewLayoutStore, Views};

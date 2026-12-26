@@ -474,7 +474,7 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        crate::ops::build(&path).unwrap().0
+        crate::ops::build(&path, None).unwrap().0
     }
 
     #[test]

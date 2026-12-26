@@ -116,6 +116,7 @@ fn every_combination_loads() {
 #[test]
 fn the_example_scenarios_load() {
     for f in [
+        "definition/oversight.yaml",
         "shop/scenario.yaml",
         "plant/scenario-plant.yaml",
         "plant/scenario-cloud.yaml",
@@ -142,6 +143,32 @@ fn every_platform_and_stack_scenario_loads() {
             c.services.len() > 7,
             "{f}: the stack's services are missing"
         );
+    }
+}
+
+/// The stages of the example, and the ones of the lab, load too.
+#[test]
+fn every_stage_of_a_definition_loads() {
+    let lab = root().join("../../lab/oversight/oversight.yaml");
+    let example = root().join("examples/definition/oversight.yaml");
+    for (file, stages, views) in [
+        (example, vec!["development", "production"], 2),
+        (lab, vec!["lgtm", "victoria", "elk", "tig", "sentry"], 3),
+    ] {
+        for stage in &stages {
+            let options = Options {
+                stage: Some((*stage).to_owned()),
+                ..options()
+            };
+            let env = |name: &str| env(name).map(|_| name.to_lowercase());
+            let l = match load_with(&file, &options, &env) {
+                Ok(l) => l,
+                Err(f) => panic!("{stage}: {:?}", f.errors),
+            };
+            assert!(l.warnings.is_empty(), "{stage}: {:?}", l.warnings);
+            assert_eq!(l.scenario.stages, stages);
+            assert_eq!(l.scenario.views.len(), views, "{stage}");
+        }
     }
 }
 

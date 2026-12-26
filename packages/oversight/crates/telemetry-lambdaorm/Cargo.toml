@@ -16,8 +16,10 @@ lambdaorm.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+oversight-config.workspace = true
 oversight-telemetry.workspace = true
 serde-saphyr.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

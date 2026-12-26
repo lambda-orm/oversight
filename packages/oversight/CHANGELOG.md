@@ -2,6 +2,19 @@
 
 ### Unreleased
 
+- **The whole definition in YAML, by `domain` and `infrastructure`**, as λORM's schema: the services and how they relate; and the
+  platforms, the telemetry's `sources` with their `mappings`, the `stages` and the `views` (docs/OVERSIGHT.md §4.9). The
+  sections there were still load, and a file of one form includes files of the other.
+- **Stages**: each one is a configuration of the same services: its sources (the first of each signal is the default), platform,
+  services and `vars`. `--stage` or `OVERSIGHT_STAGE` picks it; without them, the first one. Sources whose metrics are called in
+  different ways can be together in one.
+- **Views**, each in a file of its own: which services are seen, in which groups and how they are drawn (§6.8). `GET /v1/views`, and
+  `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`; in the MCP, `views_list` and `view`. Saving the diagram of a view
+  writes only the `layout` of its file.
+- The fragments of the stacks are written with `sources`. **The sets of presets of `elk`, `tig` and `opensearch` are called
+  `elasticsearch`, `influxdb` and `opensearch`** (they were `samples` and `ppl`): a scenario that changed one of them in
+  `observability.presets` has to name it so. The UI of `sentry` and `glitchtip` are the sources `sentry-ui` and `glitchtip-ui`. A copy of
+  the stacks needs `mappings/` too.
 - **MCP**: an agent does by it what the API does. `POST /mcp` of `serve` has the state, the topology, the platform's logs and use,
   the hosts, start, stop and restart, and the diagram's layouts; `POST /mcp` of `ops serve`, the logs, metrics and traces. Each has
   tools, resources, prompts and a guide, with the credentials and permissions of the API (docs/OVERSIGHT.md §11.5).

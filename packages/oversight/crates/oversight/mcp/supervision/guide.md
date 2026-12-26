@@ -33,6 +33,7 @@ one the others need.
 | What is wrong now? | `services_status` with `problems` |
 | Why did it fail? | `service_logs`, `service_get` (restarts, health, dependencies) |
 | Who would notice if it stopped? | `topology_get`: the relations whose `to` is that service |
+| What does a team, or a part of the system, look at? | `views_list`, then `view` in `services_status` and `topology_get` |
 | What is using the machine? | `services_stats`, `hosts_list` |
 | How was it an hour ago? | The MCP of `oversight-ops`: `metrics_query`, `logs_search`, `traces_search` |
 
@@ -52,3 +53,6 @@ person; don't do it.
 
 `layout_get` and `layout_put` are the arrangement of the diagram of the UI, the same for everyone. `layout_put` replaces the
 whole layout: read it, change what was asked and send everything back. Its `grid` has 12 columns.
+
+There is one for each view of `views_list`. A view says which services are seen and in which groups; the scenario defines it, and
+it takes no permission away: `services_status` without `view` has them all.

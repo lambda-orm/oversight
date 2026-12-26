@@ -85,7 +85,7 @@ impl FileLayoutStore {
             text.push_str(" {}\n");
         } else {
             text.push('\n');
-            emit_map(views, 1, &mut text);
+            emit_map(views, 1, 3, &mut text);
         }
         let tmp = self.path.with_extension("yaml.tmp");
         std::fs::write(&tmp, text).map_err(err)?;
@@ -141,7 +141,18 @@ impl LayoutStore for FileLayoutStore {
 // A small emitter for a layout, readable by hand: maps as blocks, a map of scalars and a list as one flow line
 // (`{ vertices: [[300, 140]] }`, `[40, 120]`).
 
-fn emit_map(map: &Map<String, Value>, depth: usize, out: &mut String) {
+/// One layout as the `layout` of a view's file.
+pub(crate) fn emit_layout(layout: &Map<String, Value>) -> String {
+    if layout.is_empty() {
+        return "layout: {}\n".into();
+    }
+    let mut out = String::from("layout:\n");
+    emit_map(layout, 1, 2, &mut out);
+    out
+}
+
+/// `lines`: from which depth a map goes on one line.
+fn emit_map(map: &Map<String, Value>, depth: usize, lines: usize, out: &mut String) {
     let indent = "  ".repeat(depth);
     for (k, v) in map {
         out.push_str(&indent);
@@ -150,14 +161,14 @@ fn emit_map(map: &Map<String, Value>, depth: usize, out: &mut String) {
         match v {
             Value::Object(m) if m.is_empty() => out.push_str(" {}\n"),
             // a view and its sections as blocks; what's inside them (a link's bends) on one line
-            Value::Object(m) if depth >= 3 && m.values().all(is_flat) => {
+            Value::Object(m) if depth >= lines && m.values().all(is_flat) => {
                 out.push(' ');
                 out.push_str(&flow(v));
                 out.push('\n');
             }
             Value::Object(m) => {
                 out.push('\n');
-                emit_map(m, depth + 1, out);
+                emit_map(m, depth + 1, lines, out);
             }
             _ => {
                 out.push(' ');

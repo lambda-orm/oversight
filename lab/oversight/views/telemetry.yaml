@@ -1,0 +1,17 @@
+# The way of the telemetry, from who sends it to who shows it
+name: telemetry
+title: { en: Telemetry, es: Telemetría }
+description: { en: From who sends it to who shows it, es: De quién la envía a quién la muestra }
+services: [data-gateway, postgres, { group: observability }, oversight-ops, oversight-ide]
+groups:
+  - { name: sends, title: { en: Sends, es: Envía }, services: [data-gateway, postgres] }
+  - { name: takes, title: { en: Takes, es: Lleva }, services: [otel-collector, telegraf, issues] }
+  - { name: shows, title: { en: Shows, es: Muestra }, services: [grafana, kibana, "oversight*"] }
+  # the rest: each lab has its own
+  - { name: keeps, title: { en: Keeps, es: Guarda }, services: ["*"] }
+layout:
+  grid:
+    sends: { x: 0, "y": 0, w: 3, direction: vertical }
+    takes: { x: 3, "y": 0, w: 3, direction: vertical }
+    keeps: { x: 6, "y": 0, w: 3, direction: vertical }
+    shows: { x: 9, "y": 0, w: 3, direction: vertical }

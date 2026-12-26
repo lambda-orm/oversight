@@ -1,6 +1,6 @@
 // <ov-topology>: the services as a graph (docs/OVERSIGHT.md §12), drawn with JointJS (MPL-2.0) from what the scenario
 // says — a group per layer, a node per service (its state's LED, its class), a link per relation coloured by the state of
-// what it needs — on a grid of 12 columns (topology-grid.ts): the one of the view's layout in oversight's layout.yaml
+// what it needs — on a grid of 12 columns (topology-grid.ts): the one of the view's layout in oversight
 // (`/v1/layouts/{view}`) or, without it, the groups side by side. With the `layout` permission the person can edit it:
 // drag a group to its place, drag its corner to give it more columns or rows, turn it (its services side by side or one
 // under another), the same in a form; drag a service inside its group, bend links (drag a link; double-click a bend to
@@ -173,7 +173,7 @@ export class OvTopology extends LitElement {
 		try {
 			const client = this.client()
 			const [topology, saved, who] = await Promise.all([
-				client.topology(), client.layout(this.view).catch(() => null), client.whoami().catch(() => ({ permissions: [] as string[] }))
+				client.topology(undefined, this.view), client.layout(this.view).catch(() => null), client.whoami().catch(() => ({ permissions: [] as string[] }))
 			])
 			this.topology = topology
 			this.saved = saved ?? undefined
@@ -190,7 +190,7 @@ export class OvTopology extends LitElement {
 	private async poll () {
 		clearTimeout(this.timer)
 		try {
-			const status = await this.client().status()
+			const status = await this.client().status(undefined, this.view)
 			this.services = new Map(status.services.map(s => [s.id, s]))
 			this.paint()
 		} catch (e) {

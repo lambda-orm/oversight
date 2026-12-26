@@ -14,6 +14,8 @@
 //! - `GET|PUT|DELETE /v1/layouts/{view}`: the graph's layout of a view (`read` / `layout`), all in one YAML document,
 //!   `--layout FILE` (`OVERSIGHT_LAYOUT`), by default `layout.yaml` in `--state DIR`.
 //! - `GET /v1/topology`: what the graph draws — the layers in order, the nodes and their relations (`read`).
+//! - `GET /v1/views`: the views (§6.8, `read`). `?view=NAME` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what that view
+//!   shows, with its groups as the layers. The layout of a view with a file is kept in it.
 //!
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
@@ -28,7 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Caller, Layouts, Oversight};
+use oversight_application::{AppError, Caller, Layouts, Oversight, ViewLayoutStore, Views};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -39,6 +41,7 @@ const THREADS: usize = 4;
 
 pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
+    let mut stage = super::default_stage();
     let mut listen =
         std::env::var("OVERSIGHT_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let mut read_only = false;
@@ -57,6 +60,10 @@ pub fn run(args: &[String]) -> ExitCode {
             "--config" => match it.next() {
                 Some(f) => config = PathBuf::from(f),
                 None => return super::usage("--config needs a file"),
+            },
+            "--stage" => match it.next() {
+                Some(s) => stage = Some(s.clone()),
+                None => return super::usage("--stage needs a name"),
             },
             "--listen" => match it.next() {
                 Some(l) => listen = l.clone(),
@@ -82,7 +89,8 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return super::usage(&e),
     };
-    let Some((oversight, auth)) = super::build(&config, read_only, state.as_deref()) else {
+    let Some((oversight, views, auth)) = super::build(&config, stage, read_only, state.as_deref())
+    else {
         return ExitCode::FAILURE;
     };
     let auth = match Auth::from(&auth) {
@@ -102,19 +110,22 @@ pub fn run(args: &[String]) -> ExitCode {
         (None, Some(dir)) => Box::new(oversight_application::FileLayoutStore::new(dir)),
         (None, None) => Box::new(oversight_application::MemoryLayoutStore::default()),
     };
+    let views = Arc::new(views);
+    let store = Box::new(ViewLayoutStore::new(Arc::clone(&views), store));
     let layouts = Layouts::new(store, read_only);
     listen_on(&listen, move |method, url, authorization, body| {
         if is_mcp(url) && mode != Mode::Off {
             let server = Supervision {
                 oversight: &oversight,
                 layouts: &layouts,
+                views: &views,
                 writes: mode == Mode::Write && !read_only,
             };
             mcp::http(&server, &auth, Some("read"), method, authorization, body)
         } else if url.starts_with("/v1/layouts/") {
             layout_route(&layouts, &auth, method, url, authorization, body)
         } else {
-            route(&oversight, &auth, method, url, authorization)
+            route(&oversight, &views, &auth, method, url, authorization)
         }
     })
 }
@@ -219,6 +230,7 @@ pub fn health(args: &[String]) -> ExitCode {
 /// What a request gets: its status code and its JSON body.
 fn route(
     oversight: &Oversight,
+    views: &Views,
     auth: &Auth,
     method: &tiny_http::Method,
     url: &str,
@@ -258,12 +270,15 @@ fn route(
     if !caller.may("read") {
         return (403, json!({ "error": "this credential may not read" }));
     }
+    let view = param(query, "view").map(decode).filter(|v| !v.is_empty());
+    let view = view.as_deref();
     let result = match parts.as_slice() {
         ["v1", "whoami"] if get => Ok(json!({ "permissions": caller.permissions })),
-        ["v1", "status"] if get => to_json(&oversight.status(&caller)),
-        ["v1", "topology"] if get => oversight.topology(&caller).and_then(|t| to_json(&t)),
+        ["v1", "status"] if get => status(oversight, views, view, &caller),
+        ["v1", "topology"] if get => topology(oversight, views, view, &caller),
+        ["v1", "views"] if get => views.list(&caller).map(|v| json!({ "views": v })),
         ["v1", "hosts"] if get => Ok(hosts(oversight)),
-        ["v1", "stats"] if get => stats(oversight, &caller),
+        ["v1", "stats"] if get => stats(oversight, views, view, &caller),
         ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
         ["v1", "services", id, "stats"] if get => oversight
             .stats(id, &caller)
@@ -279,7 +294,11 @@ fn route(
         ["v1", "services", id, op @ ("start" | "stop" | "restart")] if post => {
             control(oversight, op, id, &caller, "http")
         }
-        ["v1", "whoami" | "status" | "hosts" | "stats"] | ["v1", "services", ..] => {
+        [
+            "v1",
+            "whoami" | "status" | "hosts" | "stats" | "topology" | "views",
+        ]
+        | ["v1", "services", ..] => {
             return (405, json!({ "error": "method not allowed" }));
         }
         _ => return (404, json!({ "error": "not found" })),
@@ -299,10 +318,47 @@ pub fn hosts(oversight: &Oversight) -> Value {
     })
 }
 
+/// The status, of everything or of what a view shows.
+pub fn status(
+    oversight: &Oversight,
+    views: &Views,
+    view: Option<&str>,
+    caller: &Caller,
+) -> Result<Value, AppError> {
+    let status = oversight.status(caller);
+    match view {
+        Some(view) => to_json(&views.status(view, status)?),
+        None => to_json(&status),
+    }
+}
+
+/// The topology, of everything or of what a view shows.
+pub fn topology(
+    oversight: &Oversight,
+    views: &Views,
+    view: Option<&str>,
+    caller: &Caller,
+) -> Result<Value, AppError> {
+    let topology = oversight.topology(caller)?;
+    match view {
+        Some(view) => to_json(&views.topology(view, topology)?),
+        None => to_json(&topology),
+    }
+}
+
 /// What every service uses now, and why some couldn't be read.
-pub fn stats(oversight: &Oversight, caller: &Caller) -> Result<Value, AppError> {
+pub fn stats(
+    oversight: &Oversight,
+    views: &Views,
+    view: Option<&str>,
+    caller: &Caller,
+) -> Result<Value, AppError> {
     oversight
         .all_stats(caller)
+        .and_then(|all| match view {
+            Some(view) => views.stats(view, all),
+            None => Ok(all),
+        })
         .map(|(stats, errors)| json!({ "services": stats, "errors": errors }))
 }
 
@@ -484,33 +540,34 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    fn plant(read_only: bool) -> Oversight {
+    fn plant(read_only: bool) -> (Oversight, Views) {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        super::super::build(&path, read_only, None).unwrap().0
+        let (oversight, views, _) = super::super::build(&path, None, read_only, None).unwrap();
+        (oversight, views)
     }
 
     #[test]
     fn answers_health_status_and_refuses_the_rest() {
-        let o = plant(true);
+        let (o, v) = plant(true);
         let open = Auth::from(&Value::Null).unwrap();
         let get = tiny_http::Method::Get;
-        assert_eq!(route(&o, &open, &get, "/health/live", None).0, 200);
-        let (code, body) = route(&o, &open, &get, "/v1/status", None);
+        assert_eq!(route(&o, &v, &open, &get, "/health/live", None).0, 200);
+        let (code, body) = route(&o, &v, &open, &get, "/v1/status", None);
         assert_eq!(code, 200);
         assert_eq!(body["site"], "plant");
         assert!(body["services"].as_array().is_some_and(|s| !s.is_empty()));
         assert_eq!(
-            route(&o, &open, &tiny_http::Method::Post, "/v1/status", None).0,
+            route(&o, &v, &open, &tiny_http::Method::Post, "/v1/status", None).0,
             405
         );
-        assert_eq!(route(&o, &open, &get, "/v1/nope", None).0, 404);
-        assert_eq!(route(&o, &open, &get, "/elsewhere", None).0, 404);
+        assert_eq!(route(&o, &v, &open, &get, "/v1/nope", None).0, 404);
+        assert_eq!(route(&o, &v, &open, &get, "/elsewhere", None).0, 404);
     }
 
     #[test]
     fn control_needs_its_permission() {
-        let o = plant(false);
+        let (o, v) = plant(false);
         let auth = Auth::from(&json!({"credentials": {
             "ops": {"adapter": "token", "token": "ops", "grant": ["read", "control", "logs"]},
             "viewer": {"adapter": "token", "token": "viewer", "grant": ["read"]}
@@ -518,8 +575,8 @@ mod tests {
         .unwrap();
         let get = tiny_http::Method::Get;
         let post = tiny_http::Method::Post;
-        assert_eq!(route(&o, &auth, &get, "/v1/status", None).0, 401);
-        let (_, status) = route(&o, &auth, &get, "/v1/status", Some("Bearer viewer"));
+        assert_eq!(route(&o, &v, &auth, &get, "/v1/status", None).0, 401);
+        let (_, status) = route(&o, &v, &auth, &get, "/v1/status", Some("Bearer viewer"));
         let id = status["services"]
             .as_array()
             .unwrap()
@@ -531,6 +588,7 @@ mod tests {
         assert_eq!(
             route(
                 &o,
+                &v,
                 &auth,
                 &post,
                 &format!("/v1/services/{id}/restart"),
@@ -541,6 +599,7 @@ mod tests {
         );
         let (code, body) = route(
             &o,
+            &v,
             &auth,
             &post,
             &format!("/v1/services/{id}/restart"),
@@ -549,6 +608,7 @@ mod tests {
         assert_eq!((code, body["ok"].as_bool()), (200, Some(true)), "{body}");
         let (code, logs) = route(
             &o,
+            &v,
             &auth,
             &get,
             &format!("/v1/services/{id}/logs?tail=5"),
@@ -559,6 +619,7 @@ mod tests {
         assert_eq!(
             route(
                 &o,
+                &v,
                 &auth,
                 &get,
                 &format!("/v1/services/{id}/logs"),
@@ -571,6 +632,7 @@ mod tests {
         assert_eq!(
             route(
                 &o,
+                &v,
                 &auth,
                 &get,
                 &format!("/v1/services/{plain}"),
@@ -582,6 +644,7 @@ mod tests {
         assert_eq!(
             route(
                 &o,
+                &v,
                 &auth,
                 &get,
                 &format!("/v1/services/{plain}/logs"),
@@ -590,11 +653,50 @@ mod tests {
             .0,
             200
         );
-        let (code, who) = route(&o, &auth, &get, "/v1/whoami", Some("Bearer ops"));
+        let (code, who) = route(&o, &v, &auth, &get, "/v1/whoami", Some("Bearer ops"));
         assert_eq!(
             (code, who["permissions"].as_array().map(Vec::len)),
             (200, Some(3))
         );
+    }
+
+    #[test]
+    fn views_filter_and_group() {
+        let file =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definition/oversight.yaml");
+        let (o, v, _) = super::super::build(&file, None, true, None).unwrap();
+        let open = Auth::from(&Value::Null).unwrap();
+        let get = |url: &str| route(&o, &v, &open, &tiny_http::Method::Get, url, None);
+        let (code, views) = get("/v1/views");
+        assert_eq!(code, 200);
+        assert_eq!(views["views"][0]["name"], "all");
+        assert_eq!(views["views"][0]["default"], true);
+        assert_eq!(views["views"][1]["default"], false);
+        let ids = |v: &Value, of: &str, key: &str| -> Vec<String> {
+            let all = v[of].as_array().unwrap().iter();
+            all.map(|x| x[key].as_str().unwrap().to_owned()).collect()
+        };
+        let (_, all) = get("/v1/topology");
+        assert_eq!(get("/v1/topology?view=all"), (200, all));
+        let (_, sales) = get("/v1/topology?view=sales");
+        assert_eq!(
+            ids(&sales, "nodes", "id"),
+            ["main/database", "main/orders", "main/web"]
+        );
+        assert_eq!(ids(&sales, "layers", "id"), ["people", "orders"]);
+        assert_eq!(sales["relations"].as_array().map(Vec::len), Some(2));
+        let (_, status) = get("/v1/status?view=sales");
+        assert_eq!(
+            ids(&status, "services", "layer"),
+            ["people", "orders", "orders"]
+        );
+        assert_eq!(status["stages"], json!(["development"]));
+        let (_, stats) = get("/v1/stats?view=sales");
+        let known = |o: &Value| o.as_object().unwrap().len();
+        assert!(known(&stats["services"]) + known(&stats["errors"]) <= 3);
+        assert_eq!(get("/v1/status?view=nope").0, 404);
+        // the one of everything is always there
+        assert_eq!(get("/v1/topology?view=layers").0, 200);
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! The scenario (docs/OVERSIGHT.md §4): its fragments joined by
 //! `include` and merged, `${…}` resolved, checked (fatal or warning, §4.7),
 //! and the domain's catalog built from it. Only files are read.
+mod definition;
 mod doc;
 mod interp;
 mod merge;
+mod view;
 mod yaml;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +21,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 pub use interp::{expand, fill, known_placeholder, placeholders};
+pub use view::{ViewSource, parse_view, read_view, valid_name as valid_view_name};
 pub use yaml::parse as parse_yaml;
 
 /// The scenario's format this code reads.
@@ -75,6 +78,8 @@ pub struct Options {
     pub telemetry_adapters: Option<Vec<String>>,
     pub credential_adapters: Option<Vec<String>>,
     pub extensions: Option<Vec<String>>,
+    /// The stage to load (§4.9), instead of the one the scenario says.
+    pub stage: Option<String>,
 }
 
 /// A problem in the scenario, with the key it is at.
@@ -158,13 +163,19 @@ pub struct Scenario {
     pub peers: BTreeMap<String, Peer>,
     pub extensions: BTreeMap<String, Value>,
     pub catalog: Catalog,
+    /// The stage it was loaded with, if it has any.
+    pub stage: Option<String>,
+    /// Every stage it has.
+    pub stages: Vec<String>,
+    /// The views, in their order: the first one is what is shown at first.
+    pub views: Vec<ViewSource>,
 }
 
 #[derive(Debug)]
 pub struct Loaded {
     pub scenario: Scenario,
     pub warnings: Vec<Problem>,
-    /// The merged document, `${…}` resolved.
+    /// The merged document as it is in its stage, `${…}` resolved.
     pub merged: Value,
     /// Key path → the file it came from.
     pub origins: BTreeMap<String, String>,
@@ -196,18 +207,47 @@ pub fn load_with(
         dirs.extend(extra.iter().filter_map(Value::as_str).map(|d| base.join(d)));
     }
     let mut seen = Vec::new();
-    read(path, &dirs, &mut seen, &mut merged, &mut origins, &mut p);
+    let mut notes = definition::Notes::default();
+    read(
+        path,
+        &dirs,
+        &mut seen,
+        &mut merged,
+        &mut origins,
+        &mut notes,
+        &mut p,
+    );
     if p.failed() {
+        p.rename(|path| notes.written(path));
         return Err(p.into_failed());
     }
     if let Some(o) = merged.as_object_mut() {
         o.remove("include");
     }
-    resolve_vars(&mut merged, env, &mut p);
+    // before `${…}`: what the other stages need isn't asked for
+    let (stage, views) =
+        definition::lower(&mut merged, options.stage.as_deref(), &mut notes, &mut p);
     if p.failed() {
+        p.rename(|path| notes.written(path));
         return Err(p.into_failed());
     }
-    let scenario = build(&merged, options, &mut p);
+    resolve_vars(&mut merged, env, &mut p);
+    if p.failed() {
+        p.rename(|path| notes.written(path));
+        return Err(p.into_failed());
+    }
+    let scenario = build(&merged, options, &mut p).map(|mut s| {
+        s.stages = notes.stages.clone();
+        for name in s.catalog.stages.keys() {
+            if !s.stages.contains(name) {
+                s.stages.push(name.clone());
+            }
+        }
+        s.stage = stage.or_else(|| s.instance.stages.first().cloned());
+        s.views = read_views(&views, &notes.views, &s.catalog, env, &mut p);
+        s
+    });
+    p.rename(|path| notes.written(path));
     match scenario {
         Some(scenario) if !p.failed() => Ok(Loaded {
             scenario,
@@ -272,6 +312,11 @@ impl Problems {
             message: message.into(),
         });
     }
+    fn rename(&mut self, written: impl Fn(&str) -> String) {
+        for p in self.errors.iter_mut().chain(&mut self.warnings) {
+            p.path = written(&p.path);
+        }
+    }
     fn failed(&self) -> bool {
         !self.errors.is_empty()
     }
@@ -291,6 +336,7 @@ fn read(
     seen: &mut Vec<PathBuf>,
     merged: &mut Value,
     origins: &mut BTreeMap<String, String>,
+    notes: &mut definition::Notes,
     p: &mut Problems,
 ) {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -327,7 +373,7 @@ fn read(
     let base = path.parent().unwrap_or(Path::new("."));
     for inc in includes {
         match find(&inc, base, dirs) {
-            Some(f) => read(&f, dirs, seen, merged, origins, p),
+            Some(f) => read(&f, dirs, seen, merged, origins, notes, p),
             None => p.error(
                 "include",
                 format!("{shown}: `{inc}` not found here nor in the fragment paths"),
@@ -335,7 +381,53 @@ fn read(
         }
     }
     seen.pop();
+    let doc = definition::normalize(doc, base, &shown, notes, p);
     merge::merge(merged, doc, &shown, origins, "");
+}
+
+/// The views, each from its file or its block. One that is wrong is left out with a warning (§4.7).
+fn read_views(
+    views: &Map<String, Value>,
+    order: &[String],
+    catalog: &Catalog,
+    env: &dyn Fn(&str) -> Option<String>,
+    p: &mut Problems,
+) -> Vec<ViewSource> {
+    let mut out = vec![];
+    for name in order {
+        let Some(block) = views.get(name) else {
+            continue;
+        };
+        let path = format!("infrastructure.views.{name}");
+        if !view::valid_name(name) {
+            p.warn(
+                path,
+                "a name is letters, digits, - _ . (at most 64): left out",
+            );
+            continue;
+        }
+        let read = match block.get("file") {
+            None => parse_view(name, block),
+            Some(Value::String(file)) => {
+                if block.as_object().is_some_and(|b| b.len() > 1) {
+                    Err("with a file, the rest goes in it".into())
+                } else {
+                    interp::expand(file, env).and_then(|f| read_view(name, Path::new(&f)))
+                }
+            }
+            Some(_) => Err("file: the path of its file".into()),
+        };
+        match read {
+            Ok(v) => {
+                if v.view.shown(catalog).is_empty() {
+                    p.warn(path, "it shows nothing of this stage");
+                }
+                out.push(v);
+            }
+            Err(e) => p.warn(path, format!("{e}: left out")),
+        }
+    }
+    out
 }
 
 fn find(name: &str, base: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -1129,6 +1221,9 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
         peers,
         extensions,
         catalog,
+        stage: None,
+        stages: vec![],
+        views: vec![],
     })
 }
 

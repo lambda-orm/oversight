@@ -28,6 +28,22 @@ test('routes, method and credential', async () => {
 	assert.equal((calls[1].init.headers as Record<string, string>).Authorization, 'Bearer tok')
 })
 
+test('what a view shows, and the views there are', async () => {
+	const calls = fake(url => url.endsWith('/v1/views') ? json({ views: [{ name: 'team', title: 'Team', default: true }] }) : json({}))
+	const c = createClient('/o')
+	assert.deepEqual((await c.views()).map(v => v.name), ['team'])
+	await c.status(undefined, 'team')
+	await c.status()
+	await c.topology(undefined, 'a b')
+	await c.allStats(undefined, 'team')
+	assert.deepEqual(calls.map(x => x.url), ['/o/v1/views', '/o/v1/status?view=team', '/o/v1/status', '/o/v1/topology?view=a%20b', '/o/v1/stats?view=team'])
+	// an oversight without views
+	fake(() => json({ error: 'not found' }, 404))
+	assert.deepEqual(await createClient('/o').views(), [])
+	fake(() => json({ error: 'a credential is needed' }, 401))
+	await assert.rejects(createClient('/o').views())
+})
+
 test('no token, no Authorization header', async () => {
 	const calls = fake(() => json({ status: 'ok' }))
 	await createClient('/o').live()

@@ -133,7 +133,16 @@ impl Telemetry {
                         })
                     })
                 } else {
-                    factory.metrics(name, settings, &model).map(|r| {
+                    // the entities of its own mapping, when there are several (§7.1)
+                    let mut settings = settings.clone();
+                    let model = match settings.remove("entities") {
+                        Some(Value::Object(entities)) => &MetricModel {
+                            presets: model.presets.clone(),
+                            entities,
+                        },
+                        _ => &model,
+                    };
+                    factory.metrics(name, &settings, model).map(|r| {
                         r.map(|s| {
                             metrics.insert(name.clone(), s);
                         })
