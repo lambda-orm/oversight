@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.6.0 (2026-12-26)
 
 - `<ov-services>`: with several views in the scenario (oversight with `/v1/views`), one is picked at the right of the tabs, and every
   tab but Hosts has only its services, by its groups. Property `view`, event `ov-view`. With an older oversight, as before.
