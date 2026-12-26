@@ -36,6 +36,9 @@ services:
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     environment:
       CNN_TPCH: '{"host":"postgres","port":5432,"user":"administrator","password":"administrator","database":"tpch","max":20}'
+      # the part of the requests with a trace, from 0 to 1: ./traces writes it
+      OTEL_TRACES_SAMPLER: traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "${TRACES_RATIO:-1}"
     volumes:
       - ./gateway/data-gateway.config.yaml:/config/data-gateway.config.yaml:ro
       - ./gateway/workspace:/workspace

@@ -76,6 +76,7 @@ primeras incidencias. Sirve para ver errores, y tiene límites:
 ```bash
 ./run            # la lista de casos
 ./run 1          # ejecuta el caso 1
+./traces off     # sin trazas, para no ocupar disco
 ./stop           # baja el que esté en marcha; los datos quedan
 ```
 
@@ -120,12 +121,33 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 | `./run all` | Todos; termina con error si alguno falla |
 | `LINES_MAX=500 ./run 4` | Más líneas de cada resultado (por defecto, 40) |
 | `CALLS=20000 PARALLEL=64 ./run 11` | Cuántas consultas y cuántas a la vez, en los casos 11 y 12 |
+| `./traces off`, `on` o `10%` | Apaga las trazas, las prende o guarda solo una parte; sin nada, dice cómo están. [Más abajo](#prender-y-apagar-las-trazas) |
 | `./stop --clean` | Baja todo **y borra los datos de todos los laboratorios**: TPC-H, métricas, logs, trazas y lo hecho en Grafana, Kibana y GlitchTip |
 
 ¿Un puerto ocupado? Ponelo en `lab/.env`, por ejemplo `GRAFANA_PORT=3000`, y volvé a lanzar `./start`. Las variables:
 `GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `GRAFANA_PORT`,
 `PROMETHEUS_PORT`, `VICTORIAMETRICS_PORT`, `VICTORIALOGS_PORT`, `VICTORIATRACES_PORT`,
 `ELASTICSEARCH_PORT`, `KIBANA_PORT`, `INFLUXDB_PORT`, `GLITCHTIP_PORT` y `POSTGRES_PORT`.
+
+### Prender y apagar las trazas
+
+Cada petición al gateway deja una traza en el disco. Si no las necesitás:
+
+```bash
+./traces off     # ninguna
+./traces 10%     # una de cada diez, al azar
+./traces on      # todas (por defecto)
+./traces         # cómo están
+```
+
+Vale para los cinco laboratorios y queda para los próximos `./start`. Si el laboratorio está en marcha, el gateway se
+reinicia: unos segundos. Las métricas y los logs siguen, con dos excepciones, porque salen de las trazas:
+
+- En `sentry`, los errores: sin su traza, una petición fallida no llega a GlitchTip.
+- En `elk` y `tig`, los percentiles de latencia de oversight.
+
+Las trazas ya guardadas no se borran en el momento: en `lgtm` y `victoria` se van solas a los dos días; en `elk` y `tig` quedan
+hasta `./stop --clean`.
 
 ## Los casos
 
