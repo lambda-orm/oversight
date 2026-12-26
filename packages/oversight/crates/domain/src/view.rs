@@ -1,4 +1,4 @@
-//! The views (§6.8): which services and nodes one shows and in which groups. Also how a stage says which services it has.
+//! The views (§6.8): which services and nodes one shows and in which layers. Also how a stage says which services it has.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -143,13 +143,13 @@ fn like(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
-/// A group of a view: what is drawn together.
+/// A layer of a view: what is drawn together.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ViewGroup {
+pub struct ViewLayer {
     pub name: String,
     pub title: Option<Text>,
     pub description: Text,
-    /// What it has. Empty: the layer, or the group, of its name.
+    /// What it has. Empty: the group, or the layer of the scenario, of its name.
     pub services: Vec<Selector>,
 }
 
@@ -160,14 +160,14 @@ pub struct View {
     pub description: Text,
     /// What it shows. Empty: everything.
     pub services: Vec<Selector>,
-    /// In their order. Empty: the layers.
-    pub groups: Vec<ViewGroup>,
+    /// In their order. Empty: the ones of the scenario.
+    pub layers: Vec<ViewLayer>,
 }
 
 impl View {
-    /// The place of the first of its groups that has a node.
-    pub fn group_of(&self, f: &Facts) -> Option<&ViewGroup> {
-        self.groups.iter().find(|g| {
+    /// The first of its layers that has a node.
+    pub fn layer_of(&self, f: &Facts) -> Option<&ViewLayer> {
+        self.layers.iter().find(|g| {
             if g.services.is_empty() {
                 f.layer == Some(&g.name) || f.group == Some(&g.name)
             } else {
@@ -176,12 +176,12 @@ impl View {
         })
     }
 
-    /// The nodes it shows and, if it has groups, the one of each.
-    pub fn shown<'a>(&'a self, catalog: &'a Catalog) -> Vec<(&'a NodeId, Option<&'a ViewGroup>)> {
+    /// The nodes it shows and, if it has layers, the one of each.
+    pub fn shown<'a>(&'a self, catalog: &'a Catalog) -> Vec<(&'a NodeId, Option<&'a ViewLayer>)> {
         catalog
             .facts()
             .filter(|(_, f)| chosen(&self.services, f))
-            .map(|(id, f)| (id, self.group_of(&f)))
+            .map(|(id, f)| (id, self.layer_of(&f)))
             .collect()
     }
 }

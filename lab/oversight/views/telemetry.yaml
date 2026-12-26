@@ -3,7 +3,7 @@ name: telemetry
 title: { en: Telemetry, es: Telemetría }
 description: { en: From who sends it to who shows it, es: De quién la envía a quién la muestra }
 services: [data-gateway, postgres, { group: observability }, oversight-ops, oversight-ide]
-groups:
+layers:
   - { name: sends, title: { en: Sends, es: Envía }, services: [data-gateway, postgres] }
   - { name: takes, title: { en: Takes, es: Lleva }, services: [otel-collector, telegraf, issues] }
   - { name: shows, title: { en: Shows, es: Muestra }, services: [grafana, kibana, "oversight*"] }

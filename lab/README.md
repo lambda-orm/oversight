@@ -342,7 +342,7 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | Lo que supervisa oversight, definido en `oversight.yaml`: los servicios y cómo se relacionan (`domain`), y de dónde sale la telemetría (`infrastructure`), con un *stage* por laboratorio. En `views/`, cada vista: qué servicios muestra, en qué grupos y cómo se dibujan |
+| `oversight/` | Lo que supervisa oversight, definido en `oversight.yaml`: los servicios y cómo se relacionan (`domain`), y de dónde sale la telemetría (`infrastructure`), con un *stage* por laboratorio. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
 | `observability/` | El Collector y el tablero de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 

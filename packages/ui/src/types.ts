@@ -179,7 +179,7 @@ export interface Series {
 	points: [number, number][]
 }
 
-/** A view the scenario defines (`GET /v1/views`): which services are seen, in which groups, and how they are drawn */
+/** A view the scenario defines (`GET /v1/views`): which services are seen, in which layers, and how they are drawn */
 export interface View {
 	name: string
 	title: Text

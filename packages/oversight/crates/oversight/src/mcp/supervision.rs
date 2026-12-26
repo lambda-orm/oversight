@@ -116,7 +116,7 @@ impl Server for Supervision<'_> {
             .map_or_else(|| "site/name".to_owned(), |s| s.id.to_string());
         let service = service.as_str();
         let view = text("The view, by its name in views_list");
-        let only = text("Only what this view shows, with its groups as the layers (views_list)");
+        let only = text("Only what this view shows, by its layers (views_list)");
         vec![
             Tool {
                 name: "oversight_whoami",
@@ -295,7 +295,7 @@ impl Server for Supervision<'_> {
                     "view": text("The view"),
                     "layout": { "type": ["object", "null"], "description": "Its layout" }
                 }),
-                example: json!({ "view": "layers" }),
+                example: json!({ "view": "default" }),
             },
             Tool {
                 name: "layout_put",
@@ -306,7 +306,7 @@ impl Server for Supervision<'_> {
                 properties: json!({ "view": view, "layout": map("The whole layout, as layout_get gives it") }),
                 required: &["view", "layout"],
                 output: json!({ "ok": flag("Saved"), "view": text("The view") }),
-                example: json!({ "view": "layers", "layout": { "grid": { "apps": { "x": 0, "y": 0, "w": 6, "direction": "horizontal" } } } }),
+                example: json!({ "view": "default", "layout": { "grid": { "apps": { "x": 0, "y": 0, "w": 6, "direction": "horizontal" } } } }),
             },
             Tool {
                 name: "layout_delete",
@@ -679,9 +679,9 @@ mod tests {
         let s = server(&p, true);
         let who = Caller::remote(&["read", "layout"]);
         let layout = json!({ "hidden": ["a/b"] });
-        let put = json!({ "view": "layers", "layout": layout });
+        let put = json!({ "view": "default", "layout": layout });
         assert_eq!(tool(&s, &who, "layout_put", put)["isError"], false);
-        let view = json!({ "view": "layers" });
+        let view = json!({ "view": "default" });
         let got = tool(&s, &who, "layout_get", view.clone());
         assert_eq!(got["structuredContent"]["layout"], layout);
         assert_eq!(tool(&s, &who, "layout_put", view.clone())["isError"], true);

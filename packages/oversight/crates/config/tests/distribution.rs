@@ -152,8 +152,12 @@ fn every_stage_of_a_definition_loads() {
     let lab = root().join("../../lab/oversight/oversight.yaml");
     let example = root().join("examples/definition/oversight.yaml");
     for (file, stages, views) in [
-        (example, vec!["development", "production"], 2),
-        (lab, vec!["lgtm", "victoria", "elk", "tig", "sentry"], 3),
+        (example, vec!["default", "production"], 2),
+        (
+            lab,
+            vec!["default", "lgtm", "victoria", "elk", "tig", "sentry"],
+            3,
+        ),
     ] {
         for stage in &stages {
             let options = Options {

@@ -54,5 +54,5 @@ person; don't do it.
 `layout_get` and `layout_put` are the arrangement of the diagram of the UI, the same for everyone. `layout_put` replaces the
 whole layout: read it, change what was asked and send everything back. Its `grid` has 12 columns.
 
-There is one for each view of `views_list`. A view says which services are seen and in which groups; the scenario defines it, and
+There is one for each view of `views_list`. A view says which services are seen and in which layers; the scenario defines it, and
 it takes no permission away: `services_status` without `view` has them all.

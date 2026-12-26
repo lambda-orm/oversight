@@ -186,21 +186,19 @@ What every service inherits, key by key: `platform`, `workload: "{{name}}"`, `sc
 ### 4.9 The definition: `domain` and `infrastructure`
 
 The whole definition is YAML, organised as λORM's schema: the **domain** has every service and how they relate; the
-**infrastructure**, where they run, where their telemetry is, the stages and the views.
+**infrastructure**, where they run, where their telemetry is, the stages and the views, each with its layers.
 
 ```yaml
 version: 1
 include: [platforms/docker-compose.yaml, stacks/victoria.yaml, stacks/lgtm.yaml]
 instance: { name: shop, site: main }
 domain:
-  layers:
-    - { name: back, title: { en: Services, es: Servicios }, groups: [back] }
   services:
     - name: orders
       group: back
       relations: [{ to: database, kind: writes, required: true }]
     - { name: database, group: back }
-  # and nodes, sites, order, defaults
+  # and, if they are needed, nodes, sites, order, defaults
 infrastructure:
   platforms:                       # §4.5
     - { name: cluster, adapter: kubernetes }
@@ -215,14 +213,15 @@ infrastructure:
       signals: { metrics: { mapping: mine }, logs: { index: logs }, traces: { index: traces } }
     - { name: grafana, adapter: grafana, url: "${GRAFANA_URL}" }
   stages:                          # the configurations
-    - { name: development, sources: [victoriametrics, victorialogs] }
+    - { name: default, sources: [victoriametrics, victorialogs] }
     - { name: production, platform: cluster, sources: [prometheus, loki, grafana], vars: { namespace: shop } }
   views:                           # each one in its file (§6.8)
-    - { name: all, file: views/all.yaml }
+    - { name: default, file: views/default.yaml }
+    - { name: sales, file: views/sales.yaml }
 ```
 
 - What has a name is written as a list (`- name: …`) or as a map by name. Lists are joined **by name** when files are merged, not
-  replaced. `title` is what people read. Layers without `order` go as they are listed.
+  replaced. `title` is what people read.
 - **Sources.** The signals come from the adapter; `signals` says others (a list), or what is particular to each one (a map). Without
   `stages`, all of them are used, and `default: true` marks the default one of its signal.
 - **Stages.** One is a configuration of the same domain:
@@ -236,7 +235,8 @@ infrastructure:
   | `placement`, `crossings` | Which groups run on which site (§6.4). |
 
   A relation with `stages: [...]` is only of those.
-- **Which stage:** `--stage` or `OVERSIGHT_STAGE`, else the first of `instance.stages`, else the first declared. It is of the process:
+- **Which stage:** `--stage` or `OVERSIGHT_STAGE`, else the first of `instance.stages`, else **`default`**. There is always
+  one: a scenario without stages has it, with everything; one with stages and none called so uses its first, with a warning. It is of the process:
   another stage is another start, or another process. `oversight` and `oversight-ops` need the same one.
 - **What the other stages need isn't asked for:** a `${VARIABLE}` of a source that isn't used may be missing.
 - A source, a mapping or a view that is wrong is left out with a warning; an unknown stage is fatal (§4.7).
@@ -327,7 +327,8 @@ layers:
   backend:  { name: Backend, order: 6, groups: [backend] }
 ```
 
-A node falls in its group's layer, or in the one its `layer` says.
+A node falls in its group's layer, or in the one its `layer` says. These are the layers of a scenario without views, or of the views
+that don't say theirs: what is written now is the `layers` of each view (§6.8). A scenario that declares none has one for each group.
 
 ### 6.4 Sites and stages
 
@@ -404,7 +405,7 @@ alone.
 
 ### 6.8 Views
 
-A view says **which services are seen, in which groups and how they are drawn**. Each one is a file that the scenario names in
+A view says **which services are seen, in which layers and how they are drawn**. Each one is a file that the scenario names in
 `infrastructure.views`:
 
 ```yaml
@@ -413,9 +414,9 @@ name: sales
 title: { en: Sales, es: Ventas }
 description: From the shop to the orders
 services: [web, "order*", { tag: sales }, { group: telemetry, exclude: true }]
-groups:
+layers:                            # in their order
   - { name: people, title: What people see, services: [web] }
-  - { name: data }                 # without services: the layer, or the group, of that name
+  - { name: data }                 # without services: the group of that name
   - { name: rest, services: ["*"] }
 layout:                            # how it is drawn (§12)
   grid:
@@ -425,13 +426,15 @@ layout:                            # how it is drawn (§12)
 - `services` chooses services and nodes: a name (or `site/name`), or a map with `name`, `group`, `layer`, `tag`, `site` or `kind`, which
   all have to match. `*` stands for any text, and `exclude: true` leaves out what it matches, wherever it is in the list. Without
   the key, everything.
-- `groups` take the place of the layers, in their order. A node is in the first one that has it; the ones in none of them go without a
-  group. Without the key, the layers.
+- `layers`: each one with its `services`, chosen in the same way. A node is in the first one that has it; the ones in none of them go
+  without a layer. **The layers are of the view, not of the domain**: the same services are in some in one view and in others in
+  another. Without the key, one for each `group` of the services, by name, or the ones of the scenario if it declares some (§6.3).
+  (0.7.0 called this key `groups`: it is still read.)
 - `layout` is written by the UI when the diagram is saved: **only that block changes**, the rest of the file stays as it is written,
   its comments too. For that the file has to be writable by the daemon; a view that isn't can be looked at, not arranged.
 - The file is read on every request: an edit by hand shows at the next load. A view added to the scenario needs a restart.
-- The first one is what the UI shows at first. `layers`, everything by its layers, is the only one of a scenario without views,
-  and answers in every one; its layout is in `layout.yaml`.
+- **`default` is what the UI shows at first, and there is always one**: if the scenario doesn't declare it, it is everything by its
+  layers, and its layout is in `layout.yaml`. (Before it was called `layers`: that name still answers.)
 - **A view isn't a permission**: whoever may `read` reads every service without `view`.
 
 ## 7. Telemetry
@@ -681,7 +684,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `PUT /v1/nodes/{id}/replicas` | Scaling | `scale` |
 | `GET /v1/nodes/{id}/logs` | Platform logs | `logs` |
 | `GET /v1/nodes/{id}/target` | Port-forward / console target | `access` (socket only by default) |
-| `GET /v1/views` | The views of the scenario, the first one the default (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its groups | `read` |
+| `GET /v1/views` | The views of the scenario, `default` the one shown at first (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its layers | `read` |
 | `GET\|PUT /v1/layouts/{view}` | Graph layout per view, kept in the view's file | `read` / `layout` |
 | `PUT\|DELETE /v1/views[/{id}]` | Pending: each person's personal views (groups, visible nodes), by their `sub` | `read` |
 | `GET /v1/config`, `POST /v1/config/reload` | Resolved configuration (secrets masked), warnings; reload | `admin` |

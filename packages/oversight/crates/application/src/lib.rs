@@ -25,4 +25,4 @@ pub use ports::{
 };
 pub use status::{Caller, Dependency, Replicas, ServiceStatus, Status, Undeclared};
 pub use telemetry::{Compared, Telemetry, TelemetryRegistry, TraceFilter};
-pub use views::{EVERYTHING, ViewInfo, ViewLayoutStore, Views};
+pub use views::{DEFAULT, ViewInfo, ViewLayoutStore, Views};

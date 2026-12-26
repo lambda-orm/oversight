@@ -20,7 +20,7 @@ oversight health [--listen ADDR]                           exit 0 if serve answe
 ```
 
 `--config` defaults to `$OVERSIGHT_CONFIG`, else `/etc/oversight/config.yaml`; `--listen` to `$OVERSIGHT_LISTEN`, else
-`127.0.0.1:9480`; `--stage` to `$OVERSIGHT_STAGE`, else the first one of the scenario. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
+`127.0.0.1:9480`; `--stage` to `$OVERSIGHT_STAGE`, else the one called `default`. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
 `/etc/oversight/fragments`.
 
 `serve` answers `/health/live`, `/health/ready`, `/v1/whoami`, `/v1/status`, `/v1/hosts`, `/v1/services/{id}`,
@@ -70,7 +70,7 @@ in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the platforms, the
 **sources** of the telemetry, the **stages**, each a configuration of the same services, and the **views**, each in a file of its
-own: what is seen, in which groups and how it is drawn).
+own: what is seen, in which layers and how it is drawn).
 
 ```yaml
 version: 1
@@ -83,10 +83,18 @@ domain:
     - { name: database, group: data }
 infrastructure:
   stages:
-    - { name: development, sources: [victoriametrics, victorialogs, victoriatraces] }
+    - { name: default, sources: [victoriametrics, victorialogs, victoriatraces] }
     - { name: production, sources: [prometheus, loki, tempo, grafana] }
   views:
-    - { name: all, file: views/all.yaml }
+    - { name: default, file: views/default.yaml }
+```
+
+```yaml
+# views/default.yaml
+name: default
+layers:
+  - { name: services, title: Services, services: [{ group: back }] }
+  - { name: data, title: Data, services: [database] }
 ```
 
 §4.9 (the definition) and §6.8 (the views) of the design have every key.
