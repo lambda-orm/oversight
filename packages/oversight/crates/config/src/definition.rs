@@ -1,5 +1,5 @@
 //! The definition by `domain` and `infrastructure` (§4.9), as λORM's schema has it: the services and how they relate; and
-//! where they run (platforms), where their telemetry is (sources, with their mappings), the configurations (stages) and the
+//! the sources, of deployment (where they run) and of observability (where their telemetry is, with their mappings), the configurations (stages) and the
 //! views. Each file is taken to the sections the rest of this crate reads before it is merged (`normalize`), so a file of
 //! either form includes the other; what the chosen stage has is worked out once they are all together (`lower`).
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,14 +8,27 @@ use std::path::Path;
 use oversight_domain::{Facts, NodeId, Selector, chosen};
 use serde_json::{Map, Value, json};
 
+use crate::summary::Declared;
 use crate::{Problems, merge};
 
 /// The stage used when none is asked for.
 const DEFAULT: &str = "default";
 
-const DOMAIN: [&str; 6] = ["services", "nodes", "layers", "sites", "order", "defaults"];
-const INFRASTRUCTURE: [&str; 5] = ["platforms", "mappings", "sources", "stages", "views"];
-const STAGE: [&str; 8] = [
+const DOMAIN: [&str; 7] = [
+    "services", "volumes", "nodes", "layers", "sites", "order", "defaults",
+];
+const INFRASTRUCTURE: [&str; 7] = [
+    "platforms",
+    "networks",
+    "volumeMappings",
+    "mappings",
+    "sources",
+    "stages",
+    "views",
+];
+const STAGE: [&str; 10] = [
+    "networks",
+    "volumeMappings",
     "name",
     "description",
     "sources",
@@ -27,6 +40,9 @@ const STAGE: [&str; 8] = [
 ];
 const MAPPING: [&str; 3] = ["entities", "presets", "hostPresets"];
 const SIGNALS: [&str; 5] = ["metrics", "logs", "traces", "errors", "ui"];
+
+/// The adapters of the sources of deployment: where the services run. The rest are of observability.
+pub const DEPLOYMENT: [&str; 3] = ["docker", "kubernetes", "fake"];
 
 /// What an adapter gives, when its source doesn't say it.
 fn signals_of(adapter: &str) -> &'static [&'static str] {
@@ -54,6 +70,8 @@ pub struct Notes {
     pub views: Vec<String>,
     domain: bool,
     infrastructure: bool,
+    /// What the infrastructure declares, used or not.
+    pub declared: Declared,
     /// `observability.<signal>.<source>` → the source.
     sources: BTreeMap<String, String>,
 }
@@ -71,7 +89,12 @@ impl Notes {
         let section = path.split(['.', '[']).next().unwrap_or_default();
         if self.domain && DOMAIN.contains(&section) {
             format!("domain.{path}")
-        } else if self.infrastructure && matches!(section, "stages" | "platforms") {
+        } else if self.infrastructure
+            && matches!(
+                section,
+                "stages" | "platforms" | "networks" | "volumeMappings"
+            )
+        {
             format!("infrastructure.{path}")
         } else {
             path.to_owned()
@@ -148,7 +171,7 @@ pub fn normalize(
                 let v = match key.as_str() {
                     "order" | "defaults" => v,
                     "services" => Value::Object(named(v, &path, p).0),
-                    "nodes" | "layers" | "sites" => {
+                    "nodes" | "layers" | "sites" | "volumes" => {
                         let listed = v.is_array();
                         let (mut m, names) = named(v, &path, p);
                         titled(&mut m);
@@ -190,6 +213,7 @@ pub fn normalize(
                         hoisted.push((key, path, Value::Object(m)));
                         continue;
                     }
+                    "networks" => titled(&mut m),
                     "stages" => {
                         titled(&mut m);
                         first(&mut notes.stages, names);
@@ -242,7 +266,8 @@ pub fn lower(
         Some(Value::Object(m)) => m,
         _ => Map::new(),
     };
-    let (mappings, sources, stages, views) = (
+    let (networks, volumes) = (part("networks"), part("volumeMappings"));
+    let (mappings, mut sources, stages, views) = (
         part("mappings"),
         part("sources"),
         part("stages"),
@@ -256,6 +281,50 @@ pub fn lower(
             }
         }
     }
+    // the sources of deployment go to `platforms`; what `platforms` says goes over them
+    let deployment: Map<String, Value> = sources
+        .iter()
+        .filter(|(_, s)| {
+            let adapter = s.get("adapter").and_then(Value::as_str);
+            adapter.is_some_and(|a| DEPLOYMENT.contains(&a))
+        })
+        .map(|(name, s)| (name.clone(), s.clone()))
+        .collect();
+    sources.retain(|name, _| !deployment.contains_key(name));
+    if !deployment.is_empty() {
+        for name in deployment.keys() {
+            notes
+                .sources
+                .insert(format!("platforms.{name}"), name.clone());
+        }
+        let own = doc.as_object_mut().and_then(|d| d.remove("platforms"));
+        put(doc, "platforms", Value::Object(deployment));
+        if let Some(own) = own.filter(|v| !v.is_null()) {
+            put(doc, "platforms", own);
+        }
+    }
+    let mut all = sources.clone();
+    all.extend(
+        doc.get("platforms")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    notes.declared = Declared::of(
+        &all,
+        &stages,
+        &|adapter, source| match source.get("signals") {
+            Some(Value::Array(all)) => all
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+            Some(Value::Object(all)) => all.keys().cloned().collect(),
+            _ => signals_of(adapter)
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        },
+    );
     let name = choose(doc, asked, &stages, notes, p);
     let mut stage = name
         .as_ref()
@@ -294,6 +363,27 @@ pub fn lower(
         }
         Some(_) => p.error(format!("{at}.platform"), "the name of a platform"),
     }
+    for (key, all) in [("networks", networks), ("volumeMappings", volumes)] {
+        let its = match stage.remove(key) {
+            None | Some(Value::Null) => all,
+            Some(list) => {
+                let at = format!("{at}.{key}");
+                let mut its = Map::new();
+                for name in named(list, &at, p).1 {
+                    match all.get(&name) {
+                        Some(v) => {
+                            its.insert(name, v.clone());
+                        }
+                        None => p.warn(&at, format!("unknown `{name}`: left out")),
+                    }
+                }
+                its
+            }
+        };
+        if !its.is_empty() {
+            put(doc, key, Value::Object(its));
+        }
+    }
     relations_of(doc, name.as_deref(), &notes.stages, p);
     match Selector::list(stage.get("services").unwrap_or(&Value::Null)) {
         Ok(list) if !list.is_empty() => keep_services(doc, &list),
@@ -303,7 +393,7 @@ pub fn lower(
 
     let used = match stage.remove("sources") {
         None | Some(Value::Null) => None,
-        Some(v) => Some(v),
+        Some(v) => Some(deployed(doc, v)),
     };
     let lowered = observability(&sources, &mappings, used, &at, notes, p);
     if let Some(lowered) = lowered {
@@ -315,6 +405,40 @@ pub fn lower(
         }
     }
     (name, views)
+}
+
+/// Takes out of the sources of a stage the ones of deployment: only those are left, the first one as the default. A stage that
+/// names none has the ones there are.
+fn deployed(doc: &mut Value, used: Value) -> Value {
+    let Some(platforms) = doc.get_mut("platforms").and_then(Value::as_object_mut) else {
+        return used;
+    };
+    let mut chosen: Vec<String> = vec![];
+    let mut is_one = |name: Option<&str>| {
+        let one = name.filter(|n| platforms.contains_key(*n));
+        chosen.extend(one.map(str::to_owned));
+        one.is_some()
+    };
+    let rest = match used {
+        Value::Array(mut list) => {
+            list.retain(|v| !is_one(v.as_str().or_else(|| v.get("name").and_then(Value::as_str))));
+            Value::Array(list)
+        }
+        Value::Object(mut m) => {
+            m.retain(|name, _| !is_one(Some(name)));
+            Value::Object(m)
+        }
+        other => other,
+    };
+    if let Some(first) = chosen.first() {
+        platforms.retain(|name, _| chosen.contains(name));
+        for (name, v) in platforms.iter_mut() {
+            if let Some(v) = v.as_object_mut() {
+                v.insert("default".into(), json!(name == first));
+            }
+        }
+    }
+    rest
 }
 
 /// Merges a value over a section.

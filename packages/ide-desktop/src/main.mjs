@@ -31,7 +31,7 @@ const TYPES = {
 
 /** The page of the app: nothing from elsewhere; it talks to its own proxy only (and ws to it) */
 const securityHeaders = (proxyOrigin) => ({
-	'Content-Security-Policy': `default-src 'self'; connect-src 'self' ${proxyOrigin}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'`,
+	'Content-Security-Policy': `default-src 'self'; connect-src 'self' ${proxyOrigin} ${proxyOrigin.replace('http', 'ws')}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'`,
 	'X-Content-Type-Options': 'nosniff',
 	'Referrer-Policy': 'no-referrer'
 })

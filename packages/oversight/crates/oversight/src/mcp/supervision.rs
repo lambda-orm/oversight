@@ -9,7 +9,7 @@ use super::{
 use crate::serve::{self, audit, control, decode, hosts, stats, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 16] = [
     "oversight_whoami",
     "oversight_guide",
     "services_status",
@@ -18,6 +18,7 @@ pub const NAMES: [&str; 15] = [
     "services_stats",
     "topology_get",
     "views_list",
+    "definition_get",
     "hosts_list",
     "service_start",
     "service_stop",
@@ -249,6 +250,22 @@ impl Server for Supervision<'_> {
                 example: json!({}),
             },
             Tool {
+                name: "definition_get",
+                title: "Definition",
+                description: "What the scenario defines besides its services and views: the stages (its configurations) and the active one, the telemetry's sources and the platforms.",
+                permission: Some("read"),
+                effect: Effect::Reads,
+                properties: json!({}),
+                required: &[],
+                output: json!({
+                    "site": text("The site this oversight supervises"),
+                    "stages": list("name, title, description, active, sources", "object"),
+                    "sources": list("name, adapter, signals, defaults, mapping, url, active", "object"),
+                    "platforms": list("name, adapter, default", "object")
+                }),
+                example: json!({}),
+            },
+            Tool {
                 name: "hosts_list",
                 title: "Hosts",
                 description: "The machines (docker) or nodes (kubernetes) where the services run: system, CPUs, memory, state.",
@@ -355,6 +372,7 @@ impl Server for Supervision<'_> {
             },
             "topology_get" => serve::topology(o, self.views, args.text("view"), caller),
             "views_list" => Ok(json!({ "views": self.views.list(caller)? })),
+            "definition_get" => serve::to_json(&self.views.definition(caller)?),
             "hosts_list" => Ok(hosts(o)),
             "service_start" => control(o, "start", service()?, caller, "mcp"),
             "service_stop" => control(o, "stop", service()?, caller, "mcp"),

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use oversight_config::{ViewSource, parse_view, parse_yaml, read_view};
+use oversight_config::{Definition, ViewSource, parse_view, parse_yaml, read_view};
 use oversight_domain::{Catalog, Text, View};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -36,6 +36,7 @@ pub struct ViewInfo {
 pub struct Views {
     catalog: Catalog,
     declared: Vec<ViewSource>,
+    definition: Definition,
 }
 
 /// What a view shows of the catalog: each node and its layer in it.
@@ -46,7 +47,30 @@ struct Shown {
 
 impl Views {
     pub fn new(catalog: Catalog, declared: Vec<ViewSource>) -> Self {
-        Self { catalog, declared }
+        Self {
+            catalog,
+            declared,
+            definition: Definition::default(),
+        }
+    }
+
+    /// With what else the scenario defines.
+    #[must_use]
+    pub fn with_definition(mut self, definition: Definition) -> Self {
+        self.definition = definition;
+        self
+    }
+
+    /// The stages, the sources and the platforms. Where a source is, only to who may read the telemetry.
+    pub fn definition(&self, caller: &Caller) -> AppResult<Definition> {
+        may(caller)?;
+        let mut definition = self.definition.clone();
+        if !(caller.local || caller.may("telemetry")) {
+            for source in &mut definition.sources {
+                source.url = None;
+            }
+        }
+        Ok(definition)
     }
 
     pub fn list(&self, caller: &Caller) -> AppResult<Vec<ViewInfo>> {
@@ -101,10 +125,15 @@ impl Views {
     /// The same of the status. What the platform has and the scenario doesn't declare is only of a view of everything.
     pub fn status(&self, view: &str, mut s: Status) -> AppResult<Status> {
         let shown = self.shown(view)?;
+        let named = self.layers(&shown.view);
         s.services.retain_mut(|x| match shown.nodes.get(&x.id) {
             Some(group) => {
                 if shown.layered() {
                     x.layer.clone_from(group);
+                    x.layer_name = named
+                        .iter()
+                        .find(|l| Some(&l.id) == group.as_ref())
+                        .map(|l| l.name.clone());
                 }
                 true
             }

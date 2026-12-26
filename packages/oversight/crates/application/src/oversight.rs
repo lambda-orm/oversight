@@ -678,12 +678,16 @@ impl Oversight {
         ServiceStatus {
             id: s.id.to_string(),
             name: s.id.name.clone(),
-            description: s.description.get("en").to_owned(),
+            description: s.description.clone(),
             site: s.id.site.clone(),
             layer: self
                 .catalog
                 .layer_of(s.layer.as_deref(), s.group.as_deref())
                 .map(|l| l.id.clone()),
+            layer_name: self
+                .catalog
+                .layer_of(s.layer.as_deref(), s.group.as_deref())
+                .map(|l| l.name.clone()),
             group: s.group.clone(),
             criticality: s.criticality.clone(),
             tags: s.tags.clone(),
@@ -718,6 +722,9 @@ impl Oversight {
                 .collect(),
             endpoints: s.endpoints.clone(),
             links: s.links.clone(),
+            about: s.about.clone(),
+            volumes: s.volumes.clone(),
+            networks: s.networks.clone(),
             dependencies: vec![],
             stopped_on_purpose: desired.state == InstanceState::Stopped
                 || desired.stopped.contains(&s.id.to_string()),

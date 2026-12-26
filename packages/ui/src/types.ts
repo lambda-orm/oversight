@@ -33,6 +33,17 @@ export interface Port {
 	protocol?: string
 }
 
+/** Where a service answers, as the backend of the IDE reaches it */
+export interface Endpoint {
+	name: string
+	url: string
+	audience?: string | null
+	/** http, sse, websocket or mcp: with what it is opened */
+	protocol?: string
+	/** Its OpenAPI: a URL, or a path of it */
+	docs?: string
+}
+
 export interface LogLine {
 	instance: string
 	stream: 'stdout' | 'stderr' | string
@@ -46,13 +57,25 @@ export interface ServiceStatus {
 	description?: Text | null
 	site: string
 	layer?: string | null
+	/** What it is called (oversight 0.8.0) */
+	layerName?: Text | null
 	group?: string | null
 	criticality?: string | null
 	tags: string[]
 	attributes?: Record<string, unknown>
 	instances?: Instance[]
 	ports?: Port[]
+	endpoints?: Endpoint[]
 	links?: Record<string, string>
+	/** Where it comes from and what it speaks (oversight 0.8.0): only what the scenario says */
+	repositoryUrl?: string
+	siteUrl?: string
+	wikiUrl?: string
+	license?: { name: string, url?: string }
+	protocols?: string[]
+	/** The volumes it uses, and the networks of the scenario it belongs to (oversight 0.8.0) */
+	volumes?: { name: string, path?: string, readOnly: boolean, mapped?: VolumeTarget }[]
+	networks?: string[]
 	platform?: { name: string, adapter: string } | null
 	supervised: boolean
 	optional: boolean
@@ -186,6 +209,49 @@ export interface View {
 	description?: Text
 	/** The one shown at first */
 	default: boolean
+}
+
+/** What the scenario defines besides its services and views (`GET /v1/definition`, oversight 0.8.0) */
+export interface Definition {
+	site: string
+	stages: StageInfo[]
+	sources: SourceInfo[]
+	platforms: { name: string, adapter: string, default: boolean }[]
+	networks: NetworkInfo[]
+	volumes: VolumeInfo[]
+}
+
+/** A network: `network` is what the platform calls it */
+export interface NetworkInfo { name: string, title: Text, description?: Text, network: string, services: string[] }
+
+/** Where some services keep their data; `mapped`: what it is on the platform */
+export interface VolumeInfo { name: string, title: Text, description?: Text, mapped?: VolumeTarget, services: string[] }
+
+export interface VolumeTarget { type?: string, source: string }
+
+/** A configuration of the same services: the active one is the one it runs with */
+export interface StageInfo {
+	name: string
+	title: Text
+	description?: Text
+	active: boolean
+	sources: string[]
+}
+
+/** Where the services run (deployment), or where some telemetry is read from (observability) */
+export interface SourceInfo {
+	name: string
+	adapter: string
+	kind: 'deployment' | 'observability'
+	/** metrics, logs, traces, errors, ui */
+	signals: string[]
+	/** The signals it is the default source of */
+	defaults: string[]
+	mapping?: string
+	/** Only of the ones in use, to who may read the telemetry */
+	url?: string
+	/** Whether the active stage uses it */
+	active: boolean
 }
 
 /** What the graph draws (`GET /v1/topology`) */

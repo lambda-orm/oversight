@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { AllStats, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout, View } from './types.ts'
+import type { AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout, View } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -69,6 +69,11 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 		/** The views the scenario defines; none, of an oversight without them (before 0.8) */
 		views: (signal?: AbortSignal) => call<{ views: View[] }>('GET', '/v1/views', signal).then(r => r.views, (e: OversightError) => {
 			if (e.status === 404) return [] as View[]
+			throw e
+		}),
+		/** The stages, the sources and the platforms; undefined, of an oversight that doesn't tell them (before 0.8) */
+		definition: (signal?: AbortSignal) => call<Definition>('GET', '/v1/definition', signal).then(d => d as Definition | undefined, (e: OversightError) => {
+			if (e.status === 404) return undefined
 			throw e
 		}),
 		/** A view's saved layout of the graph (null: none, laid out automatically) */

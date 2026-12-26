@@ -1,7 +1,7 @@
 //! What the status use cases answer (docs/OVERSIGHT.md §5.2, §6.7).
 use std::collections::{BTreeMap, BTreeSet};
 
-use oversight_domain::{Endpoint, PortNote, State};
+use oversight_domain::{About, Endpoint, PortNote, State, Text, VolumeUse};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -57,9 +57,11 @@ pub struct Status {
 pub struct ServiceStatus {
     pub id: String,
     pub name: String,
-    pub description: String,
+    pub description: Text,
     pub site: String,
     pub layer: Option<String>,
+    /// What the layer is called.
+    pub layer_name: Option<Text>,
     pub group: Option<String>,
     pub criticality: Option<String>,
     pub tags: Vec<String>,
@@ -73,6 +75,11 @@ pub struct ServiceStatus {
     pub ports: Vec<PortStatus>,
     pub endpoints: Vec<Endpoint>,
     pub links: BTreeMap<String, String>,
+    #[serde(flatten)]
+    pub about: About,
+    pub volumes: Vec<VolumeUse>,
+    /// The networks of the scenario it belongs to; the ones it is in now are of its instances.
+    pub networks: Vec<String>,
     pub dependencies: Vec<Dependency>,
     /// Stopped on purpose (desired state).
     pub stopped_on_purpose: bool,

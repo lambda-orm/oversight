@@ -6,7 +6,8 @@
 // ms), tab (services | diagram | current | history | hosts; resources, its name until 0.4, is current). Below 900 px wide the detail goes under the list. Events: those of the
 // elements, ov-tab (detail: { tab }) and ov-view (detail: { view }). With several views in the scenario, `view` is the one
 // shown (by default its first), picked at the right of the tabs: every tab but Hosts has only its services. Above, <ov-toolbar> with what its tab offers; a page with its own gives it in
-// `toolbar`, and it is that one that has it.
+// `toolbar`, and it is that one that has it. A page that shows a view, or some tabs, apart: `pinned` (without the picker of the
+// views) and `tabs` (the ones there are). `load()` reads again what is shown.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { createClient, type TokenSource } from './client.ts'
@@ -42,6 +43,8 @@ export class OvServices extends LitElement {
 		view: { type: String },
 		getToken: { attribute: false },
 		toolbar: { attribute: false },
+		pinned: { type: Boolean },
+		tabs: { attribute: false },
 		selected: { state: true },
 		views: { state: true },
 		tools: { state: true },
@@ -61,6 +64,10 @@ export class OvServices extends LitElement {
 	getToken?: TokenSource
 	/** The bar of the page, instead of one here */
 	toolbar?: OvToolbar
+	/** Its view is the one given: no other is offered */
+	pinned = false
+	/** The tabs there are, the first one shown if `tab` isn't one of them */
+	tabs: Tab[] = TABS
 	selected?: string
 	private tools: Tools = {}
 	private search = ''
@@ -94,6 +101,7 @@ export class OvServices extends LitElement {
 
 	override willUpdate () {
 		if ((this.tab as string) === 'resources') this.tab = 'current'
+		if (!this.tabs.includes(this.tab)) this.tab = this.tabs[0]
 	}
 
 	/** The view its elements ask for: none, of an oversight that has no views */
@@ -110,7 +118,7 @@ export class OvServices extends LitElement {
 
 	/** Whether what was being arranged can be left */
 	private leaves () {
-		return !this.renderRoot.querySelector('ov-topology')?.unsaved || confirm(t(this.lang, 'discard'))
+		return !this.unsaved || confirm(t(this.lang, 'discard'))
 	}
 
 	private see (e: Event) {
@@ -182,11 +190,16 @@ export class OvServices extends LitElement {
 		this.dispatchEvent(new CustomEvent('ov-tab', { detail: { tab } }))
 	}
 
+	/** Reads again what is shown */
+	load () { this.renderRoot.querySelector<HTMLElement & { load(): void }>('.shown')?.load() }
+
+	/** Whether a diagram being arranged isn't saved */
+	get unsaved () { return !!this.renderRoot.querySelector('ov-topology')?.unsaved }
+
 	/** What the bar has now: the diagram gives its own tools; the rest, reading again */
 	private offered (): { tools: Tools, search?: ToolSearch } {
-		const refresh = () => { this.renderRoot.querySelector<HTMLElement & { load(): void }>('.shown')?.load() }
 		return {
-			tools: { refresh: { run: refresh }, ...this.tools },
+			tools: { refresh: { run: () => this.load() }, ...this.tools },
 			search: this.tab === 'services' ? { value: this.search, input: value => { this.search = value } } : undefined
 		}
 	}
@@ -206,9 +219,9 @@ export class OvServices extends LitElement {
 		const open = !!this.selected && this.tab !== 'hosts' && this.tab !== 'history'
 		return html`
 			${this.toolbar ? nothing : html`<ov-toolbar .lang=${this.lang} .tools=${offered.tools} .search=${offered.search}></ov-toolbar>`}
-			<nav>${TABS.map(tab => html`<button class=${tab === this.tab ? 'on' : ''}
+			<nav>${this.tabs.map(tab => html`<button class=${tab === this.tab ? 'on' : ''}
 				@click=${() => this.go(tab)}>${t(this.lang, tab)}</button>`)}
-				${(this.views?.length ?? 0) > 1 ? html`<label>${t(this.lang, 'view')}<select title=${textOf(this.views!.find(v => v.name === this.shown)?.description, this.lang)} @change=${this.see}>
+				${!this.pinned && (this.views?.length ?? 0) > 1 ? html`<label>${t(this.lang, 'view')}<select title=${textOf(this.views!.find(v => v.name === this.shown)?.description, this.lang)} @change=${this.see}>
 					${this.views!.map(v => html`<option value=${v.name} ?selected=${v.name === this.shown}>${textOf(v.title, this.lang) || v.name}</option>`)}</select></label>` : nothing}</nav>
 			<div class="wrap ${open ? 'open' : ''}" style="--detail:${this.detail}px">
 				<div>${this.views ? this.list() : nothing}</div>

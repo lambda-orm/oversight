@@ -1,7 +1,7 @@
 # oversight IDE
 
 Connects to several oversight daemons — each with the URL its backend reaches, optionally its oversight-ops (logs and
-metrics) and, if it asks, a token — and shows their services, their current use and its history, and their hosts with [`@lambdaorm/oversight-ui`](../ui/README.md). Also as a desktop app: [ide-desktop](../ide-desktop/README.md).
+metrics) and, if it asks, a token — and shows in a tree their services, views, sources, stages and hosts, and opens each one in a tab, with [`@lambdaorm/oversight-ui`](../ui/README.md). Also as a desktop app: [ide-desktop](../ide-desktop/README.md).
 
 ## How it reaches the daemons
 
@@ -11,6 +11,8 @@ daemons answer no CORS: they never see the browser.
 
 - The URL of a connection is the one **the backend** reaches (`http://oversight:9480` in a compose), not the browser; so is
   its oversight-ops' (`http://oversight-ops:9481`), and both must be in `OVERSIGHT_IDE_TARGETS`.
+- A service opened from the tree (HTTP, SSE, WebSocket, MCP) goes the same way, with the token of the connection, another one or none: its
+  origin must be there too (`http://orders:8080`). A WebSocket is only taken from the page of the IDE.
 - `OVERSIGHT_IDE_TARGETS`: the origins the proxy may reach, separated by commas, or `*` for any (a local IDE). Without
   it the proxy reaches none (`403` that says so): an open proxy would reach any host of its network.
 - It keeps no connection and no credential: they stay in the browser (the token for the tab, or remembered if asked).

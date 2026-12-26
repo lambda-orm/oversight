@@ -112,6 +112,10 @@ pub struct Service {
     pub health: Option<Health>,
     pub requires: Requires,
     pub links: BTreeMap<String, String>,
+    pub about: About,
+    pub volumes: Vec<VolumeUse>,
+    /// The networks it belongs to, by their name in the scenario.
+    pub networks: Vec<String>,
     pub relations: Vec<Relation>,
     /// The telemetry part as written: sources, attributes, ui, queries (§7).
     pub observability: Value,
@@ -119,6 +123,53 @@ pub struct Service {
     pub expose: Value,
     /// Whether this instance supervises it (its site is the instance's).
     pub supervised: bool,
+}
+
+/// A volume of the domain, as a service uses it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeUse {
+    pub name: String,
+    /// Where the service sees it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub read_only: bool,
+    /// What it is on the platform.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mapped: Option<VolumeTarget>,
+}
+
+/// What a volume is on the platform: a volume of docker, a folder of the host, a claim of kubernetes…
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VolumeTarget {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    pub source: String,
+}
+
+/// Where a service comes from and what it speaks: what a person wants to know of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct About {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wiki_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license: Option<License>,
+    /// What it speaks: the ones declared, else the ones of its ports.
+    pub protocols: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct License {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,9 +214,16 @@ pub struct PortNote {
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {
     pub name: String,
+    /// As who opens it reaches it: the backend of the IDE.
     pub url: String,
     #[serde(default)]
     pub audience: Option<String>,
+    /// http, sse, websocket or mcp: with what the IDE opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    /// Its OpenAPI, a URL or a path of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -364,6 +422,9 @@ mod tests {
             health: None,
             requires: Requires::default(),
             links: BTreeMap::new(),
+            about: About::default(),
+            volumes: vec![],
+            networks: vec![],
             relations: vec![],
             observability: Value::Null,
             expose: Value::Null,

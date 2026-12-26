@@ -1,5 +1,5 @@
 // The backend of the oversight IDE: it serves the app and is its proxy to the oversight daemons. The browser talks only
-// to it (its own origin: a daemon answers no CORS); a request to a daemon carries its URL in the path,
+// to it (its own origin: a daemon answers no CORS); a request to a daemon, or to a service opened from the IDE (its HTTP, SSE, MCP or WebSocket), carries its URL in the path,
 // {IDE}/ov/{base64url of the URL}/{rest of the path} — its API and its event stream (SSE) alike. It keeps no connection
 // and no credential: they stay in the browser.
 //
@@ -89,6 +89,64 @@ const proxy = (req, res, allowed) => {
 	req.pipe(upstream)
 }
 
+// A browser's WebSocket can't send headers: the page offers the subprotocols `oversight` and `oversight.bearer.<base64url of
+// the token>`, which stay here: the service gets the token in Authorization, and the subprotocols that are its own.
+const OWN = 'oversight'
+const BEARER = `${OWN}.bearer.`
+
+/** What the page offered: the subprotocols of the service and the token, if any */
+export const offered = (header) => {
+	const all = (header ?? '').split(',').map(p => p.trim()).filter(Boolean)
+	const token = all.find(p => p.startsWith(BEARER))
+	return { own: all.includes(OWN), token: token && fromBase64url(token.slice(BEARER.length)), protocols: all.filter(p => p !== OWN && !p.startsWith(BEARER)) }
+}
+
+/** The upgrade of a WebSocket: the same request to the service, then the bytes */
+const upgrade = (req, socket, head, allowed) => {
+	const refuse = (status, message) => socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n${JSON.stringify({ message })}`)
+	const { url, status, message } = targetOf(req.url, allowed)
+	if (!url) return refuse(status, message)
+	const { own, token, protocols } = offered(req.headers['sec-websocket-protocol'])
+	if (token && !/^[\x21-\x7e]+$/.test(token)) return refuse(400, 'the token can\'t go in a header')
+	const headers = { ...without(req.headers, [...DROPPED_REQUEST, 'sec-websocket-protocol']), host: url.host, 'x-forwarded-for': forwardedFor(req), connection: 'Upgrade', upgrade: 'websocket' }
+	if (token) headers.authorization = `Bearer ${token}`
+	if (protocols.length) headers['sec-websocket-protocol'] = protocols.join(', ')
+	const upstream = (url.protocol === 'https:' ? https : http).request(url, { headers })
+	upstream.on('upgrade', (answer, service, first) => {
+		log('WS', url, 101)
+		const lines = ['HTTP/1.1 101 Switching Protocols', 'Connection: Upgrade', 'Upgrade: websocket']
+		for (const [name, value] of Object.entries(without(answer.headers, DROPPED_RESPONSE))) lines.push(`${name}: ${value}`)
+		// a browser that offered some wants one back
+		if (own && !answer.headers['sec-websocket-protocol']) lines.push(`Sec-WebSocket-Protocol: ${OWN}`)
+		socket.write(`${lines.join('\r\n')}\r\n\r\n`)
+		if (first?.length) socket.write(first)
+		if (head?.length) service.write(head)
+		service.pipe(socket)
+		socket.pipe(service)
+		const close = () => { socket.destroy(); service.destroy() }
+		for (const side of [socket, service]) side.on('error', close).on('close', close)
+	})
+	upstream.on('response', (answer) => {
+		log('WS', url, answer.statusCode)
+		answer.resume()
+		refuse(answer.statusCode, 'the service refused the WebSocket')
+	})
+	upstream.on('error', (error) => {
+		log('WS', url, 502)
+		refuse(502, `the IDE can't reach ${url.origin}: ${error.code ?? error.message}`)
+	})
+	socket.on('error', () => upstream.destroy())
+	upstream.end()
+}
+
+/** Whether a WebSocket comes from the page of this server: a browser lets any page open one, CORS doesn't cover them */
+const fromHere = (req) => {
+	try {
+		const { host } = new URL(req.headers.origin)
+		return host === req.headers.host || host === req.headers['x-forwarded-host']
+	} catch { return false }
+}
+
 // the app: nothing from elsewhere (Monaco and its workers are bundled), never framed; it talks only to its own origin
 const SECURITY = {
 	'Content-Security-Policy': "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'",
@@ -172,6 +230,12 @@ export const createServer = ({ dist = path.resolve(process.env.OVERSIGHT_IDE_DIS
 		}
 		if (req.url.startsWith('/ov/')) return proxy(req, res, targets)
 		serveStatic(req, res, dist)
+	})
+	server.on('upgrade', (req, socket, head) => {
+		const guard = desktop ? desktopGuard(req, desktop, portOf()) : fromHere(req) ? { url: req.url } : {}
+		if (!guard.url) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+		req.url = guard.url
+		upgrade(req, socket, head, targets)
 	})
 	// a long command or an SSE stream may take long: no timeout of its own (the daemon has server.timeout)
 	server.requestTimeout = 0

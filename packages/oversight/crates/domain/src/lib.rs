@@ -8,8 +8,8 @@ pub mod text;
 pub mod view;
 
 pub use catalog::{
-    Catalog, Crossing, Endpoint, Health, Layer, Node, NodeKind, Order, PortNote, Relation,
-    RelationKind, Requires, Scale, Service, Site, Stage, place,
+    About, Catalog, Crossing, Endpoint, Health, Layer, License, Node, NodeKind, Order, PortNote,
+    Relation, RelationKind, Requires, Scale, Service, Site, Stage, VolumeTarget, VolumeUse, place,
 };
 pub use id::NodeId;
 pub use state::{State, aggregate};

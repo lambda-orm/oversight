@@ -32,4 +32,5 @@ test('search: every word, "+" is AND, over id, description, layer, state and tag
 	assert.ok(matches(s, 'plant+running'))
 	assert.ok(matches(s, 'el plant', 'es'))
 	assert.ok(!matches(s, 'broker+stopped'))
+	assert.ok(matches({ ...s, protocols: ['mqtt'] }, 'mqtt t1'))
 })

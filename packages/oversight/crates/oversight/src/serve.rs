@@ -17,6 +17,8 @@
 //! - `GET /v1/views`: the views (§6.8, `read`). `?view=NAME` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what that view
 //!   shows, by its layers. The layout of a view with a file is kept in it.
 //!
+//! - `GET /v1/definition`: the stages, the telemetry's sources and the platforms (§4.9, `read`; where a source is, `telemetry`).
+//!
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
 //! Every request but health carries its credential (`auth`, src/auth.rs).
@@ -277,6 +279,7 @@ fn route(
         ["v1", "status"] if get => status(oversight, views, view, &caller),
         ["v1", "topology"] if get => topology(oversight, views, view, &caller),
         ["v1", "views"] if get => views.list(&caller).map(|v| json!({ "views": v })),
+        ["v1", "definition"] if get => views.definition(&caller).and_then(|d| to_json(&d)),
         ["v1", "hosts"] if get => Ok(hosts(oversight)),
         ["v1", "stats"] if get => stats(oversight, views, view, &caller),
         ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
@@ -296,7 +299,7 @@ fn route(
         }
         [
             "v1",
-            "whoami" | "status" | "hosts" | "stats" | "topology" | "views",
+            "whoami" | "status" | "hosts" | "stats" | "topology" | "views" | "definition",
         ]
         | ["v1", "services", ..] => {
             return (405, json!({ "error": "method not allowed" }));
@@ -700,6 +703,28 @@ mod tests {
         let known = |o: &Value| o.as_object().unwrap().len();
         assert!(known(&stats["services"]) + known(&stats["errors"]) <= 3);
         assert_eq!(get("/v1/status?view=nope").0, 404);
+        let (code, d) = get("/v1/definition");
+        assert_eq!(code, 200);
+        assert_eq!(ids(&d, "stages", "name"), ["default", "production"]);
+        assert_eq!(d["stages"][0]["active"], true);
+        assert_eq!(
+            d["stages"][0]["sources"],
+            json!(["victoriametrics", "victorialogs"])
+        );
+        let source = |name: &str| {
+            let all = d["sources"].as_array().unwrap();
+            all.iter().find(|s| s["name"] == name).unwrap().clone()
+        };
+        let loki = source("loki");
+        assert_eq!(
+            (&loki["name"], &loki["active"]),
+            (&json!("loki"), &json!(false))
+        );
+        let metrics = source("victoriametrics");
+        assert_eq!(metrics["defaults"], json!(["metrics"]));
+        assert_eq!(metrics["mapping"], "otel");
+        // it isn't a caller of the telemetry
+        assert_eq!(metrics["url"], Value::Null);
         // what `default` was called
         assert_eq!(get("/v1/topology?view=layers").0, 200);
     }

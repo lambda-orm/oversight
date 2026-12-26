@@ -1,83 +1,386 @@
-// The oversight IDE: a list of connections (each an oversight daemon and, optionally, its oversight-ops, through the
-// backend's proxy) and the one picked drawn by <ov-services> of @lambdaorm/oversight-ui: services, current use, history and hosts, a
-// service's detail with its actions and, with the telemetry, its logs and metrics. Over all of it, the bar
-// (<ov-toolbar>) with what the tab shown offers.
+// The oversight IDE, laid out as the Data Gateway's: on the left the connections (each an oversight daemon and, optionally, its
+// oversight-ops, through the backend's proxy) as a tree of what each one has (src/tree.ts); what is picked opens in a tab,
+// drawn by the elements of @lambdaorm/oversight-ui. Over all of it, the bar (<ov-toolbar>): the menu of the application, the
+// tree, the + of the connections and what the tab shown offers.
 import '@lambdaorm/oversight-ui'
-import type { OvServices } from '@lambdaorm/oversight-ui'
+import { COLORS, createClient, type OvToolbar } from '@lambdaorm/oversight-ui'
+import { html, nothing, render, type TemplateResult } from 'lit'
+import { repeat } from 'lit/directives/repeat.js'
 import './app.css'
 import { type Connection, forget, loadConnections, saveConnections, setToken, tokenOf } from './connections.ts'
+import { icon } from './icons.ts'
+import './open-service.ts'
+import type { OpenService } from './open-service.ts'
 import { viaProxy } from './proxy.ts'
-import { type Lang, t } from './texts.ts'
+import { close, open, restored, type Tabs } from './tabs.ts'
+import { entriesOf } from './transport.ts'
+import { type Lang, t, type TextKey } from './texts.ts'
+import { type Data, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
 
-const prefs = { lang: (localStorage.getItem('oversight-ide.lang') as Lang) ?? (navigator.language.startsWith('es') ? 'es' : 'en'), theme: localStorage.getItem('oversight-ide.theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') }
+const KEYS = { lang: 'oversight-ide.lang', theme: 'oversight-ide.theme', panel: 'oversight-ide.panel', width: 'oversight-ide.width', folded: 'oversight-ide.folded', tabs: 'oversight-ide.tabs' }
+const EVERY = 10000
+const kept = (key: string): unknown => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') } catch { return null } }
+const keep = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value))
+
+const prefs = {
+	lang: (localStorage.getItem(KEYS.lang) as Lang) ?? (navigator.language.startsWith('es') ? 'es' : 'en'),
+	theme: localStorage.getItem(KEYS.theme) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+}
 let connections = loadConnections()
-let current = connections[0]?.id
+let folded = (kept(KEYS.folded) ?? {}) as Record<string, boolean>
+let tabs: Tabs = restored(kept(KEYS.tabs), connections.map(c => c.id))
+let menu: 'app' | { tab: string, x: number, y: number } | undefined
+const data: Record<string, Data> = {}
+/** What draws each open tab, made the first time it is shown: it stays while the tab is open */
+const pages = new Map<string, HTMLElement>()
 
-const PANEL = 'oversight-ide.panel'
 const root = document.getElementById('root')!
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: (Node | string | null | undefined)[]) => {
-	const node = document.createElement(tag)
-	for (const [k, v] of Object.entries(props)) {
-		if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v as EventListener)
-		else if (k === 'class') node.className = String(v)
-		else (node as unknown as Record<string, unknown>)[k] = v
+const L = () => prefs.lang
+const tr = (key: TextKey) => t(prefs.lang, key)
+const connection = (id: string) => connections.find(c => c.id === id)
+const client = (c: Connection) => createClient(viaProxy(c.url), () => tokenOf(c))
+
+// ---- what there is
+
+const readAll = async (c: Connection) => {
+	const api = client(c)
+	const mine = data[c.id] ??= {}
+	try {
+		mine.status = await api.status()
+		mine.error = undefined
+	} catch (e) {
+		mine.error = (e as Error).message
+		draw()
+		return
 	}
-	for (const c of children) if (c != null) node.append(c)
-	return node
+	draw()
+	// each one on its own: an older oversight, or a platform that doesn't answer, lacks only its part
+	await Promise.all([
+		api.views().then(async views => {
+			mine.views = views
+			mine.topology = await api.topology(undefined, views.find(v => v.default)?.name)
+		}).catch(() => {}),
+		api.definition().then(d => { mine.definition = d }).catch(() => {}),
+		api.hosts().then(h => { mine.hosts = h }).catch(() => {})
+	])
+	draw()
+	refreshPages(c.id)
 }
 
-const render = () => {
+const poll = async () => {
+	if (!document.hidden) {
+		await Promise.all(connections.filter(c => !folded[c.id]).map(async c => {
+			if (!data[c.id]?.status) return readAll(c)
+			try {
+				data[c.id].status = await client(c).status()
+				data[c.id].error = undefined
+			} catch (e) { data[c.id].error = (e as Error).message }
+		}))
+		draw()
+	}
+	setTimeout(poll, EVERY)
+}
+
+// ---- the tabs
+
+const show = (target: Target) => { tabs = open(tabs, target); keep(KEYS.tabs, tabs); draw() }
+
+const leave = (gone: (target: Target) => boolean) => {
+	const unsaved = tabs.list.some(x => gone(x) && (pages.get(keyOf(x)) as { unsaved?: boolean } | undefined)?.unsaved)
+	if (unsaved && !confirm(tr('discard'))) return
+	for (const x of tabs.list.filter(gone)) { pages.get(keyOf(x))?.remove(); pages.delete(keyOf(x)) }
+	tabs = close(tabs, gone)
+	keep(KEYS.tabs, tabs)
+	draw()
+}
+
+const make = (target: Target): HTMLElement => {
+	const c = connection(target.conn)!
+	const common = { lang: L(), getToken: () => tokenOf(c), api: viaProxy(c.url), opsApi: c.opsUrl ? viaProxy(c.opsUrl) : '' }
+	const go = (id: string) => show({ conn: c.id, kind: 'service', id })
+	switch (target.kind) {
+		case 'services':
+			return Object.assign(document.createElement('ov-services'), common, { tabs: ['services', 'diagram', 'current', 'history'] })
+		case 'view':
+			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history'], tab: 'diagram', view: target.id, pinned: true })
+		case 'service': {
+			const node = Object.assign(document.createElement('ov-node'), common, { serviceId: target.id })
+			node.addEventListener('ov-select', e => go((e as CustomEvent<{ id: string }>).detail.id))
+			node.addEventListener('ov-action', () => readAll(c))
+			return node
+		}
+		case 'hosts': case 'host':
+			return Object.assign(document.createElement('ov-hosts'), common, target.kind === 'host' ? { host: target.id } : {})
+		case 'open':
+			return Object.assign(document.createElement('ov-open-service'), { lang: L(), getToken: () => tokenOf(c) })
+		default: {
+			const page = document.createElement('div')
+			page.className = 'info'
+			return page
+		}
+	}
+}
+
+const INTERVAL: Record<string, number> = { 'OV-SERVICES': 10000, 'OV-NODE': 5000, 'OV-HOSTS': 15000 }
+type Element = HTMLElement & { load?: () => void, pollInterval?: number, toolbar?: OvToolbar, lang: string }
+
+/** Only the page shown reads; the others wait as they were left */
+const place = (main: HTMLElement, bar: OvToolbar) => {
+	const target = tabs.list.find(x => keyOf(x) === tabs.active)
+	const key = target && keyOf(target)
+	for (const [k, page] of pages as Map<string, Element>) {
+		if (page.lang !== L()) page.lang = L()
+		if (k === key || page.hidden) continue
+		page.hidden = true
+		if (page.tagName in INTERVAL) page.pollInterval = 0
+		if (page.tagName === 'OV-SERVICES') page.toolbar = undefined
+	}
+	if (!target || !key) { Object.assign(bar, { tools: {}, search: undefined }); return }
+	let page = pages.get(key) as Element | undefined
+	const fresh = !page
+	if (!page) {
+		page = make(target) as Element
+		pages.set(key, page)
+	}
+	if (page.tagName === 'OV-SERVICES') page.toolbar = bar
+	else Object.assign(bar, { tools: { ...target.kind === 'open' ? {} : { refresh: { run: () => { page?.load ? page.load() : readAll(connection(target.conn)!) } } } }, search: undefined })
+	if (fresh) main.append(page)
+	else if (page.hidden) {
+		page.hidden = false
+		if (page.tagName in INTERVAL) page.pollInterval = INTERVAL[page.tagName]
+		page.load?.()
+	}
+	if (page.classList.contains('info')) render(info(target), page)
+	if (target.kind === 'open') (page as unknown as OpenService).entry ??= entryOf(target)
+}
+
+/** Where the service of a tab answers, once its state is known: what the person wrote since stays */
+const entryOf = (target: Target) => {
+	const [id, name] = target.id!.split('#')
+	const service = data[target.conn]?.status?.services.find(s => s.id === id)
+	return service && entriesOf(service).find(e => e.name === name)
+}
+
+const refreshPages = (conn: string) => {
+	const target = tabs.list.find(x => keyOf(x) === tabs.active)
+	const page = target && target.conn === conn ? pages.get(keyOf(target)) : undefined
+	if (page?.classList.contains('info')) render(info(target!), page)
+}
+
+/** A source, a stage, a network or a volume: what the scenario says of it */
+const info = (target: Target): TemplateResult => {
+	const d = data[target.conn]?.definition
+	if (!d) return html`<p class="muted">${data[target.conn]?.error ?? tr('loading')}</p>`
+	const chip = (text: string, on = false, to?: Target) => to ? html`<button class="chip" @click=${() => show(to)}>${text}</button>` : html`<span class="chip ${on ? 'on' : ''}">${text}</span>`
+	const row = (label: TextKey, value: unknown) => value ? html`<dt>${tr(label)}</dt><dd>${value}</dd>` : nothing
+	if (target.kind === 'source') {
+		const s = d.sources.find(x => x.name === target.id)
+		if (!s) return html`<p class="muted">${tr('gone')}</p>`
+		const users = d.stages.filter(x => x.sources.includes(s.name))
+		return html`<h2>${icon('source', 18)}${s.name}${chip(s.active ? tr('inUse') : tr('notInStage'), s.active)}</h2><dl>
+			${row('kind', tr(s.kind))}${row('adapter', s.adapter)}
+			${row('signals', s.signals.length && s.signals.map(x => chip(s.defaults.includes(x) ? `${x} · ${tr('byDefault')}` : x, s.defaults.includes(x))))}
+			${row('mapping', s.mapping)}
+			${row('address', s.url && (/^https?:\/\//.test(s.url) && s.signals.includes('ui') && !s.url.includes('{{') ? html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.url}</a>` : html`<code>${s.url}</code>`))}
+			${row('usedBy', users.length ? users.map(x => chip(x.name, false, { conn: target.conn, kind: 'stage', id: x.name })) : undefined)}</dl>`
+	}
+	if (target.kind === 'network' || target.kind === 'volume') {
+		const network = d.networks?.find(x => target.kind === 'network' && x.name === target.id)
+		const volume = d.volumes?.find(x => target.kind === 'volume' && x.name === target.id)
+		const x = network ?? volume
+		if (!x) return html`<p class="muted">${tr('gone')}</p>`
+		const mapped = volume?.mapped
+		const title = words(x.title, L())
+		return html`<h2>${icon(target.kind, 18)}${x.name}</h2><dl>
+			${row('title', title !== x.name ? title : undefined)}${row('description', words(x.description, L()))}
+			${row('onPlatform', network ? html`<code>${network.network}</code>` : mapped && html`<code>${mapped.source}</code>${mapped.type ? chip(mapped.type) : nothing}`)}
+			${row('services', x.services.length ? x.services.map(id => chip(id.split('/').at(-1)!, false, { conn: target.conn, kind: 'service', id })) : undefined)}</dl>`
+	}
+	const s = d.stages.find(x => x.name === target.id)
+	if (!s) return html`<p class="muted">${tr('gone')}</p>`
+	const title = words(s.title, L())
+	return html`<h2>${icon('stage', 18)}${s.name}${s.active ? chip(tr('active'), true) : nothing}</h2><dl>
+		${row('title', title !== s.name ? title : undefined)}${row('description', words(s.description, L()))}
+		${(['deployment', 'observability'] as const).map(kind => {
+			const its = s.sources.filter(x => d.sources.find(y => y.name === x)?.kind === kind)
+			return row(kind, its.length ? its.map(x => chip(x, false, { conn: target.conn, kind: 'source', id: x })) : undefined)
+		})}</dl>
+		<p class="muted">${tr('stageHint')}</p>`
+}
+
+// ---- the dialogs
+
+const dialog = (title: string, body: (done: () => void) => unknown) => {
+	const box = document.createElement('dialog')
+	const done = () => box.close()
+	box.addEventListener('close', () => box.remove())
+	render(html`<header><strong>${title}</strong><button type="button" class="tool" aria-label=${tr('close')} title=${tr('close')} @click=${done}>${icon('close')}</button></header>${body(done)}`, box)
+	document.body.append(box)
+	box.showModal()
+}
+
+const askConnection = (c?: Connection) => dialog(tr(c ? 'editConnection' : 'newConnection'), done => {
+	const submit = (e: SubmitEvent) => {
+		e.preventDefault()
+		const form = e.target as HTMLFormElement
+		const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement
+		for (const name of ['url', 'ops']) {
+			const f = field(name)
+			if (!f.value.trim()) continue
+			try { viaProxy(f.value) } catch {
+				f.setCustomValidity(tr('badUrl'))
+				f.reportValidity()
+				f.addEventListener('input', () => f.setCustomValidity(''), { once: true })
+				return
+			}
+		}
+		const token = field('token').value || (c ? tokenOf(c) ?? '' : '')
+		const next: Connection = { id: c?.id ?? crypto.randomUUID(), name: field('name').value.trim(), url: field('url').value.trim(), opsUrl: field('ops').value.trim() || undefined, remember: field('remember').checked }
+		connections = c ? connections.map(x => x.id === c.id ? next : x) : [...connections, next]
+		saveConnections(connections)
+		setToken(next, token)
+		// what was open of it was of the address it had
+		for (const x of tabs.list.filter(x => x.conn === next.id)) { pages.get(keyOf(x))?.remove(); pages.delete(keyOf(x)) }
+		delete data[next.id]
+		done()
+		if (!c) show({ conn: next.id, kind: 'services' })
+		readAll(next)
+	}
+	const input = (name: string, label: TextKey, hint: TextKey | undefined, value: string, more: { type?: string, required?: boolean } = {}) => html`<label>${tr(label)}
+		<input name=${name} type=${more.type ?? 'text'} ?required=${more.required} .value=${value} autocomplete="off" spellcheck="false">${hint ? html`<small>${tr(hint)}</small>` : nothing}</label>`
+	return html`<form @submit=${submit}>
+		${input('name', 'name', undefined, c?.name ?? '', { required: true })}
+		${input('url', 'url', 'urlHint', c?.url ?? '', { type: 'url', required: true })}
+		${input('ops', 'opsUrl', 'opsHint', c?.opsUrl ?? '', { type: 'url' })}
+		${input('token', 'token', c && tokenOf(c) ? 'tokenKept' : 'tokenHint', '', { type: 'password' })}
+		<label class="check"><input name="remember" type="checkbox" .checked=${c?.remember ?? false}>${tr('remember')}</label>
+		<footer><button type="button" @click=${done}>${tr('cancel')}</button><button class="primary">${tr(c ? 'save' : 'add')}</button></footer></form>`
+})
+
+const askRemove = (c: Connection) => dialog(c.name, done => html`<p>${tr('removeAsk')}</p><footer><button type="button" @click=${done}>${tr('cancel')}</button>
+	<button type="button" class="primary" @click=${() => {
+		done()
+		forget(c)
+		connections = connections.filter(x => x.id !== c.id)
+		saveConnections(connections)
+		delete data[c.id]
+		leave(x => x.conn === c.id)
+	}}>${tr('remove')}</button></footer>`)
+
+const askPreferences = () => dialog(tr('preferences'), () => {
+	const set = (key: 'lang' | 'theme') => (e: Event) => { (prefs as Record<string, string>)[key] = (e.target as HTMLSelectElement).value; localStorage.setItem(KEYS[key], prefs[key]); draw() }
+	return html`<form @submit=${(e: Event) => e.preventDefault()}>
+		<label>${tr('language')}<select @change=${set('lang')}>${[['en', 'English'], ['es', 'Español']].map(([v, name]) => html`<option value=${v} ?selected=${v === prefs.lang}>${name}</option>`)}</select></label>
+		<label>${tr('theme')}<select @change=${set('theme')}>${(['light', 'dark'] as const).map(v => html`<option value=${v} ?selected=${v === prefs.theme}>${tr(v)}</option>`)}</select></label></form>`
+})
+
+const askAbout = () => dialog(tr('about'), () => html`<p><strong>oversight IDE</strong> ${__APP_VERSION__}<br><span class="muted">${tr('aboutText')}</span></p>
+	<dl><dt>${tr('source')}</dt><dd><a href="https://github.com/lambda-orm/oversight" target="_blank" rel="noopener noreferrer">github.com/lambda-orm/oversight</a></dd><dt>${tr('license')}</dt><dd>Elastic License 2.0</dd></dl>`)
+
+// ---- the tree
+
+const fold = (key: string, closed: boolean) => { folded = { ...folded, [key]: closed }; keep(KEYS.folded, folded); draw() }
+const dot = (state: string) => html`<span class="dot" style="background:var(--ov-${state}, ${(COLORS as Record<string, string>)[state] ?? COLORS.unknown})"></span>`
+
+/** ↑ ↓ go from a row to the next; → and ← unfold and fold */
+const treeKey = (e: KeyboardEvent, row: Row, isOpen: boolean | undefined, act: () => void) => {
+	const at = e.currentTarget as HTMLElement
+	const rows = [...root.querySelectorAll<HTMLElement>('[role=treeitem]')]
+	const go = (step: number) => rows[rows.indexOf(at) + step]?.focus()
+	if (e.key === 'ArrowDown') go(1)
+	else if (e.key === 'ArrowUp') go(-1)
+	else if (e.key === 'ArrowRight') { if (isOpen === false) fold(row.key, false); else go(1) }
+	else if (e.key === 'ArrowLeft') { if (isOpen) fold(row.key, true); else go(-1) }
+	else if (e.key === 'Enter' || e.key === ' ') act()
+	else return
+	e.preventDefault()
+}
+
+const treeRow = ({ row, level, open: isOpen }: ReturnType<typeof visible>[number]) => {
+	const on = !!row.target && keyOf(row.target) === tabs.active
+	const act = () => {
+		if (row.target) { if (isOpen === false) fold(row.key, false); show(row.target) }
+		else if (isOpen !== undefined) fold(row.key, isOpen)
+	}
+	return html`<div class="row ${on ? 'on' : ''} ${row.faint ? 'faint' : ''}" role="treeitem" tabindex="0" aria-level=${level + 1} aria-selected=${on ? 'true' : 'false'} aria-expanded=${isOpen === undefined ? nothing : String(isOpen)}
+		style="padding-left:${6 + level * 14}px" title=${row.title ?? row.label} @click=${act} @keydown=${(e: KeyboardEvent) => treeKey(e, row, isOpen, act)}>
+		<span class="chevron ${isOpen ? 'open' : ''}" @click=${(e: Event) => { if (isOpen === undefined) return; e.stopPropagation(); fold(row.key, isOpen) }}>${isOpen === undefined ? nothing : icon('chevron', 14)}</span>
+		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.state ? dot(row.state) : nothing}</div>`
+}
+
+const card = (c: Connection) => {
+	const isOpen = !folded[c.id]
+	const d = data[c.id] ?? {}
+	const small = (name: 'refresh' | 'edit' | 'trash', label: TextKey, run: () => void) => html`<button type="button" class="tool small" aria-label=${tr(label)} title=${tr(label)} @click=${run}>${icon(name, 14)}</button>`
+	const toggle = () => { fold(c.id, isOpen); if (!isOpen) readAll(c) }
+	return html`<section class="connection">
+		<header><button type="button" class="head" aria-expanded=${String(isOpen)} title=${c.url} @click=${toggle}><span class="chevron ${isOpen ? 'open' : ''}">${icon('chevron', 14)}</span>
+			<span class="icon accent">${icon('connection', 15)}</span><strong>${c.name}</strong><small>${c.url}</small></button>
+			${small('edit', 'editConnection', () => askConnection(c))}${small('trash', 'remove', () => askRemove(c))}${small('refresh', 'refresh', () => readAll(c))}</header>
+		${!isOpen ? nothing : html`${d.error ? html`<p class="error" role="alert">${d.error}</p>` : nothing}
+			${d.status ? html`<div role="tree" aria-label=${c.name}>${repeat(visible(treeOf(c.id, d, L()), folded), x => x.row.key, treeRow)}</div>` : d.error ? nothing : html`<p class="muted">${tr('loading')}</p>`}`}
+	</section>`
+}
+
+// ---- all of it
+
+const label = (target: Target) => {
+	const row = rowOf(treeOf(target.conn, data[target.conn] ?? {}, L()), target)
+	if (target.kind === 'open') {
+		const [id, name] = target.id!.split('#')
+		return { text: `${id.split('/').at(-1)} · ${name}`, icon: icon('open', 14), state: undefined }
+	}
+	return { text: row?.label ?? (target.id?.split('/').at(-1) || tr(target.kind === 'hosts' ? 'hosts' : 'services')), icon: icon(row?.icon ?? 'service', 14), state: row?.state }
+}
+
+const tabItem = (target: Target) => {
+	const key = keyOf(target)
+	const on = key === tabs.active
+	const { text, icon: shape, state } = label(target)
+	const name = connection(target.conn)?.name
+	return html`<div class="tab ${on ? 'on' : ''}" title=${`${text} · ${name}`} @auxclick=${(e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); leave(x => keyOf(x) === key) } }}
+		@contextmenu=${(e: MouseEvent) => { e.preventDefault(); menu = { tab: key, x: e.clientX, y: e.clientY }; draw() }}>
+		<button type="button" role="tab" aria-selected=${on ? 'true' : 'false'} @click=${() => show(target)}>${shape}<span>${text}</span>${connections.length > 1 ? html`<small>${name}</small>` : nothing}${state && state !== 'running' ? dot(state) : nothing}</button>
+		<button type="button" class="x" aria-label=${tr('close')} title=${tr('close')} @click=${() => leave(x => keyOf(x) === key)}>${icon('close', 13)}</button></div>`
+}
+
+const togglePanel = () => { localStorage.setItem(KEYS.panel, root.classList.toggle('alone') ? 'hidden' : 'shown'); draw() }
+
+const resize = (e: PointerEvent) => {
+	const grip = e.currentTarget as HTMLElement
+	grip.setPointerCapture(e.pointerId)
+	const move = (m: PointerEvent) => { root.style.setProperty('--tree', `${Math.max(180, Math.min(m.clientX, innerWidth / 2))}px`) }
+	grip.addEventListener('pointermove', move)
+	grip.addEventListener('pointerup', () => { grip.removeEventListener('pointermove', move); localStorage.setItem(KEYS.width, root.style.getPropertyValue('--tree')) }, { once: true })
+}
+
+const item = (shape: Parameters<typeof icon>[0], key: TextKey, run: () => void) => html`<button type="button" role="menuitem" @click=${() => { menu = undefined; draw(); run() }}>${icon(shape)}${tr(key)}</button>`
+
+function draw () {
 	document.documentElement.dataset.theme = prefs.theme
 	document.documentElement.lang = prefs.lang
-	const L = prefs.lang
-	const list = el('div', { class: 'list' }, ...connections.map(c => el('div', { class: `item${c.id === current ? ' on' : ''}`, onclick: () => { current = c.id; render() } },
-		el('div', {}, c.name, el('small', {}, c.url)),
-		el('button', { class: 'x', title: t(L, 'remove'), onclick: (e: Event) => { e.stopPropagation(); forget(c); connections = connections.filter(x => x.id !== c.id); saveConnections(connections); if (current === c.id) current = connections[0]?.id; render() } }, '×'))))
-	const name = el('input', { placeholder: t(L, 'name'), required: true })
-	const url = el('input', { placeholder: t(L, 'url'), required: true, type: 'url' })
-	const ops = el('input', { placeholder: t(L, 'opsUrl'), type: 'url' })
-	const token = el('input', { placeholder: t(L, 'token'), type: 'password', autocomplete: 'off' })
-	const remember = el('input', { type: 'checkbox' })
-	const form = el('form', { onsubmit: (e: Event) => {
-		e.preventDefault()
-		try { viaProxy(url.value) } catch { url.setCustomValidity(t(L, 'badUrl')); url.reportValidity(); return }
-		if (ops.value.trim()) try { viaProxy(ops.value) } catch { ops.setCustomValidity(t(L, 'badUrl')); ops.reportValidity(); return }
-		const c: Connection = { id: crypto.randomUUID(), name: name.value.trim(), url: url.value.trim(), opsUrl: ops.value.trim() || undefined, remember: remember.checked }
-		connections = [...connections, c]
-		saveConnections(connections)
-		setToken(c, token.value)
-		current = c.id
-		render()
-	} }, el('strong', {}, t(L, 'add')), name, url, ops, token, el('label', { class: 'check' }, remember, t(L, 'remember')), el('button', { class: 'primary', type: 'submit' }, t(L, 'add')))
-	const lang = el('select', { onchange: (e: Event) => { prefs.lang = (e.target as HTMLSelectElement).value as Lang; localStorage.setItem('oversight-ide.lang', prefs.lang); render() } },
-		...(['en', 'es'] as Lang[]).map(l => el('option', { value: l, selected: l === L }, l === 'en' ? 'English' : 'Español')))
-	const theme = el('select', { title: t(L, 'theme'), onchange: (e: Event) => { prefs.theme = (e.target as HTMLSelectElement).value; localStorage.setItem('oversight-ide.theme', prefs.theme); render() } },
-		...['light', 'dark'].map(v => el('option', { value: v, selected: v === prefs.theme }, t(L, v as 'light' | 'dark'))))
-	const aside = el('aside', {}, el('div', { class: 'muted' }, t(L, 'connections')), list, form, el('div', { class: 'footer' }, lang, theme))
-
-	const conn = connections.find(c => c.id === current)
-	const main = el('main', {})
-	const bar = document.createElement('ov-toolbar')
-	bar.lang = L
-	const panel = el('button', { class: 'tool', type: 'button', title: t(L, 'panel'), ariaLabel: t(L, 'panel'), ariaPressed: String(!root.classList.contains('alone')), onclick: () => {
-		const alone = root.classList.toggle('alone')
-		localStorage.setItem(PANEL, alone ? 'hidden' : 'shown')
-		panel.ariaPressed = String(!alone)
-	} })
-	panel.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>'
-	bar.append(el('div', { slot: 'start', class: 'lead' }, el('span', { class: 'brand' }, el('img', { src: './favicon.svg', alt: '' }), 'oversight'), panel))
-	if (!conn) main.append(el('div', { class: 'empty' }, t(L, 'none')))
-	else {
-		const services = document.createElement('ov-services') as OvServices
-		services.lang = L
-		services.toolbar = bar
-		services.getToken = () => tokenOf(conn)
-		services.api = viaProxy(conn.url)
-		if (conn.opsUrl) services.opsApi = viaProxy(conn.opsUrl)
-		main.append(services)
-	}
-	root.replaceChildren(bar, aside, main)
+	const ofTab = typeof menu === 'object' ? menu : undefined
+	render(html`<ov-toolbar .lang=${L()}><div slot="start" class="lead">
+			<div class="menu"><button type="button" class="app" aria-haspopup="menu" aria-expanded=${String(menu === 'app')} @click=${(e: Event) => { e.stopPropagation(); menu = menu === 'app' ? undefined : 'app'; draw() }}><img src="./favicon.svg" alt="">oversight${icon('down', 14)}</button>
+				${menu === 'app' ? html`<div class="popover" role="menu">${item('settings', 'preferences', askPreferences)}${item('info', 'about', askAbout)}</div>` : nothing}</div>
+			<span class="sep"></span>
+			<button type="button" class="tool" aria-label=${tr('panel')} title=${tr('panel')} aria-pressed=${String(!root.classList.contains('alone'))} @click=${togglePanel}>${icon('panel', 18)}</button>
+			<button type="button" class="tool" aria-label=${tr('newConnection')} title=${tr('newConnection')} @click=${() => askConnection()}>${icon('plus', 18)}</button></div></ov-toolbar>
+		<aside aria-label=${tr('connections')}>${connections.length ? repeat(connections, c => c.id, card) : html`<p class="muted">${tr('none')}</p>`}</aside>
+		<div class="grip" title=${tr('resize')} @pointerdown=${resize}></div>
+		<main><div class="tabs" role="tablist">${repeat(tabs.list, keyOf, tabItem)}</div>
+			${tabs.list.length ? nothing : html`<div class="empty">${tr(connections.length ? 'pick' : 'none')}</div>`}<div class="pages" ?hidden=${!tabs.list.length}></div></main>
+		${ofTab ? html`<div class="popover" role="menu" style="position:fixed;left:${ofTab.x}px;top:${ofTab.y}px">${item('close', 'close', () => leave(x => keyOf(x) === ofTab.tab))}
+			${item('close', 'closeOthers', () => leave(x => keyOf(x) !== ofTab.tab))}${item('close', 'closeAll', () => leave(() => true))}</div>` : nothing}`, root)
+	place(root.querySelector<HTMLElement>('.pages')!, root.querySelector('ov-toolbar')!)
 }
 
-root.classList.toggle('alone', localStorage.getItem(PANEL) === 'hidden')
-render()
+addEventListener('click', () => { if (menu) { menu = undefined; draw() } })
+addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { menu = undefined; draw() } })
+root.classList.toggle('alone', localStorage.getItem(KEYS.panel) === 'hidden')
+const width = localStorage.getItem(KEYS.width)
+if (width) root.style.setProperty('--tree', width)
+// the first time there is what to see
+if (!tabs.list.length && connections[0] && !localStorage.getItem(KEYS.tabs)) tabs = open(tabs, { conn: connections[0].id, kind: 'services' })
+draw()
+poll()
