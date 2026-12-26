@@ -31,7 +31,7 @@ services:
   # ── the gateway ───────────────────────────────────────────────────────────────────────────────────────────────────
   data-gateway:
     <<: *restart
-    image: flaviorita/data-gateway:9.39.1
+    image: flaviorita/data-gateway:9.40.0
     # the owner of the folder of the lab: what the IDE saves is written in gateway/workspace
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     environment:
@@ -54,7 +54,7 @@ services:
       retries: 30
   data-gateway-ide:
     <<: *restart
-    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.39.0", CONNECTION: data-gateway-ide.js } }
+    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.40.1", CONNECTION: data-gateway-ide.js } }
     environment: { DATA_GATEWAY_IDE_TARGETS: "http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293" }
     ports: ["127.0.0.1:${GATEWAY_IDE_PORT:-28098}:8080"]
     healthcheck: { interval: 5s }
