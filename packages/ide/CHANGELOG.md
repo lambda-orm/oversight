@@ -1,7 +1,8 @@
 # Changelog
 
-### Unreleased
+### 0.5.0 (2026-12-26)
 
+- oversight-ui 0.7.0. It needs oversight 0.8.0 for the stages, the sources and the traces between services.
 - **A tree at the left and tabs**, as the Data Gateway's IDE: each connection with its domain (services in one list, with a
   search, and volumes), its infrastructure (sources, observability, networks, and hosts or nodes of kubernetes) and its views. The open tabs, what is folded and the width of the tree are remembered.
 - **The traces between services**, in a tab of each view: who calls whom, how long it takes and where it fails.

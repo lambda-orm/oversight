@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.8.0 (2026-12-26)
 
 - **`jaeger`**: the traces of Jaeger, GreptimeDB and Quickwit, by the API of Jaeger, the classic one or v3 (docs/OVERSIGHT.md §7.3).
 - **`opensearch`**: the logs and the traces the Collector's `opensearch` exporter writes. OpenSearch needs the pipeline and the template of
