@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.8.0 (2026-12-27)
 
 - `<ov-alerts>`: the alerts that fire now, of a service or of the ones of a view; a tab Alerts in `<ov-services>` and, if there is a source of them, in
   `<ov-node>`. The client: `alerts()` in the one of oversight-ops, and `test('alerts', …)`; types `Alert` and `Alerts` (oversight-ops 0.9.0).

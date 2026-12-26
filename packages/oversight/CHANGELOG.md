@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.9.0 (2026-12-27)
 
 - **The alerts that fire now**, each with its service: `observability.alerts`, a signal more, and `GET /v1/alerts[?services=a,b]` of `ops serve` and the
   MCP's `alerts_list`. The adapter **`alertmanager`** reads Alertmanager and Grafana (docs/OVERSIGHT.md §7.6).
@@ -10,7 +10,7 @@
 - **`openobserve`**: logs and traces; its metrics, by `prometheus`. **`quickwit`** and **`greptimedb`**: logs.
 - The fragments **`openobserve`** and **`quickwit`**, and the logs in `greptimedb`.
 - OpenSearch needs no pipeline nor template before its first document: `fragments/setup/opensearch` is gone.
-- λORM 0.3.3, that reads those three.
+- λORM 0.3.3, that reads OpenObserve, Quickwit and GreptimeDB.
 - `influxdb`: a service with `service.namespace` has its logs and its traces; there were none.
 
 ### 0.8.0 (2026-12-26)
