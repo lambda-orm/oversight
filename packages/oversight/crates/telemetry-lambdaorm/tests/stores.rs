@@ -1,6 +1,8 @@
 //! The stacks `elk` and `tig` against Elasticsearch and InfluxDB 3 (tests/stacks/stores.yaml, fed as tests/stacks.rs says):
 //! `cargo test -p oversight-telemetry-lambdaorm --test stores -- --ignored`. Without them, that every preset is a query.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
+mod fragments;
+
 use std::collections::BTreeMap;
 
 use oversight_application::{
@@ -10,23 +12,11 @@ use oversight_telemetry_lambdaorm::StoreFactory;
 use serde_json::{Map, Value, json};
 
 fn stack(name: &str, url: &str) -> (Value, MetricModel) {
-    let file = format!(
-        "{}/../../fragments/stacks/{name}.yaml",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let mut text = std::fs::read_to_string(file).unwrap();
-    // the variables, with their default
-    while let Some(at) = text.find("${") {
-        let end = at + text[at..].find('}').unwrap();
-        let (key, default) = text[at + 2..end].split_once(':').unwrap();
-        let v = if key.ends_with("searchUrl") || key == "influxdbUrl" {
-            url.to_owned()
-        } else {
-            format!("\"{default}\"")
-        };
-        text.replace_range(at..=end, &v);
-    }
-    let v: Value = serde_saphyr::from_str(&text).unwrap();
+    let v = fragments::load(name, &|var| {
+        ["elasticsearchUrl", "influxdbUrl"]
+            .contains(&var)
+            .then(|| url.to_owned())
+    });
     let block = |p: &str| v.pointer(p).unwrap().as_object().unwrap().clone();
     let model = MetricModel {
         presets: block("/observability/presets"),

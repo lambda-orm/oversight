@@ -90,6 +90,9 @@ A product can ship the same binary under another name with its own extensions.
 
 ### 4.1 Shape
 
+There are two forms, and a file of one can include files of the other. The one to write is `domain` and `infrastructure` (§4.9); this
+is the other, by sections, that oversight works with inside:
+
 ```yaml
 version: 1
 include: [platforms/docker-compose.yaml, stacks/victoria.yaml, catalog.generated.yaml]   # fragments (§4.2)
@@ -180,6 +183,66 @@ What every service inherits, key by key: `platform`, `workload: "{{name}}"`, `sc
 - **API**: `/v1` only adds fields and routes. An incompatible change is `/v2`, and both live together during the transition.
   Clients ignore unknown fields.
 
+### 4.9 The definition: `domain` and `infrastructure`
+
+The whole definition is YAML, organised as λORM's schema: the **domain** has every service and how they relate; the
+**infrastructure**, where they run, where their telemetry is, the stages and the views.
+
+```yaml
+version: 1
+include: [platforms/docker-compose.yaml, stacks/victoria.yaml, stacks/lgtm.yaml]
+instance: { name: shop, site: main }
+domain:
+  layers:
+    - { name: back, title: { en: Services, es: Servicios }, groups: [back] }
+  services:
+    - name: orders
+      group: back
+      relations: [{ to: database, kind: writes, required: true }]
+    - { name: database, group: back }
+  # and nodes, sites, order, defaults
+infrastructure:
+  platforms:                       # §4.5
+    - { name: cluster, adapter: kubernetes }
+  mappings:                        # what the metrics are called in a source (§7.1)
+    - { name: mine, entities: {…}, presets: {…}, hostPresets: {…} }
+  sources:                         # where the telemetry is
+    - { name: prometheus, adapter: prometheus, url: "${PROMETHEUS_URL}", mapping: mine }
+    - { name: loki, adapter: loki, url: "${LOKI_URL}" }
+    - name: elasticsearch          # one with several signals: what is of each one
+      adapter: elasticsearch
+      url: "${ELASTIC_URL}"
+      signals: { metrics: { mapping: mine }, logs: { index: logs }, traces: { index: traces } }
+    - { name: grafana, adapter: grafana, url: "${GRAFANA_URL}" }
+  stages:                          # the configurations
+    - { name: development, sources: [victoriametrics, victorialogs] }
+    - { name: production, platform: cluster, sources: [prometheus, loki, grafana], vars: { namespace: shop } }
+  views:                           # each one in its file (§6.8)
+    - { name: all, file: views/all.yaml }
+```
+
+- What has a name is written as a list (`- name: …`) or as a map by name. Lists are joined **by name** when files are merged, not
+  replaced. `title` is what people read. Layers without `order` go as they are listed.
+- **Sources.** The signals come from the adapter; `signals` says others (a list), or what is particular to each one (a map). Without
+  `stages`, all of them are used, and `default: true` marks the default one of its signal.
+- **Stages.** One is a configuration of the same domain:
+
+  | Key | What it is |
+  |---|---|
+  | `sources` | The ones it uses, by name. **The first one of each signal is its default.** `{ name, signals: [logs] }` takes only some. Without the key, all. |
+  | `platform` | Its default platform. |
+  | `services` | The services it has, chosen as in a view (§6.8). Without the key, all. A relation with one that it doesn't have isn't there; neither is it in `order`. |
+  | `vars` | Over the ones of the scenario (§4.3). |
+  | `placement`, `crossings` | Which groups run on which site (§6.4). |
+
+  A relation with `stages: [...]` is only of those.
+- **Which stage:** `--stage` or `OVERSIGHT_STAGE`, else the first of `instance.stages`, else the first declared. It is of the process:
+  another stage is another start, or another process. `oversight` and `oversight-ops` need the same one.
+- **What the other stages need isn't asked for:** a `${VARIABLE}` of a source that isn't used may be missing.
+- A source, a mapping or a view that is wrong is left out with a warning; an unknown stage is fatal (§4.7).
+- `config check --show` prints the scenario as the stage leaves it, by sections (§4.1). [`examples/definition`](../packages/oversight/examples/definition)
+  is a whole one, and [`lab/oversight`](../lab/oversight) has five stages.
+
 ## 5. Services
 
 ### 5.1 Fields
@@ -203,7 +266,7 @@ Key = the service's **id**. The id is unique in the catalog; if the same service
 | `health` | Only if the platform has no healthcheck: `path` + port. |
 | `requires` | External conditions to run (for example a device: `devices: [/dev/…]`); without them the state is `blocked`. |
 | `links` | `docs`, `source`, `api`, `site`, `open` (its UI) and other named ones. |
-| `relations[]` | `to` (node id), `label` (what travels), `kind` (`calls`, `reads`, `writes`, `publishes`), `required`. |
+| `relations[]` | `to` (node id), `label` (what travels), `kind` (`calls`, `reads`, `writes`, `publishes`), `required`, `stages` (only in those, §4.9). |
 | `observability` | `service` (name in the telemetry; by default `{{name}}`), `attributes`, source per signal (name or `false`), `ui`, `queries` (escape hatch). |
 | `expose` | Which peers its state is exposed to (§6.5). |
 
@@ -269,7 +332,8 @@ A node falls in its group's layer, or in the one its `layer` says.
 ### 6.4 Sites and stages
 
 - A **site** is a place where services run, with its own oversight (for example `home`, `cloud`, `edge-3`).
-- A **stage** is a deployment variant: which groups (or services) run on which site.
+- A **stage** is a deployment variant: which groups (or services) run on which site. In `infrastructure.stages` it also has its
+  sources, its platform and its services (§4.9).
 
 ```yaml
 sites:
@@ -338,6 +402,38 @@ A relation is `up` if both its ends are running. A dependency that is down does 
 it: it goes in `dependencies`. What the platform has and the catalog does not declare is reported as `undeclared` and left
 alone.
 
+### 6.8 Views
+
+A view says **which services are seen, in which groups and how they are drawn**. Each one is a file that the scenario names in
+`infrastructure.views`:
+
+```yaml
+# views/sales.yaml
+name: sales
+title: { en: Sales, es: Ventas }
+description: From the shop to the orders
+services: [web, "order*", { tag: sales }, { group: telemetry, exclude: true }]
+groups:
+  - { name: people, title: What people see, services: [web] }
+  - { name: data }                 # without services: the layer, or the group, of that name
+  - { name: rest, services: ["*"] }
+layout:                            # how it is drawn (§12)
+  grid:
+    people: { x: 0, "y": 0, w: 4, direction: vertical }
+```
+
+- `services` chooses services and nodes: a name (or `site/name`), or a map with `name`, `group`, `layer`, `tag`, `site` or `kind`, which
+  all have to match. `*` stands for any text, and `exclude: true` leaves out what it matches, wherever it is in the list. Without
+  the key, everything.
+- `groups` take the place of the layers, in their order. A node is in the first one that has it; the ones in none of them go without a
+  group. Without the key, the layers.
+- `layout` is written by the UI when the diagram is saved: **only that block changes**, the rest of the file stays as it is written,
+  its comments too. For that the file has to be writable by the daemon; a view that isn't can be looked at, not arranged.
+- The file is read on every request: an edit by hand shows at the next load. A view added to the scenario needs a restart.
+- The first one is what the UI shows at first. `layers`, everything by its layers, is the only one of a scenario without views,
+  and answers in every one; its layout is in `layout.yaml`.
+- **A view isn't a permission**: whoever may `read` reads every service without `view`.
+
 ## 7. Telemetry
 
 ### 7.1 Sources
@@ -371,6 +467,8 @@ adapter with its connection.
   (the labels that stay; the others are added up), `complement` (1 − value), and `quantile` with `bounds`: the query counts
   the rows up to `bound`, and is asked for once by each. A numeric column is declared `number:<column>`. The step is never
   under `minStep` (default 30 s).
+- **In `infrastructure`** (§4.9) `entities` and `presets` are of a **mapping**, that a source names: a stage can have
+  sources whose metrics are called in different ways, each one with its own.
 - **`ui`**: Grafana, vmui, the VictoriaLogs UI, Jaeger UI, Kibana, OpenSearch Dashboards, Sentry. It builds the node's URL
   with the same `fields`. A node picks one tool for everything or one per signal.
 
@@ -583,8 +681,9 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `PUT /v1/nodes/{id}/replicas` | Scaling | `scale` |
 | `GET /v1/nodes/{id}/logs` | Platform logs | `logs` |
 | `GET /v1/nodes/{id}/target` | Port-forward / console target | `access` (socket only by default) |
-| `GET\|PUT /v1/layouts/{view}` | Graph layout per view or stage | `read` / `layout` |
-| `GET\|PUT\|DELETE /v1/views[/{id}]` | Each person's personal views (groups, visible nodes), by their `sub` | `read` |
+| `GET /v1/views` | The views of the scenario, the first one the default (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its groups | `read` |
+| `GET\|PUT /v1/layouts/{view}` | Graph layout per view, kept in the view's file | `read` / `layout` |
+| `PUT\|DELETE /v1/views[/{id}]` | Pending: each person's personal views (groups, visible nodes), by their `sub` | `read` |
 | `GET /v1/config`, `POST /v1/config/reload` | Resolved configuration (secrets masked), warnings; reload | `admin` |
 | `/v1/ext/<name>/…` | Extension routes | whatever each one declares |
 | `oversight-ops`: `GET /v1/nodes/{id}/{metrics\|logs\|traces\|errors}` | Telemetry | `telemetry` |
@@ -656,7 +755,7 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `services_status`, `service_get` | `GET /v1/status`, `GET /v1/services/{id}` | |
 | `service_logs` | `GET /v1/services/{id}/logs` | `logs` |
 | `services_stats` | `GET /v1/stats`, `GET /v1/services/{id}/stats` | |
-| `topology_get`, `hosts_list` | `GET /v1/topology`, `GET /v1/hosts` | |
+| `topology_get`, `views_list`, `hosts_list` | `GET /v1/topology`, `GET /v1/views`, `GET /v1/hosts` | |
 | `service_start`, `service_stop`, `service_restart` | `POST /v1/services/{id}/{start\|stop\|restart}` | `control` |
 | `layout_get` | `GET /v1/layouts/{view}` | |
 | `layout_put`, `layout_delete` | `PUT`, `DELETE /v1/layouts/{view}` | `layout` |
@@ -670,7 +769,7 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `traces_search`, `trace_get` | `GET /v1/services/{id}/traces`, `GET /v1/traces/{id}` |
 | `host_metrics_presets`, `host_metrics_query` | `GET /v1/hosts/{id}/metrics[/{preset}]` |
 
-- **Resources:** `oversight://guide`, `status`, `topology`, `hosts`, `stats`, `services/{service}[/logs]` and `layouts/{view}`;
+- **Resources:** `oversight://guide`, `status`, `topology`, `views`, `hosts`, `stats`, `services/{service}[/logs]` and `layouts/{view}`;
   `oversight-ops://guide`, `sources`, `services/{service}/{logs\|metrics\|traces}` and `traces/{traceId}`. Each is the answer of
   a tool, with its permission.
 - **Prompts:** `start`, `health_report`, `diagnose_service`, `restart_safely`, `explain_architecture` and `arrange_diagram`;

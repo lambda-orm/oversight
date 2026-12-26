@@ -1,0 +1,11 @@
+# What answers a request
+name: gateway
+title: { en: Gateway and data, es: Gateway y datos }
+description: { en: Who asks and where the data is, es: Quién pide y dónde están los datos }
+services: [dgw, "data-gateway*", postgres]
+groups: [clients, apps, data]
+layout:
+  grid:
+    clients: { x: 0, "y": 0, w: 4, direction: vertical }
+    apps: { x: 4, "y": 0, w: 4, direction: vertical }
+    data: { x: 8, "y": 0, w: 4, direction: vertical }

@@ -11,6 +11,7 @@ import type { AllStats } from './types.ts'
 export class OvResources extends LitElement {
 	static override properties = {
 		api: { type: String },
+		view: { type: String },
 		lang: { type: String },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
@@ -22,6 +23,8 @@ export class OvResources extends LitElement {
 	}
 
 	api = ''
+	/** Only what this view shows */
+	view?: string
 	lang = 'en'
 	pollInterval = 10000
 	getToken?: TokenSource
@@ -64,13 +67,17 @@ export class OvResources extends LitElement {
 		this.abort?.abort()
 	}
 
+	override updated (changed: Map<string, unknown>) {
+		if (['api', 'view'].some(p => changed.has(p) && changed.get(p) !== undefined)) this.load()
+	}
+
 	async load () {
 		clearTimeout(this.timer)
 		this.abort?.abort()
 		if (!this.api) return
 		this.abort = new AbortController()
 		try {
-			this.stats = await createClient(this.api, this.getToken).allStats(this.abort.signal)
+			this.stats = await createClient(this.api, this.getToken).allStats(this.abort.signal, this.view)
 			this.error = undefined
 		} catch (e) {
 			if ((e as Error).name === 'AbortError') return

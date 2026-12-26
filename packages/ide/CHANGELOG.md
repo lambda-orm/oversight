@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+- The views of the scenario: one is picked at the right of the tabs, and what is seen is of it.
 - Desktop: macOS is built apart from Linux and Windows, and tells of a new version only when its files are out.
 
 ### 0.3.0 (2026-12-25)

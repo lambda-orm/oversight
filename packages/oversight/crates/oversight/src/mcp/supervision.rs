@@ -1,15 +1,15 @@
 //! The MCP of the daemon (`oversight serve`): state, topology, control, logs and stats of the platform, hosts and the
 //! layouts of the graph.
-use oversight_application::{AppError, AppResult, Caller, Layouts, Oversight};
+use oversight_application::{AppError, AppResult, Caller, Layouts, Oversight, Views};
 use serde_json::{Value, json};
 
 use super::{
     Args, Effect, Resource, Server, Tool, flag, guide_output, integer, list, map, service_arg, text,
 };
-use crate::serve::{audit, control, decode, hosts, stats, to_json};
+use crate::serve::{self, audit, control, decode, hosts, stats, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     "oversight_whoami",
     "oversight_guide",
     "services_status",
@@ -17,6 +17,7 @@ pub const NAMES: [&str; 14] = [
     "service_logs",
     "services_stats",
     "topology_get",
+    "views_list",
     "hosts_list",
     "service_start",
     "service_stop",
@@ -53,6 +54,7 @@ const PROMPTS: &[(&str, &str)] = &[
 pub struct Supervision<'a> {
     pub oversight: &'a Oversight,
     pub layouts: &'a Layouts,
+    pub views: &'a Views,
     pub writes: bool,
 }
 
@@ -113,7 +115,8 @@ impl Server for Supervision<'_> {
             .next()
             .map_or_else(|| "site/name".to_owned(), |s| s.id.to_string());
         let service = service.as_str();
-        let view = text("The view of the diagram: `layers` is the one of the UI");
+        let view = text("The view, by its name in views_list");
+        let only = text("Only what this view shows, with its groups as the layers (views_list)");
         vec![
             Tool {
                 name: "oversight_whoami",
@@ -151,6 +154,7 @@ impl Server for Supervision<'_> {
                 properties: json!({
                     "problems": flag("Only the ones not running that nobody stopped on purpose"),
                     "text": text("Only the ones whose id or description has this text (case ignored)"),
+                    "view": only,
                     "layer": text("Only the ones of this layer"),
                     "group": text("Only the ones of this group"),
                     "complete": flag("With instances, ports, endpoints, links, capabilities…")
@@ -221,13 +225,26 @@ impl Server for Supervision<'_> {
                 description: "What there is and how it is related, as the scenario declares it: the layers in order, the nodes (services, hosts, devices, external systems) and the relations from → to, with their kind and whether they are required. To know what a stop would affect, follow the relations whose `to` is the service. Without states: services_status has them.",
                 permission: Some("read"),
                 effect: Effect::Reads,
-                properties: json!({}),
+                properties: json!({ "view": only }),
                 required: &[],
                 output: json!({
                     "site": text("The site this oversight supervises"),
                     "layers": list("id, name, order, description", "object"),
                     "nodes": list("id, kind, name, site, layer, group, criticality, supervised", "object"),
                     "relations": list("from, to, label, kind, required", "object")
+                }),
+                example: json!({}),
+            },
+            Tool {
+                name: "views_list",
+                title: "Views",
+                description: "The views the scenario defines, the first one shown at first: which services each one is about. Its name goes in `view` of services_status and topology_get, and in the layout_ tools.",
+                permission: Some("read"),
+                effect: Effect::Reads,
+                properties: json!({}),
+                required: &[],
+                output: json!({
+                    "views": list("name, title, description, default", "object")
                 }),
                 example: json!({}),
             },
@@ -316,7 +333,10 @@ impl Server for Supervision<'_> {
                 "changes": self.writes
             })),
             "oversight_guide" => Ok(json!({ "guide": self.guide() })),
-            "services_status" => status(&to_json(&o.status(caller))?, args),
+            "services_status" => {
+                let all = serve::status(o, self.views, args.text("view"), caller)?;
+                status(&all, args)
+            }
             "service_get" => o.service(service()?, caller).and_then(|s| to_json(&s)),
             "service_logs" => {
                 let mut lines = o.logs(service()?, args.count("tail", 100), caller)?;
@@ -331,9 +351,10 @@ impl Server for Supervision<'_> {
                     let instances = o.stats(&id, caller)?;
                     Ok(json!({ "services": { id: instances }, "errors": {} }))
                 }
-                None => stats(o, caller),
+                None => stats(o, self.views, None, caller),
             },
-            "topology_get" => o.topology(caller).and_then(|t| to_json(&t)),
+            "topology_get" => serve::topology(o, self.views, args.text("view"), caller),
+            "views_list" => Ok(json!({ "views": self.views.list(caller)? })),
             "hosts_list" => Ok(hosts(o)),
             "service_start" => control(o, "start", service()?, caller, "mcp"),
             "service_stop" => control(o, "stop", service()?, caller, "mcp"),
@@ -381,6 +402,13 @@ impl Server for Supervision<'_> {
                 tool: "topology_get",
             },
             Resource {
+                uri: "oversight://views",
+                name: "views",
+                description: "The views the scenario defines",
+                mime: json,
+                tool: "views_list",
+            },
+            Resource {
                 uri: "oversight://hosts",
                 name: "hosts",
                 description: "The hosts where the services run",
@@ -424,6 +452,7 @@ impl Server for Supervision<'_> {
             "guide" => ("oversight_guide", json!({})),
             "status" => ("services_status", json!({})),
             "topology" => ("topology_get", json!({})),
+            "views" => ("views_list", json!({})),
             "hosts" => ("hosts_list", json!({})),
             "stats" => ("services_stats", json!({})),
             _ => {
@@ -523,18 +552,22 @@ mod tests {
     use super::super::tests::{check_server, names, rpc, tool};
     use super::*;
 
-    fn plant(read_only: bool) -> (Oversight, Layouts) {
+    fn plant(read_only: bool) -> (Oversight, Layouts, Views) {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        let oversight = crate::build(&path, read_only, None).unwrap().0;
+        let (oversight, views, _) = crate::build(&path, None, read_only, None).unwrap();
         let layouts = Layouts::new(Box::new(MemoryLayoutStore::default()), read_only);
-        (oversight, layouts)
+        (oversight, layouts, views)
     }
 
-    fn server((oversight, layouts): &(Oversight, Layouts), writes: bool) -> Supervision<'_> {
+    fn server(
+        (oversight, layouts, views): &(Oversight, Layouts, Views),
+        writes: bool,
+    ) -> Supervision<'_> {
         Supervision {
             oversight,
             layouts,
+            views,
             writes,
         }
     }

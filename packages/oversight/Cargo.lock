@@ -1540,9 +1540,11 @@ dependencies = [
  "jiff",
  "lambdaorm",
  "oversight-application",
+ "oversight-config",
  "oversight-telemetry",
  "serde-saphyr",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

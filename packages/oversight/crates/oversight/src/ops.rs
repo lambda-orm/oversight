@@ -45,8 +45,8 @@ pub fn registry() -> TelemetryRegistry {
 }
 
 /// Loads the scenario and builds its telemetry sources.
-pub fn build(config: &std::path::Path) -> Option<(Telemetry, Value)> {
-    let loaded = match oversight_config::load(config, &super::options()) {
+pub fn build(config: &std::path::Path, stage: Option<String>) -> Option<(Telemetry, Value)> {
+    let loaded = match oversight_config::load(config, &super::options(stage)) {
         Ok(l) => l,
         Err(f) => {
             for e in &f.errors {
@@ -72,6 +72,7 @@ fn usage(message: &str) -> ExitCode {
 
 pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
+    let mut stage = super::default_stage();
     let mut listen =
         std::env::var("OVERSIGHT_OPS_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let mut mode = Mode::from_env();
@@ -81,6 +82,10 @@ pub fn run(args: &[String]) -> ExitCode {
             "--config" => match it.next() {
                 Some(f) => config = PathBuf::from(f),
                 None => return usage("--config needs a file"),
+            },
+            "--stage" => match it.next() {
+                Some(s) => stage = Some(s.clone()),
+                None => return usage("--stage needs a name"),
             },
             "--listen" => match it.next() {
                 Some(l) => listen = l.clone(),
@@ -97,7 +102,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return usage(&e),
     };
-    let Some((telemetry, auth)) = build(&config) else {
+    let Some((telemetry, auth)) = build(&config, stage) else {
         return ExitCode::FAILURE;
     };
     let auth = match Auth::from(&auth) {
@@ -247,7 +252,7 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        build(&path).unwrap().0
+        build(&path, None).unwrap().0
     }
 
     #[test]

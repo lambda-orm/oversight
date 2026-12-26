@@ -1,0 +1,13 @@
+# What the team of the sales looks at
+name: sales
+title: { en: Sales, es: Ventas }
+description: { en: From the shop to the orders, es: De la tienda a los pedidos }
+services: [web, { tag: sales }]
+groups:
+  - { name: people, title: { en: What people see, es: Lo que ve la gente }, services: [web] }
+  - { name: orders, title: { en: Orders, es: Pedidos }, services: [{ tag: sales }] }
+# how it is drawn: the UI writes it here when the diagram is saved, and touches nothing else
+layout:
+  grid:
+    people: { x: 0, "y": 0, w: 4, direction: vertical }
+    orders: { x: 4, "y": 0, w: 8, direction: horizontal }

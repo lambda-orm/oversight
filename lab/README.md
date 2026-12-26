@@ -306,7 +306,10 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
    logs y trazas. Desde ahí también se para: hacelo con `data-gateway`, lanzá `./run 1` para verlo fallar, y arrancalo.
 8. En la pestaña *Diagram*, el lápiz de la barra de arriba acomoda los grupos en una grilla de 12 columnas: arrastrá cada
    uno a su lugar, su esquina para darle tamaño y su ícono para ponerlo horizontal o vertical; o escribilo en el panel de
-   la derecha. Al guardar queda en `oversight/diagram/layout.yaml`.
+   la derecha. Al guardar queda en el archivo de la vista, en
+   `oversight/views`.
+9. A la derecha de las pestañas se elige la **vista**: todo el laboratorio, el gateway con sus datos, o el camino de la telemetría
+   de quien la envía a quien la muestra. Cambian la lista, el diagrama, el uso y el histórico.
 
 ## Cómo está armado
 
@@ -335,11 +338,11 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 | Carpeta | Qué tiene |
 | --- | --- |
 | `compose.yaml` | Los servicios que comparten los laboratorios, sus versiones y sus puertos |
-| `stacks/<laboratorio>/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, su tablero o sus datasources y de dónde lee oversight |
+| `stacks/<laboratorio>/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, y su tablero o sus datasources |
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | El escenario y el catálogo de servicios comunes; en `diagram/layout.yaml`, cómo se acomoda el diagrama |
+| `oversight/` | Lo que supervisa oversight, definido en `oversight.yaml`: los servicios y cómo se relacionan (`domain`), y de dónde sale la telemetría (`infrastructure`), con un *stage* por laboratorio. En `views/`, cada vista: qué servicios muestra, en qué grupos y cómo se dibujan |
 | `observability/` | El Collector y el tablero de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 

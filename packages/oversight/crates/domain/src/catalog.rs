@@ -209,6 +209,18 @@ pub enum NodeKind {
     External,
 }
 
+impl NodeKind {
+    /// As it is written.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hardware => "hardware",
+            Self::Device => "device",
+            Self::Host => "host",
+            Self::External => "external",
+        }
+    }
+}
+
 /// What is drawn but isn't a service (§6.1).
 #[derive(Clone, Debug, Serialize)]
 pub struct Node {

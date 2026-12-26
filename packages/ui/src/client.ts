@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { AllStats, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout } from './types.ts'
+import type { AllStats, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout, View } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -55,16 +55,22 @@ const caller = (api: string, getToken?: TokenSource) => {
 export const createClient = (api: string, getToken?: TokenSource) => {
 	const call = caller(api, getToken)
 	return {
-		status: (signal?: AbortSignal) => call<Status>('GET', '/v1/status', signal),
+		/** Of everything, or only what a view shows (its groups are then the layers) */
+		status: (signal?: AbortSignal, view?: string) => call<Status>('GET', `/v1/status${query({ view })}`, signal),
 		service: (id: string, signal?: AbortSignal) => call<ServiceStatus>('GET', `/v1/services/${segment(id)}`, signal),
 		logs: (id: string, tail = 200, signal?: AbortSignal) =>
 			call<{ lines: LogLine[] }>('GET', `/v1/services/${segment(id)}/logs?tail=${tail}`, signal).then(r => r.lines),
 		act: (id: string, action: Action) => call<{ ok: boolean }>('POST', `/v1/services/${segment(id)}/${action}`),
 		stats: (id: string, signal?: AbortSignal) =>
 			call<{ instances: InstanceStats[] }>('GET', `/v1/services/${segment(id)}/stats`, signal).then(r => r.instances),
-		allStats: (signal?: AbortSignal) => call<AllStats>('GET', '/v1/stats', signal),
+		allStats: (signal?: AbortSignal, view?: string) => call<AllStats>('GET', `/v1/stats${query({ view })}`, signal),
 		hosts: (signal?: AbortSignal) => call<Hosts>('GET', '/v1/hosts', signal),
-		topology: (signal?: AbortSignal) => call<Topology>('GET', '/v1/topology', signal),
+		topology: (signal?: AbortSignal, view?: string) => call<Topology>('GET', `/v1/topology${query({ view })}`, signal),
+		/** The views the scenario defines; none, of an oversight without them (before 0.8) */
+		views: (signal?: AbortSignal) => call<{ views: View[] }>('GET', '/v1/views', signal).then(r => r.views, (e: OversightError) => {
+			if (e.status === 404) return [] as View[]
+			throw e
+		}),
 		/** A view's saved layout of the graph (null: none, laid out automatically) */
 		layout: (view: string, signal?: AbortSignal) =>
 			call<{ layout: TopologyLayout | null }>('GET', `/v1/layouts/${encodeURIComponent(view)}`, signal).then(r => r.layout),

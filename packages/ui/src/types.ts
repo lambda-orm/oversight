@@ -179,6 +179,15 @@ export interface Series {
 	points: [number, number][]
 }
 
+/** A view the scenario defines (`GET /v1/views`): which services are seen, in which groups, and how they are drawn */
+export interface View {
+	name: string
+	title: Text
+	description?: Text
+	/** The one shown at first */
+	default: boolean
+}
+
 /** What the graph draws (`GET /v1/topology`) */
 export interface Topology {
 	site: string
@@ -209,7 +218,7 @@ export interface TopologyRelation {
 	required: boolean
 }
 
-/** A view's layout of the graph, as kept in oversight's layout.yaml (`/v1/layouts/{view}`) */
+/** A view's layout of the graph, as oversight keeps it: in the view's file, or in layout.yaml (`/v1/layouts/{view}`) */
 export interface TopologyLayout {
 	/** Where each layer goes: a grid of 12 columns (x, w) and as many rows as needed (y, h; without h, what its services
 	 * need), its services side by side (horizontal) or one under another (vertical). The key of the nodes without a layer is '' */

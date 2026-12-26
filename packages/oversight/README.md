@@ -8,21 +8,23 @@ cases and the `fake` platform; Docker (A1), the full HTTP API with permissions (
 ## Use
 
 ```text
-oversight config check [--config FILE] [--show] [--json]   check a scenario; --show prints it merged, secrets hidden
-oversight status [--config FILE] [--json]                  the state of every service (platforms fake and docker)
-oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--mcp MODE] [--read-only]
+oversight config check [--config FILE] [--stage NAME] [--show] [--json]
+                                                           check a scenario; --show prints it merged, secrets hidden
+oversight status [--config FILE] [--stage NAME] [--json]   the state of every service (platforms fake and docker)
+oversight serve [--config FILE] [--stage NAME] [--listen ADDR] [--state DIR] [--mcp MODE] [--read-only]
                                                            the HTTP API (below)
-oversight ops serve [--config FILE] [--listen ADDR]        the telemetry API: logs, metrics and traces from the scenario's
+oversight ops serve [--config FILE] [--stage NAME] [--listen ADDR]
+                                                           the telemetry API: logs, metrics and traces from the scenario's
                                                            backends (runs the binary oversight-ops, next to this one)
 oversight health [--listen ADDR]                           exit 0 if serve answers (a healthcheck)
 ```
 
 `--config` defaults to `$OVERSIGHT_CONFIG`, else `/etc/oversight/config.yaml`; `--listen` to `$OVERSIGHT_LISTEN`, else
-`127.0.0.1:9480`. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
+`127.0.0.1:9480`; `--stage` to `$OVERSIGHT_STAGE`, else the first one of the scenario. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
 `/etc/oversight/fragments`.
 
 `serve` answers `/health/live`, `/health/ready`, `/v1/whoami`, `/v1/status`, `/v1/hosts`, `/v1/services/{id}`,
-`/v1/services/{id}/logs?tail=N`, `/v1/services/{id}/stats`, `/v1/stats` and `POST /v1/services/{id}/{start|stop|restart}` (ids `<site>/<name>`, `%2F` or as is). What
+`/v1/services/{id}/logs?tail=N`, `/v1/services/{id}/stats`, `/v1/stats`, `/v1/topology`, `/v1/views` (and `?view=` in the status, the stats and the topology) and `POST /v1/services/{id}/{start|stop|restart}` (ids `<site>/<name>`, `%2F` or as is). What
 a caller may do comes from the scenario's `auth` (§11.2): `token`, `jwt` (JWKS; `jwksHost: issuer` when the issuer is reached
 on an internal address) or `none`; with no credentials it only reads, and a credential that can't be verified is refused.
 Every action is audited on stderr. `--state` (`$OVERSIGHT_STATE`) keeps the desired state. It listens on loopback; publish it
@@ -65,6 +67,29 @@ The image (distroless, non-root, ~72 MB) has the binaries `oversight` and `overs
 in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 ## Configuration
+
+Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the platforms, the
+**sources** of the telemetry, the **stages**, each a configuration of the same services, and the **views**, each in a file of its
+own: what is seen, in which groups and how it is drawn).
+
+```yaml
+version: 1
+include: [platforms/docker-compose.yaml, stacks/victoria.yaml, stacks/lgtm.yaml]
+vars: { composeProject: shop }
+instance: { name: shop, site: main }
+domain:
+  services:
+    - { name: orders, group: back, relations: [{ to: database, required: true }] }
+    - { name: database, group: data }
+infrastructure:
+  stages:
+    - { name: development, sources: [victoriametrics, victorialogs, victoriatraces] }
+    - { name: production, sources: [prometheus, loki, tempo, grafana] }
+  views:
+    - { name: all, file: views/all.yaml }
+```
+
+§4.9 (the definition) and §6.8 (the views) of the design have every key.
 
 - [docs/OVERSIGHT.md](../../docs/OVERSIGHT.md) §4–§11: the scenario, services, topology, telemetry, platforms, the API
   and its permissions.

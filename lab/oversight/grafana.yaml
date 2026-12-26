@@ -1,6 +1,0 @@
-# Grafana, in the labs that have it
-services:
-  grafana:
-    description: { en: Dashboards, es: Tableros }
-    group: observability
-    ports: { 3000: { name: http, protocol: http } }

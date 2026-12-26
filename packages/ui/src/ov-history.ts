@@ -25,6 +25,7 @@ interface Answer { series: Series[], errors: Record<string, string>, error?: str
 export class OvHistory extends LitElement {
 	static override properties = {
 		api: { type: String },
+		view: { type: String },
 		opsApi: { type: String, attribute: 'ops-api' },
 		lang: { type: String },
 		services: { attribute: false },
@@ -42,6 +43,8 @@ export class OvHistory extends LitElement {
 	}
 
 	api = ''
+	/** Only what this view shows */
+	view?: string
 	opsApi = ''
 	lang = 'en'
 	services?: string[]
@@ -97,7 +100,7 @@ export class OvHistory extends LitElement {
 	}
 
 	override updated (changed: Map<string, unknown>) {
-		if (['api', 'opsApi', 'services'].some(p => changed.has(p) && changed.get(p) !== undefined)) this.load()
+		if (['api', 'opsApi', 'services', 'view'].some(p => changed.has(p) && changed.get(p) !== undefined)) this.load()
 	}
 
 	/** Every service offered, by name: the place of each one is its colour */
@@ -115,7 +118,7 @@ export class OvHistory extends LitElement {
 		this.loading = true
 		try {
 			const ops = createOpsClient(this.opsApi, this.getToken)
-			const [sources, status] = await Promise.all([ops.sources(signal), this.services || !this.api ? undefined : createClient(this.api, this.getToken).status(signal)])
+			const [sources, status] = await Promise.all([ops.sources(signal), this.services || !this.api ? undefined : createClient(this.api, this.getToken).status(signal, this.view)])
 			if (status) this.found = status.services.map(s => s.id)
 			const name = sources.defaultMetrics ?? Object.keys(sources.metrics)[0]
 			this.presets = [...(name ? sources.metrics[name] ?? [] : [])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))

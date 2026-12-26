@@ -86,22 +86,23 @@ services:
     <<: *restart
     build: ../packages/oversight
     image: oversight-lab/oversight
-    # what it writes in oversight/diagram is of whoever starts the lab
+    # what it writes in oversight/views is of whoever starts the lab
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     # it reads the containers and starts and stops them: the socket gives control of the engine
     group_add: ["${DOCKER_GID:?run ./start, that gives the id of the group of the socket of docker}"]
     environment: &oversight-environment
-      OVERSIGHT_CONFIG: /etc/oversight/stacks/${LAB_STACK:?run ./start}/oversight.yaml
+      OVERSIGHT_CONFIG: /etc/oversight/lab/oversight.yaml
+      # each lab is a stage of that definition
+      OVERSIGHT_STAGE: ${LAB_STACK:?run ./start}
       OVERSIGHT_STATE: /var/lib/oversight
-      OVERSIGHT_LAYOUT: /var/lib/oversight-diagram/layout.yaml
       OVERSIGHT_TOKEN: administrator
       LAB_PROJECT: ${COMPOSE_PROJECT_NAME}
     volumes:
       - ./oversight:/etc/oversight/lab:ro
-      - ./stacks:/etc/oversight/stacks:ro
-      - ./oversight/diagram:/var/lib/oversight-diagram
+      # how each view is drawn is saved in its file
+      - ./oversight/views:/etc/oversight/lab/views
       - /var/run/docker.sock:/var/run/docker.sock
-    # the desired state lives as long as the container; the layout of the diagram stays in oversight/diagram
+    # the desired state lives as long as the container; the layout of the diagrams stays in oversight/views
     tmpfs: ["/var/lib/oversight:mode=1777"]
     # for the agents (its /mcp); the IDE reaches it in the network
     ports: ["127.0.0.1:${OVERSIGHT_PORT:-28100}:9480"]
@@ -112,7 +113,7 @@ services:
     image: oversight-lab/oversight
     command: [ops, serve]
     environment: { <<: *oversight-environment, OVERSIGHT_OPS_LISTEN: "0.0.0.0:9481" }
-    volumes: ["./oversight:/etc/oversight/lab:ro", "./stacks:/etc/oversight/stacks:ro"]
+    volumes: ["./oversight:/etc/oversight/lab:ro"]
     healthcheck: { test: ["CMD", "/usr/local/bin/oversight", "health", "--listen", "127.0.0.1:9481"], interval: 5s, retries: 30 }
     ports: ["127.0.0.1:${OVERSIGHT_OPS_PORT:-28101}:9481"]
     depends_on: { oversight: { condition: service_healthy } }

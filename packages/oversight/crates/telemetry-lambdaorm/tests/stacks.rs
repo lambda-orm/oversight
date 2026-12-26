@@ -2,6 +2,8 @@
 //! languages answer (`docker compose -f tests/stacks/compose.yaml up -d`, `python3 tests/stacks/feed.py`, and
 //! `cargo test -p oversight-telemetry-lambdaorm --test stacks -- --ignored`). Without them, that every preset is a query.
 #![allow(clippy::unwrap_used)]
+mod fragments;
+
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,8 +22,7 @@ fn block(v: &Value, path: &str) -> Map<String, Value> {
 }
 
 fn stack(name: &str) -> Value {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fragments/stacks");
-    yaml(&std::fs::read_to_string(format!("{dir}/{name}.yaml")).unwrap())
+    fragments::load(name, &|_| None)
 }
 
 fn service(name: &str) -> Selector {
