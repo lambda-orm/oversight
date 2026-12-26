@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "oversight"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "jsonwebtoken",
  "oversight-application",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-application"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "oversight-config",
  "oversight-domain",
@@ -1753,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-config"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "oversight-domain",
  "serde",
@@ -1764,7 +1764,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-domain"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1772,11 +1772,11 @@ dependencies = [
 
 [[package]]
 name = "oversight-http"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "oversight-platform-docker"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "oversight-application",
  "oversight-http",
@@ -1787,7 +1787,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-platform-fake"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "oversight-application",
  "oversight-domain",
@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-platform-host"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "jiff",
  "oversight-application",
@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-platform-kubernetes"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64",
  "oversight-application",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-ssh"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "russh",
  "serde",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-telemetry"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "oversight-application",
  "oversight-http",
@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-telemetry-lambdaorm"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "h3lp",
  "jiff",
@@ -1854,7 +1854,7 @@ dependencies = [
 
 [[package]]
 name = "oversight-telemetry-rest"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "jiff",
  "oversight-application",
