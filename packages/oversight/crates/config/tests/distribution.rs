@@ -113,7 +113,7 @@ fn every_combination_loads() {
             }
         }
     }
-    assert_eq!(n, 3 * 7 * 3);
+    assert_eq!(n, 3 * 8 * 3);
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn every_platform_and_stack_scenario_loads() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     scenarios.sort();
-    assert_eq!(scenarios.len(), 2 * 7, "{scenarios:?}");
+    assert_eq!(scenarios.len(), 2 * 8, "{scenarios:?}");
     for f in scenarios {
         let loaded = check(&root().join("examples/scenarios").join(&f));
         let c = &loaded.scenario.catalog;

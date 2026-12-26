@@ -545,7 +545,7 @@ in the backends.
 | ui | `grafana`, `vmui`, `victorialogs-ui`, `jaeger-ui`, `kibana`, `opensearch-dashboards`, `sentry-ui` | — |
 | logs, stats (platform) | from the daemon (`docker logs`, `pods/log`, stats) | all |
 
-Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo`, `victoriatraces`, `elasticsearch` and `influxdb` (v3; the
+Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo`, `victoriatraces`, `elasticsearch`, `opensearch` and `influxdb` (v3; the
 three signals each), **by λORM** (crate
 `oversight-telemetry-lambdaorm`): one domain and one query for every backend, whose dialect writes PromQL, LogQL, TraceQL or
 LogsQL. Elasticsearch and SQL too. Values are parameters, never text of a query. `victoriatraces` doesn't give the spans of the last 30 seconds (its
@@ -554,9 +554,22 @@ Collector's `elasticsearch` exporter writes, and `influxdb`, what Telegraf's `op
 set is in its fragment, and `lab/stacks/elk` and `lab/stacks/tig` have it working. A search of traces there looks at the
 service's latest 3000 spans.
 
+**`jaeger`** (crate `oversight-telemetry-jaeger`) isn't by λORM: it is an API without a language. It speaks its two forms, the classic one
+(`/api/traces`) and v3, the only one Jaeger 2 searches with, and finds out which one there is. By it are read the traces of:
+
+| Store | `url` |
+|---|---|
+| Jaeger | `http://jaeger:16686` |
+| GreptimeDB | `http://greptimedb:4000/v1/jaeger` |
+| Quickwit | `http://quickwit:7280/api/v1/<index>/jaeger` |
+
+`opensearch` reads what the Collector's `opensearch` exporter writes, once OpenSearch has the pipeline of `fragments/setup/opensearch`: that
+exporter leaves the service inside of an object, and λORM reads columns. That exporter writes no metrics: they are of another store. **GreptimeDB** has its metrics by
+`prometheus` (`/v1/prometheus`); its logs aren't read yet. What the rest of the tools need is in [OBSERVABILITY_ADAPTERS.md](OBSERVABILITY_ADAPTERS.md).
+
 Families with the same API share code:
 - `prometheus` / `victoriametrics`;
-- `jaeger` / `victoriatraces`;
+- `jaeger`, with GreptimeDB and Quickwit;
 - `elasticsearch` / `opensearch`;
 - `kibana` / `opensearch-dashboards`;
 - `sentry` / GlitchTip.
@@ -627,7 +640,7 @@ Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit,
 - `oversight-application`: ports, use cases, Facade with its guard (§11).
 - `oversight-platform-docker`, `oversight-platform-host`, `oversight-platform-kubernetes`; `oversight-ssh`, the way of the first two to
   another machine.
-- `oversight-telemetry-lambdaorm`: the telemetry adapters, by λORM (§7.3); only `oversight-ops` has it. `oversight-telemetry`
+- `oversight-telemetry-lambdaorm`: the telemetry adapters, by λORM (§7.3); only `oversight-ops` has it; and `oversight-telemetry-jaeger`, the API of Jaeger. `oversight-telemetry`
   is the former ones (PromQL, LogQL and TraceQL by hand): only what the tests compare with, in no binary.
 - `oversight-federation`: peer client.
 - Binaries `oversight` (daemon + CLI) and `oversight-ops`.

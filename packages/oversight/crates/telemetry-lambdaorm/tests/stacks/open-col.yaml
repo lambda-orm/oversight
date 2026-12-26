@@ -1,0 +1,13 @@
+receivers: { otlp: { protocols: { http: { endpoint: "0.0.0.0:4318" } } } }
+processors: { batch: { timeout: 1s } }
+exporters:
+  opensearch: { http: { endpoint: "http://opensearch:9200" }, }
+  otlphttp/greptimedb: { endpoint: "http://greptimedb:4000/v1/otlp", headers: { x-greptime-otlp-metric-promote-resource-attrs: "service.name;service.namespace;deployment.environment.name;host.name" } }
+  otlphttp/greptimedb-traces: { endpoint: "http://greptimedb:4000/v1/otlp", headers: { x-greptime-pipeline-name: greptime_trace_v1 } }
+  otlphttp/quickwit: { endpoint: "http://quickwit:7280/api/v1/otlp", compression: none }
+  otlphttp/jaeger: { endpoint: "http://jaeger:4318" }
+service:
+  pipelines:
+    metrics: { receivers: [otlp], processors: [batch], exporters: [otlphttp/greptimedb] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [opensearch, otlphttp/greptimedb, otlphttp/quickwit] }
+    traces: { receivers: [otlp], processors: [batch], exporters: [opensearch, otlphttp/greptimedb-traces, otlphttp/quickwit, otlphttp/jaeger] }

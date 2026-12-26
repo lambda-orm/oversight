@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use oversight_application::{
-    AppError, AppResult, Selector, Span, TelemetryFactory, Trace, TraceQuery, TraceSource,
+    AppError, AppResult, HEALTH, Selector, Span, TelemetryFactory, Trace, TraceQuery, TraceSource,
     TraceSummary,
 };
 use serde_json::{Map, Value as Json, json};
@@ -101,9 +101,6 @@ impl TelemetryFactory for TracesFactory {
 struct Traces {
     source: Source,
 }
-
-/// What the root of a health check's trace has in its name.
-pub(crate) const HEALTH: [&str; 4] = ["/health", "/ready", "/live", "healthcheck"];
 
 impl TraceSource for Traces {
     fn search(&self, q: &TraceQuery) -> AppResult<Vec<TraceSummary>> {

@@ -3,6 +3,7 @@
 //! what it can't is `Unsupported` with its reason, never a `match` on the
 //! adapter's kind.
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -339,6 +340,38 @@ pub struct TraceSummary {
     pub errors: u32,
 }
 
+/// What the root of a health check's trace has in its name.
+pub const HEALTH: [&str; 4] = ["/health", "/ready", "/live", "healthcheck"];
+
+impl TraceSummary {
+    /// A trace by its spans: the root is the one without a parent, or the first.
+    pub fn of(id: &str, spans: &[Span]) -> Option<Self> {
+        let root = spans
+            .iter()
+            .find(|s| s.parent_id.is_none())
+            .or_else(|| spans.first())?;
+        let start = spans.iter().map(|s| s.start_ms).fold(f64::MAX, f64::min);
+        let end = spans
+            .iter()
+            .map(|s| s.start_ms + s.duration_ms)
+            .fold(f64::MIN, f64::max);
+        Some(Self {
+            trace_id: id.to_owned(),
+            root_service: root.service.clone(),
+            root_name: root.name.clone(),
+            start_ms: start,
+            duration_ms: end - start,
+            spans: u32::try_from(spans.len()).unwrap_or(u32::MAX),
+            errors: u32::try_from(spans.iter().filter(|s| s.error).count()).unwrap_or(u32::MAX),
+        })
+    }
+
+    pub fn is_health(&self) -> bool {
+        let name = self.root_name.to_lowercase();
+        HEALTH.iter().any(|h| name.contains(h))
+    }
+}
+
 /// One span of a trace.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -406,5 +439,22 @@ pub trait TelemetryFactory: Send + Sync {
         _model: &MetricModel,
     ) -> Option<Result<Box<dyn MetricSource>, String>> {
         None
+    }
+}
+
+/// A time in the settings of an adapter: `10s`, `1m`, `500ms`, `2h`, or a number of seconds.
+pub fn duration(v: &Value) -> Option<Duration> {
+    if let Some(n) = v.as_u64() {
+        return Some(Duration::from_secs(n));
+    }
+    let t = v.as_str()?.trim();
+    let (num, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit())?);
+    let n: u64 = num.parse().ok()?;
+    match unit {
+        "ms" => Some(Duration::from_millis(n)),
+        "s" => Some(Duration::from_secs(n)),
+        "m" => Some(Duration::from_secs(n * 60)),
+        "h" => Some(Duration::from_secs(n * 3600)),
+        _ => None,
     }
 }

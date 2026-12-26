@@ -2,6 +2,11 @@
 
 ### Unreleased
 
+- **`jaeger`**: the traces of Jaeger, GreptimeDB and Quickwit, by the API of Jaeger, the classic one or v3 (docs/OVERSIGHT.md §7.3).
+- **`opensearch`**: the logs and the traces the Collector's `opensearch` exporter writes. OpenSearch needs the pipeline and the template of
+  `fragments/setup/opensearch` before the first document. The fragment `opensearch` is written again: its metrics are of Prometheus, and its
+  credential is `opensearchUser` and `opensearchPassword` (it was `OPENSEARCH_AUTH`).
+- The fragment **`greptimedb`**: metrics and traces.
 - **Breaking: `infrastructure.sources` are where the services run**, each with its adapter (docker, kubernetes, host) and the `mapping` that
   says which services it has and what it calls them. They take the place of `platforms`; where the telemetry is, that was in `sources`, is
   `observability`, one store by signal (`logs`, `metrics`, `traces`, `errors`, `ui`). A **stage** is a list of sources, with its

@@ -7,9 +7,9 @@
 //! (`logs`, `metrics`, `traces`).
 //!
 //! Two families: the backends made for telemetry, whose dialect has traces, labels and rates (`metrics`, `traces`), and the
-//! stores of rows, Elasticsearch and InfluxDB 3, that only filter, sort and group: `samples` works out the rates and the
+//! stores of rows, Elasticsearch, OpenSearch and InfluxDB 3, that only filter, sort and group: `samples` works out the rates and the
 //! quantiles over what the engine groups, and `spans` the traces over their spans. `logs` is for both. Those take also
-//! what their connection needs: `user`, `password` and `apiKey` (Elasticsearch), `database` and `token` (InfluxDB).
+//! what their connection needs: `user`, `password` and `apiKey` (Elasticsearch, OpenSearch), `database` and `token` (InfluxDB).
 mod logs;
 mod metrics;
 mod samples;
@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use h3lp::Value;
 use lambdaorm::{Orm, QueryOptions};
-use oversight_application::{AppError, AppResult, Selector};
+use oversight_application::{AppError, AppResult, Selector, duration};
 use serde_json::{Map, Value as Json, json};
 use tokio::runtime::Runtime;
 
@@ -346,7 +346,7 @@ impl Source {
 
 /// The column of the time in a store of rows.
 fn time_column(dialect: &str) -> &'static str {
-    if dialect == "Elasticsearch" {
+    if ["Elasticsearch", "OpenSearch"].contains(&dialect) {
         "@timestamp"
     } else {
         "time"
@@ -400,23 +400,6 @@ fn strings(v: Option<&Json>) -> BTreeMap<String, String> {
             Some((k.clone(), v))
         })
         .collect()
-}
-
-/// `10s`, `1m`, `500ms`, `2h`, or a number of seconds.
-fn duration(v: &Json) -> Option<Duration> {
-    if let Some(n) = v.as_u64() {
-        return Some(Duration::from_secs(n));
-    }
-    let t = v.as_str()?.trim();
-    let (num, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit())?);
-    let n: u64 = num.parse().ok()?;
-    match unit {
-        "ms" => Some(Duration::from_millis(n)),
-        "s" => Some(Duration::from_secs(n)),
-        "m" => Some(Duration::from_secs(n * 60)),
-        "h" => Some(Duration::from_secs(n * 3600)),
-        _ => None,
-    }
 }
 
 /// Unix milliseconds, `secs` ago.

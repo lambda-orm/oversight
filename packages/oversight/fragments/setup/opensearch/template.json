@@ -1,0 +1,5 @@
+{
+  "index_patterns": ["ss4o_logs-*", "ss4o_traces-*"],
+  "priority": 500,
+  "template": { "settings": { "index.default_pipeline": "oversight" } }
+}
