@@ -1,0 +1,55 @@
+name: 4 Views and roles
+id: 4-views-and-roles
+description: "The same query answers each role what it may see: the role is in the options of each query"
+content:
+  - type: query
+    name: Customers, as a seller
+    id: 4-views-and-roles-customers-as-a-seller
+    description: Only its nation, by the readExp of the role
+    mode: query
+    query: |-
+      Customers
+        .map(p => ({ nation: p.nation.name, customers: count(1) }))
+        .sort(p => p.nation)
+    options: "{\"view\": \"sales.seller\"}"
+  - type: query
+    name: Customers, as the owner
+    id: 4-views-and-roles-customers-as-the-owner
+    description: The 25 nations
+    mode: query
+    query: |-
+      Customers
+        .map(p => ({ nation: p.nation.name, customers: count(1) }))
+        .sort(p => p.nation)
+  - type: query
+    name: My offers, as a supplier
+    id: 4-views-and-roles-my-offers-as-a-supplier
+    description: Only what the supplier 7 offers
+    mode: query
+    query: |-
+      PartSupps
+        .map(p => ({ part: p.part.name, stock: p.availQty, cost: p.supplyCost }))
+        .sort(p => p.stock)
+        .page(1, 20)
+    options: "{\"view\": \"purchasing.supplier\"}"
+  - type: query
+    name: My orders, as a clerk
+    id: 4-views-and-roles-my-orders-as-a-clerk
+    description: The orders the clerk 951 registered, with the name of each customer
+    mode: query
+    query: |-
+      Orders
+        .map(p => ({ order: p.orderKey, date: p.orderDate, status: p.orderStatus, priority: p.orderPriority, total: p.totalPrice, customer: p.customer.name }))
+        .sort(p => desc(p.date))
+        .page(1, 20)
+    options: "{\"view\": \"sales.clerk\"}"
+  - type: query
+    name: My orders, as a customer
+    id: 4-views-and-roles-my-orders-as-a-customer
+    description: Every order it asks for is of the customer 7
+    mode: query
+    query: |-
+      Orders
+        .map(p => [p.orderKey, p.orderDate, p.totalPrice, p.orderStatus])
+        .sort(p => desc(p.orderDate))
+    options: "{\"view\": \"sales.customer\"}"

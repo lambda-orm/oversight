@@ -257,17 +257,42 @@ y una línea no dice de qué cliente es.
 En el IDE, dentro del esquema `tpch`, *workbench* ya trae lo guardado por caso de uso. En cada elemento, la segunda pestaña
 es la consulta, el diagrama o el panel:
 
-| Carpeta | Qué tiene |
+| Proyecto | Qué tiene |
 | --- | --- |
 | `0 Cases of run` | Las mismas consultas de `./run`, con su número y sus datos; todas menos las de concurrencia (11, 12 y 22) |
 | `1 Sales` | El diagrama de ventas; mejores clientes, un pedido con sus líneas, un cliente con todo lo suyo, pedidos pendientes |
 | `2 Purchasing` | El diagrama de compras; proveedores de una pieza, stock bajo, catálogo de un proveedor, TPC-H Q2 |
 | `3 Reporting` | El diagrama completo, un panel con gráficos, pedidos por año y TPC-H Q6 |
 | `4 Views and roles` | Los clientes por nación, como dueño y como vendedor, y lo propio de un `clerk`, un cliente y un proveedor (el rol está en sus *options*) |
+| `5 Performance` | [Los tests de performance](#los-tests-de-performance), cada uno con su objetivo, y las consultas que solo usan ellos |
 
-Son archivos de `gateway/workspace/tpch/workbench`, montados en el gateway: están desde el primer `./start`, y lo que guardes
-en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench a quien puede guardar en él: `administrator`,
+Son archivos de `gateway/workspace/tpch/workbench`, montados en el gateway: `workbench.yaml`, la raíz, con lo que está fuera de los
+proyectos y la referencia a cada uno, y un archivo por proyecto en `projects/`. Están desde el primer `./start`, y lo que guardes en el
+IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench a quien puede guardar en él: `administrator`,
 `sales-manager` y `purchasing-manager`; a los demás les ofrece uno propio, en el navegador.
+
+## Los tests de performance
+
+En el proyecto `5 Performance` del workbench. No se ejecutan solos: abrí uno y lanzalo con *run*. Su primera pestaña dice el objetivo y qué
+mirar; *Config* es su texto, que podés cambiar, y *Results* guarda sus reportes y los compara.
+
+| Test | Para qué | Dura |
+| --- | --- | --- |
+| `01 Baseline, one at a time` | Cuánto tarda cada tipo de lectura sin nadie más: la referencia de todos los demás | depende |
+| `02 Short reads, up to where it holds` | Cuántas lecturas cortas a la vez se responden bien: sube la carga hasta el primer nivel que no cumple | hasta 2,5 min |
+| `03 A day of work` | Los tiempos que vería una persona un día normal: 40 usuarios que leen cosas distintas y piensan entre una y otra | 3 min |
+| `04 What an include costs` | Cuánto agrega cada nivel de includes: los mismos pedidos solos, con sus líneas y con tres niveles | depende |
+| `05 Heavy reports at once` | Cuántos reportes sobre casi todas las líneas entran a la vez: ahí el que trabaja es PostgreSQL | hasta 2,5 min |
+| `06 Short reads next to reports` | Si quien pide algo chico sufre cuando otro pide reportes | 1 min |
+| `07 The connections of the pool` | Qué pasa con más consultas a la vez que conexiones a la base (20) | 1,5 min |
+| `08 How many rows in an answer` | Desde cuántas filas cuesta más escribir y enviar que leer, y cuánto cuestan las columnas de más | depende |
+| `09 What a role costs` | Cuánto agregan los permisos: la misma consulta como dueño y como vendedor | depende |
+| `10 A sudden peak` | Si se recupera solo después de un pico de 200 a la vez | 1 min |
+| `11 A long run` | Si a los veinte minutos va igual que al principio: memoria que crece, conexiones que no vuelven | 20 min |
+| `12 Writes` | Cuánto cuesta escribir: un pedido entra, cambia y sale, cien veces. **Escribe**: el IDE pregunta antes | depende |
+
+Mientras corre uno, oversight muestra la CPU y la memoria de cada servicio, y sus trazas. Los que piden mucho llenan también el almacén de
+trazas: `./traces 10%` lo evita.
 
 ## Con un agente de IA
 

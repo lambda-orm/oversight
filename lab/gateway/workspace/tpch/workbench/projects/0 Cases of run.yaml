@@ -1,0 +1,446 @@
+name: 0 Cases of run
+id: 0-cases-of-run
+description: The queries of ./run, with the same number. The ones of concurrency (11, 12 and 22) are only in ./run
+content:
+  - type: query
+    name: 01 Simple query
+    id: case-01-simple-query
+    description: A filter, some columns, an order and a page
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.mktSegment == segment && p.acctBal > min)
+        .map(p => [p.custKey, p.name, p.phone, p.acctBal])
+        .sort(p => desc(p.acctBal))
+        .page(1, 10)
+    data: |-
+      {
+        "segment": "BUILDING",
+        "min": 5000
+      }
+  - type: query
+    name: 02 Relations
+    id: case-02-relations
+    description: "Columns and filters through the relations: λORM writes the joins"
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.customer.nation.region.name == region && p.orderDate >= since)
+        .map(p => ({ order: p.orderKey, date: p.orderDate, total: p.totalPrice, customer: p.customer.name, nation: p.customer.nation.name }))
+        .sort(p => desc(p.total))
+        .page(1, 10)
+    data: |-
+      {
+        "region": "EUROPE",
+        "since": "1998-01-01"
+      }
+  - type: query
+    name: 03 One include
+    id: case-03-one-include
+    description: An order with its customer and its lines
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.orderKey == key)
+        .include(p => [p.customer, p.lineItems])
+    data: |-
+      {
+        "key": 1
+      }
+  - type: query
+    name: 04 Nested includes
+    id: case-04-nested-includes
+    description: Customers with their nation and region, and their orders with their lines, parts and suppliers
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey >= from && p.custKey < to)
+        .include(p => [
+          p.nation.include(n => n.region),
+          p.orders.include(o => o.lineItems.include(l => [l.part, l.supplier.include(s => s.nation)]))
+        ])
+    data: |-
+      {
+        "from": 1,
+        "to": 5
+      }
+  - type: query
+    name: 05 Includes with their own filter
+    id: case-05-includes-with-their-own-filter
+    description: Each level with its filter, its columns and its order
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey < to)
+        .include(p => [
+          p.nation.map(n => n.name),
+          p.orders
+            .filter(o => o.orderStatus == status)
+            .include(o => o.lineItems.filter(l => l.quantity >= quantity).map(l => [l.lineNumber, l.quantity, l.extendedPrice]))
+            .map(o => [o.orderDate, o.totalPrice])
+            .sort(o => desc(o.totalPrice))
+        ])
+        .map(p => [p.name, p.acctBal])
+    data: |-
+      {
+        "to": 5,
+        "status": "F",
+        "quantity": 30
+      }
+  - type: query
+    name: 06 TPC-H Q1
+    id: case-06-tpc-h-q1
+    description: Totals of almost every line, by its return flag and status
+    mode: query
+    query: |-
+      LineItems
+        .filter(p => p.shipDate <= until)
+        .map(p => ({
+          returnFlag: p.returnFlag, lineStatus: p.lineStatus,
+          sumQty: sum(p.quantity), sumBase: sum(p.extendedPrice),
+          sumDisc: sum(p.extendedPrice * (1 - p.discount)), sumCharge: sum(p.extendedPrice * (1 - p.discount) * (1 + p.tax)),
+          avgQty: avg(p.quantity), avgPrice: avg(p.extendedPrice), avgDisc: avg(p.discount), orders: count(1)
+        }))
+        .sort(p => [p.returnFlag, p.lineStatus])
+    data: |-
+      {
+        "until": "1998-09-02"
+      }
+  - type: query
+    name: 07 TPC-H Q3
+    id: case-07-tpc-h-q3
+    description: The ten orders not shipped yet with the largest revenue
+    mode: query
+    query: |-
+      LineItems
+        .filter(p => p.order.customer.mktSegment == segment && p.order.orderDate < day && p.shipDate > day)
+        .map(p => ({ orderKey: p.orderKey, revenue: sum(p.extendedPrice * (1 - p.discount)), orderDate: p.order.orderDate, shipPriority: p.order.shipPriority }))
+        .sort(p => [desc(p.revenue), p.orderDate])
+        .page(1, 10)
+    data: |-
+      {
+        "segment": "BUILDING",
+        "day": "1995-03-15"
+      }
+  - type: query
+    name: 08 TPC-H Q5
+    id: case-08-tpc-h-q5
+    description: The revenue of each nation of a region from its own suppliers (six tables)
+    mode: query
+    query: |-
+      LineItems
+        .filter(p => p.supplier.nationKey == p.order.customer.nationKey && p.supplier.nation.region.name == region
+          && p.order.orderDate >= since && p.order.orderDate < until)
+        .map(p => ({ nation: p.supplier.nation.name, revenue: sum(p.extendedPrice * (1 - p.discount)) }))
+        .sort(p => desc(p.revenue))
+    data: |-
+      {
+        "region": "ASIA",
+        "since": "1994-01-01",
+        "until": "1995-01-01"
+      }
+  - type: query
+    name: 09 Plan
+    id: case-09-plan
+    description: "Use the plan button: the SQL λORM would run, without running it"
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey == key)
+        .include(p => [p.nation, p.orders.include(o => o.lineItems)])
+    data: |-
+      {
+        "key": 1
+      }
+  - type: query
+    name: 10 Many rows
+    id: case-10-many-rows
+    description: 50000 lines; ./run 10 reads them as a stream
+    mode: query
+    query: |-
+      LineItems
+        .map(p => [p.orderKey, p.lineNumber, p.quantity, p.extendedPrice, p.shipDate])
+        .page(1, 50000)
+  - type: query
+    name: 13.1 Write, insert
+    id: case-13-1-write-insert
+    description: "An order with its lines. Run the five of case 13 in order: inserting it twice fails until it is deleted"
+    mode: query
+    query: |-
+      Orders
+        .insert()
+        .include(p => p.lineItems)
+    data: |-
+      {
+        "orderKey": 8,
+        "custKey": 1,
+        "orderStatus": "O",
+        "totalPrice": 200,
+        "orderDate": "1998-01-01",
+        "orderPriority": "1-URGENT",
+        "clerk": "lab",
+        "shipPriority": 0,
+        "remark": "lab",
+        "lineItems": [
+          {
+            "orderKey": 8,
+            "partKey": 1,
+            "suppKey": 2,
+            "lineNumber": 1,
+            "quantity": 1,
+            "extendedPrice": 100,
+            "discount": 0,
+            "tax": 0,
+            "returnFlag": "N",
+            "lineStatus": "O",
+            "shipDate": "1998-01-02",
+            "commitDate": "1998-01-03",
+            "receiptDate": "1998-01-04",
+            "shipInstruct": "NONE",
+            "shipMode": "MAIL",
+            "remark": "lab"
+          },
+          {
+            "orderKey": 8,
+            "partKey": 1,
+            "suppKey": 2,
+            "lineNumber": 2,
+            "quantity": 1,
+            "extendedPrice": 100,
+            "discount": 0,
+            "tax": 0,
+            "returnFlag": "N",
+            "lineStatus": "O",
+            "shipDate": "1998-01-02",
+            "commitDate": "1998-01-03",
+            "receiptDate": "1998-01-04",
+            "shipInstruct": "NONE",
+            "shipMode": "MAIL",
+            "remark": "lab"
+          }
+        ]
+      }
+  - type: query
+    name: 13.2 Write, update
+    id: case-13-2-write-update
+    description: Changes the total of the order of 13.1
+    mode: query
+    query: |-
+      Orders
+        .updateAll(p => ({ totalPrice: price }))
+        .filter(p => p.orderKey == key)
+    data: |-
+      {
+        "key": 8,
+        "price": 250
+      }
+  - type: query
+    name: 13.3 Write, read
+    id: case-13-3-write-read
+    description: The order of 13.1, as it was left
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.orderKey == key)
+        .include(p => p.lineItems.map(l => [l.lineNumber, l.quantity]))
+        .map(p => [p.orderKey, p.totalPrice])
+    data: |-
+      {
+        "key": 8
+      }
+  - type: query
+    name: 13.4 Write, delete the lines
+    id: case-13-4-write-delete-the-lines
+    description: The lines of the order of 13.1
+    mode: query
+    query: |-
+      LineItems
+        .delete()
+        .filter(p => p.orderKey == key)
+    data: |-
+      {
+        "key": 8
+      }
+  - type: query
+    name: 13.5 Write, delete the order
+    id: case-13-5-write-delete-the-order
+    description: The order of 13.1, already without lines
+    mode: query
+    query: |-
+      Orders
+        .delete()
+        .filter(p => p.orderKey == key)
+    data: |-
+      {
+        "key": 8
+      }
+  - type: query
+    name: 14 Error
+    id: case-14-error
+    description: "It fails on purpose: a property that does not exist (a 400)"
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.surname == name)
+    data: |-
+      {
+        "name": "x"
+      }
+  - type: query
+    name: 15 Roles, analyst
+    id: case-15-roles-analyst
+    description: Every row, without the personal data
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey == 7 || p.nationKey == 7)
+        .sort(p => p.custKey)
+        .page(1, 3)
+    options: "{\"view\": \"reporting.analyst\"}"
+  - type: query
+    name: 15 Roles, clerk
+    id: case-15-roles-clerk
+    description: Only the orders it registered
+    mode: query
+    query: |-
+      Orders
+        .map(p => ({ order: p.orderKey, clerk: p.clerk, status: p.orderStatus, customer: p.customer.name }))
+        .page(1, 3)
+    options: "{\"view\": \"sales.clerk\"}"
+  - type: query
+    name: 15 Roles, customer
+    id: case-15-roles-customer
+    description: Only itself
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey == 7 || p.nationKey == 7)
+        .sort(p => p.custKey)
+        .page(1, 3)
+    options: "{\"view\": \"sales.customer\"}"
+  - type: query
+    name: 15 Roles, owner
+    id: case-15-roles-owner
+    description: Every row and every column
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey == 7 || p.nationKey == 7)
+        .sort(p => p.custKey)
+        .page(1, 3)
+  - type: query
+    name: 15 Roles, seller
+    id: case-15-roles-seller
+    description: Only its nation, without the balance and with the phone masked
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey == 7 || p.nationKey == 7)
+        .sort(p => p.custKey)
+        .page(1, 3)
+    options: "{\"view\": \"sales.seller\"}"
+  - type: query
+    name: 15 Roles, supplier
+    id: case-15-roles-supplier
+    description: Only what it offers
+    mode: query
+    query: |-
+      PartSupps
+        .map(p => ({ supplier: p.suppKey, part: p.part.name, stock: p.availQty }))
+        .page(1, 3)
+    options: "{\"view\": \"purchasing.supplier\"}"
+  - type: query
+    name: 16 Refused, analyst writes
+    id: case-16-refused-analyst-writes
+    description: "A 403: it only reads"
+    mode: query
+    query: |-
+      Orders
+        .updateAll(p => ({ totalPrice: 0 }))
+        .filter(p => p.orderKey == 1)
+    options: "{\"view\": \"reporting.analyst\"}"
+  - type: query
+    name: 16 Refused, customer changes another
+    id: case-16-refused-customer-changes-another
+    description: "A 403: it only changes itself"
+    mode: query
+    query: |-
+      Customers
+        .updateAll(p => ({ phone: phone }))
+        .filter(p => p.custKey == 8)
+    data: |-
+      {
+        "phone": "x"
+      }
+    options: "{\"view\": \"sales.customer\"}"
+  - type: query
+    name: 16 Refused, seller reads orders
+    id: case-16-refused-seller-reads-orders
+    description: "A 403: they are not in its role"
+    mode: query
+    query: Orders.page(1, 1)
+    options: "{\"view\": \"sales.seller\"}"
+  - type: query
+    name: 16 Refused, seller reads suppliers
+    id: case-16-refused-seller-reads-suppliers
+    description: "A 403: they are not in its view"
+    mode: query
+    query: Suppliers.page(1, 1)
+    options: "{\"view\": \"sales.seller\"}"
+  - type: query
+    name: 16 Refused, supplier changes its cost
+    id: case-16-refused-supplier-changes-its-cost
+    description: "A 403: it only changes its stock"
+    mode: query
+    query: |-
+      PartSupps
+        .updateAll(p => ({ supplyCost: 0 }))
+        .filter(p => p.suppKey == 7)
+    options: "{\"view\": \"purchasing.supplier\"}"
+  - type: query
+    name: 17 Many rows
+    id: case-17-many-rows
+    description: Up to a million lines, with all their columns. The IDE stops at 100000 rows; ./run reads them all
+    mode: query
+    query: |-
+      LineItems
+        .page(1, 1000000)
+  - type: query
+    name: 18 Many rows, five columns
+    id: case-18-many-rows-five-columns
+    description: The same lines, with only five columns. The IDE stops at 100000 rows; ./run reads them all
+    mode: query
+    query: |-
+      LineItems
+        .map(p => [p.orderKey, p.lineNumber, p.quantity, p.extendedPrice, p.shipDate])
+        .page(1, 1000000)
+  - type: query
+    name: 19 Many rows, joins
+    id: case-19-many-rows-joins
+    description: Up to a million lines with their order, customer, nation, part and supplier. The IDE stops at 100000 rows; ./run reads them all
+    mode: query
+    query: |-
+      LineItems
+        .map(p => ({
+          order: p.orderKey, line: p.lineNumber, date: p.order.orderDate,
+          customer: p.order.customer.name, nation: p.order.customer.nation.name,
+          part: p.part.name, supplier: p.supplier.name, price: p.extendedPrice
+        }))
+        .page(1, 1000000)
+  - type: query
+    name: 20 Many rows, includes
+    id: case-20-many-rows-includes
+    description: 15000 customers, with all their orders and all their lines
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey <= 15000)
+        .include(p => [p.nation, p.orders.include(o => o.lineItems)])
+  - type: query
+    name: 21 Half a million lines
+    id: case-21-half-a-million-lines
+    description: ./run 21 reads them as a stream and in one answer, and compares. The IDE stops at 100000 rows
+    mode: query
+    query: |-
+      LineItems
+        .page(1, 500000)
