@@ -3,6 +3,8 @@
 import type { ServiceStatus } from '@lambdaorm/oversight-ui'
 
 export type Protocol = 'http' | 'sse' | 'websocket' | 'mcp'
+/** What each one is called */
+export const PROTOCOL: Record<Protocol, string> = { http: 'HTTP', sse: 'SSE', websocket: 'WebSocket', mcp: 'MCP' }
 
 /** One way of opening a service */
 export interface Entry { name: string, protocol: Protocol, /** http(s), of a WebSocket too: as the backend of the IDE reaches it */ url: string, docs?: string }

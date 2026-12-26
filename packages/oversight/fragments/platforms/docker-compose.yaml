@@ -1,9 +1,10 @@
 # Docker Engine with a compose project (§4.5, §8): the project's containers are the workloads.
 infrastructure:
-  deployTool:
-    adapter: docker
-    endpoint: ${dockerEndpoint:unix:///var/run/docker.sock}
-    compose:
-      project: ${composeProject}
-      dir: ${composeDir:}
-    events: true
+  sources:
+    docker:
+      adapter: docker
+      endpoint: ${dockerEndpoint:unix:///var/run/docker.sock}
+      compose:
+        project: ${composeProject}
+        dir: ${composeDir:}
+      events: true

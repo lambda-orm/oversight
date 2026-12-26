@@ -18,6 +18,8 @@ export interface NetworkAddress {
 }
 
 export interface Instance {
+	/** Of which source it is (oversight 0.8.0) */
+	source?: string
 	id: string
 	name: string
 	state: string
@@ -78,6 +80,10 @@ export interface ServiceStatus {
 	networks?: string[]
 	platform?: { name: string, adapter: string } | null
 	supervised: boolean
+	/** False: no source of the stage has it, and that isn't a fault (oversight 0.8.0) */
+	inStage?: boolean
+	/** Where it runs, each with what is seen there (oversight 0.8.0) */
+	sources?: { name: string, adapter: string, workload: string, state: State }[]
 	optional: boolean
 	protected: boolean
 	workload: {
@@ -166,6 +172,32 @@ export interface TraceSummary {
 	durationMs: number
 	spans: number
 	errors: number
+	/** Who calls whom in it, of a search of several services */
+	calls?: Call[]
+}
+
+/** One end of a call: a service of the domain (`id`), or what the trace calls it; without a name, nobody known */
+export interface Party {
+	id?: string | null
+	name?: string | null
+}
+
+/** The calls of one to another (oversight-ops 0.8.0) */
+export interface Call {
+	from: Party
+	to: Party
+	count: number
+	errors: number
+	totalMs: number
+	maxMs: number
+}
+
+/** The traces some services took part in (GET /v1/traces of oversight-ops 0.8.0) */
+export interface Traces {
+	traces: TraceSummary[]
+	/** The calls of all of them, together */
+	calls: Call[]
+	errors: Record<string, string>
 }
 
 /** One span of a trace */
@@ -180,12 +212,18 @@ export interface Span {
 	error: boolean
 	statusMessage?: string | null
 	attributes: Record<string, string>
+	/** The service of the domain it is of (oversight-ops 0.8.0) */
+	serviceId?: string | null
+	/** What it calls, if that one has no span of its own */
+	to?: Party | null
 }
 
 /** A whole trace (GET /v1/traces/{id}) */
 export interface Trace {
 	traceId: string
 	spans: Span[]
+	/** Who calls whom in it (oversight-ops 0.8.0) */
+	calls?: Call[]
 }
 
 /** One entry of a telemetry backend's logs */
@@ -215,8 +253,11 @@ export interface View {
 /** What the scenario defines besides its services and views (`GET /v1/definition`, oversight 0.8.0) */
 export interface Definition {
 	site: string
-	/** What runs the services: docker or kubernetes */
-	deployTool?: { name: string, adapter: string } | null
+	/** The stage it is told of, and every one there is */
+	stage?: string
+	stages?: { name: string, title: Text, description?: Text, sources: string[], default: boolean }[]
+	/** Where the services of the stage run */
+	sources?: SourceInfo[]
 	observability: SignalInfo[]
 	networks: NetworkInfo[]
 	volumes: VolumeInfo[]
@@ -230,27 +271,54 @@ export interface VolumeInfo { name: string, title: Text, description?: Text, map
 
 export interface VolumeTarget { type?: string, source: string }
 
-/** What runs the services, with its settings: any text may have `${NAME}` or `${NAME:default}` */
-export interface DeployTool { adapter: string, [setting: string]: unknown }
+/** Where services run; `adapter`: none, of one that isn't configured yet; `services`: the ones its mapping says, by id */
+export interface SourceInfo { name: string, title: Text, adapter: string | null, services: string[] | null }
 
-/** `GET /v1/config/deploy-tool` */
-export interface DeployToolConfig {
-	deployTool: DeployTool | null
+/** An environment (`GET /v1/stages`): with some of the sources */
+export interface StageInfo {
+	name: string
+	title: Text
+	description?: Text
+	sources: string[]
+	default: boolean
+	/** Why it couldn't be loaded */
+	error: string | null
+}
+
+/** Where services run, with its settings: any text may have `${NAME}` or `${NAME:default}` */
+export interface Source {
+	/** docker, kubernetes or host */
+	adapter: string
+	title?: Text
+	/** Which services it has: the name of a mapping, or each one with what the source calls it */
+	mapping?: string | { services: Record<string, string | null> | string[] }
+	[setting: string]: unknown
+}
+
+/** `GET /v1/config/sources/{name}` */
+export interface SourceConfig {
+	name: string
+	/** As it is written; null, if there is none yet */
+	source: Source | null
 	/** The file it is saved in, if it has its own */
 	file: string | null
 	editable: boolean
 	/** Why it isn't */
 	why: string | null
+	/** The stages that have it */
+	stages: string[]
+	/** The mappings it may name */
+	mappings: Record<string, Record<string, string | null>>
 }
 
-/** `POST /v1/config/deploy-tool/test` */
-export interface DeployToolTest {
+/** `POST /v1/config/sources/{name}/test` */
+export interface SourceTest {
 	ok: boolean
 	error: string | null
 	version: string | null
 	hosts: string[]
 	workloads: string[]
-	/** How many services are supervised, and which ones it doesn't have */
+	/** How many services it should have, and which ones it doesn't */
 	services: number
 	missing: string[]
 	/** What it doesn't let read */
@@ -285,6 +353,8 @@ export interface TopologyNode {
 	icon?: string | null
 	criticality?: string | null
 	supervised: boolean
+	/** False: no source of this stage has it (oversight 0.8.0) */
+	inStage?: boolean
 	derivesFrom?: string | null
 }
 

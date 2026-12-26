@@ -1,5 +1,5 @@
 # Prometheus (or Mimir) + Loki + Tempo + Grafana, fed by an OpenTelemetry Collector (§7). Loki, Tempo, Grafana: AGPL-3.0
-# (unmodified, separate programs; §7.4).
+# (unmodified, separate programs; §7.5).
 include: [mappings/otel.yaml]
 infrastructure:
   observability:

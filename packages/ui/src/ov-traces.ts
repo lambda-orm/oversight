@@ -2,12 +2,16 @@
 // source through its adapter (Tempo…): the latest ones it took part in, each with its duration as a bar, filtered by range,
 // errors only and a minimum duration; picking one opens its waterfall (every span by start, nested by its parent, each
 // service with its colour) and a span's attributes. Properties: opsApi (attribute ops-api), getToken, lang, serviceId
-// (attribute service-id), traceId (attribute trace-id: open that trace). Events: ov-error.
+// (attribute service-id), traceId (attribute trace-id: open that trace). Without a serviceId, the traces of the services of
+// `view`, read from `api` (all, without a view): who calls whom (<ov-calls>) and, by default, only the traces where one calls
+// another; a call picked leaves the ones that have it. barless: without its own refresh. Events: ov-error, ov-select (detail: { id }).
 import { LitElement, css, html, nothing } from 'lit'
-import { createOpsClient, type OversightError, type TokenSource } from './client.ts'
+import { createClient, createOpsClient, type OversightError, type TokenSource } from './client.ts'
 import { seriesColor } from './chart.ts'
+import { columnsOf } from './calls.ts'
+import { sameCall } from './ov-calls.ts'
 import { t } from './texts.ts'
-import type { Span, Trace, TraceSummary } from './types.ts'
+import type { Call, Span, Trace, Traces, TraceSummary } from './types.ts'
 import { formatDuration, spanTree } from './traces.ts'
 
 const RANGES = [900, 3600, 21600, 86400, 604800]
@@ -20,6 +24,12 @@ const clockOf = (ms: number) => {
 	return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`
 }
 
+/** The colour of each service of some calls: the same in the drawing and in what goes with it */
+const colorsOf = (calls: Call[], more: string[] = []) => {
+	const names = [...new Set([...calls.flatMap(c => [c.from.name, c.to.name]), ...more].filter(Boolean))].sort()
+	return (name: string) => seriesColor(Math.max(0, names.indexOf(name)))
+}
+
 export class OvTraces extends LitElement {
 	static override properties = {
 		opsApi: { type: String, attribute: 'ops-api' },
@@ -27,6 +37,12 @@ export class OvTraces extends LitElement {
 		serviceId: { type: String, attribute: 'service-id' },
 		traceId: { type: String, attribute: 'trace-id' },
 		getToken: { attribute: false },
+		api: { type: String },
+		view: { type: String },
+		barless: { type: Boolean },
+		between: { state: true },
+		together: { state: true },
+		picked: { state: true },
 		list: { state: true },
 		trace: { state: true },
 		span: { state: true },
@@ -44,6 +60,18 @@ export class OvTraces extends LitElement {
 	serviceId = ''
 	traceId?: string
 	getToken?: TokenSource
+	/** The oversight whose services are asked for, without a serviceId */
+	api = ''
+	/** Only the ones of this view */
+	view?: string
+	/** The page has the refresh */
+	barless = false
+	/** Only the traces where a service calls another */
+	between = true
+	/** The calls of all the traces, and the services that couldn't be read */
+	private together?: Traces
+	/** Only the traces with this call */
+	private picked?: Call
 	list?: TraceSummary[]
 	trace?: Trace
 	span?: Span
@@ -104,6 +132,8 @@ export class OvTraces extends LitElement {
 		.wf .lane .b.err { outline: 2px solid var(--ov-blocked, #d64545); outline-offset: 1px; }
 		.wf .lane .t.in { color: #fff; top: 6px; font-size: 10.5px; font-weight: 600; text-shadow: 0 0 2px rgb(0 0 0 / .35); }
 		.wf .lane .t { position: absolute; top: 5px; font-size: 11px; color: var(--ov-muted, #6b7785); font-variant-numeric: tabular-nums; white-space: nowrap; }
+		.calls { margin: 4px 0 14px; padding: 10px 12px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; }
+		.calls h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
 		.attrs { margin-top: 12px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; padding: 10px 12px; }
 		.attrs h5 { margin: 0 0 6px; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 		dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; margin: 0; font-size: 12px; }
@@ -111,7 +141,7 @@ export class OvTraces extends LitElement {
 		dd { margin: 0; font-family: ui-monospace, monospace; word-break: break-all; }
 		/* in a side panel: what matters of each trace; the waterfall, with the names over the bars */
 		@container (max-width: 560px) {
-			.spans { display: none; }
+			.spans, .path { display: none; }
 			col.time { width: 74px !important; }
 			col.status { width: 76px !important; }
 			th, td { padding-left: 4px; padding-right: 4px; }
@@ -134,9 +164,11 @@ export class OvTraces extends LitElement {
 	}
 
 	override updated (changed: Map<string, unknown>) {
-		if (changed.has('serviceId') && changed.get('serviceId') !== undefined) {
+		if (['serviceId', 'api', 'view'].some(p => changed.has(p) && changed.get(p) !== undefined)) {
 			this.trace = undefined
 			this.list = undefined
+			this.together = undefined
+			this.picked = undefined
 			this.search()
 		}
 		if (changed.has('traceId') && changed.get('traceId') !== undefined && this.traceId) this.open(this.traceId)
@@ -150,13 +182,27 @@ export class OvTraces extends LitElement {
 		this.dispatchEvent(new CustomEvent('ov-error', { detail: { message: this.error, status: (e as OversightError).status } }))
 	}
 
+	/** Of several services, and not of one */
+	private get several () { return !this.serviceId && !!this.api }
+
+	/** Reads again what is shown */
+	load () { return this.trace ? this.open(this.trace.traceId) : this.search() }
+
 	async search () {
-		if (!this.opsApi || !this.serviceId) return
+		if (!this.opsApi || (!this.serviceId && !this.api)) return
 		this.abort?.abort()
 		this.abort = new AbortController()
 		this.loading = true
+		const { signal } = this.abort
+		const options = { since: this.since, limit: 60, errors: this.errorsOnly, minDurationMs: this.minDuration || undefined, operation: this.operation || undefined, health: this.health }
 		try {
-			this.list = await this.ops().traces(this.serviceId, { since: this.since, limit: 60, errors: this.errorsOnly, minDurationMs: this.minDuration || undefined, operation: this.operation || undefined, health: this.health }, this.abort.signal)
+			if (this.several) {
+				const { services } = await createClient(this.api, this.getToken).status(signal, this.view)
+				const together = await this.ops().tracesOf(services.map(s => s.id), { ...options, between: this.between }, signal)
+				this.together = together
+				this.list = together.traces
+				if (!together.calls.some(c => sameCall(c, this.picked))) this.picked = undefined
+			} else this.list = await this.ops().traces(this.serviceId, options, signal)
 			this.error = undefined
 		} catch (e) { this.fail(e); this.list ??= [] } finally { this.loading = false }
 	}
@@ -172,9 +218,29 @@ export class OvTraces extends LitElement {
 		} catch (e) { this.fail(e) } finally { this.loading = false }
 	}
 
+	/** The services of a trace, in the order they are called */
+	private path (x: TraceSummary) {
+		const L = this.lang
+		return columnsOf(x.calls ?? []).map((column, i) => html`${i ? html`<span class="muted"> → </span>` : nothing}${column.map((p, j) => html`${j ? ', ' : ''}${p.name
+			? p.name : html`<span class="muted" title=${t(L, 'unknownCallerHint')}>${t(L, 'unknownCaller')}</span>`}`)}`)
+	}
+
+	/** Who calls whom in all of them */
+	private callsView () {
+		const L = this.lang
+		const { calls = [], errors = {} } = this.together ?? {}
+		const failed = Object.entries(errors)
+		return html`${calls.length ? html`<section class="calls"><h4>${t(L, 'callsBetween')}</h4>
+				<ov-calls .calls=${calls} .lang=${L} .picked=${this.picked} .colorOf=${colorsOf(calls)} @ov-call=${(e: CustomEvent<Call | undefined>) => { this.picked = e.detail }}
+					@ov-select=${(e: CustomEvent) => this.dispatchEvent(new CustomEvent('ov-select', { detail: e.detail }))}></ov-calls></section>` : nothing}
+			${failed.length ? html`<p class="muted" title=${failed.map(([id, why]) => `${id}: ${why}`).join('\n')}>${t(L, 'unread')}: ${failed.map(([id]) => id).join(', ')}</p>` : nothing}`
+	}
+
 	private listView () {
 		const L = this.lang
-		const list = this.list
+		const several = this.several
+		const picked = this.picked
+		const list = picked ? this.list?.filter(x => x.calls?.some(c => sameCall(c, picked))) : this.list
 		const max = Math.max(1, ...(list ?? []).map(x => x.durationMs))
 		return html`
 			<div class="bar">
@@ -187,19 +253,23 @@ export class OvTraces extends LitElement {
 				<input type="search" placeholder=${t(L, 'operation')} .value=${this.operation} @change=${(e: Event) => { this.operation = (e.target as HTMLInputElement).value.trim(); this.search() }}>
 				<label><input type="checkbox" .checked=${this.health} @change=${(e: Event) => { this.health = (e.target as HTMLInputElement).checked; this.search() }}>${t(L, 'healthChecks')}</label>
 				<label><input type="checkbox" .checked=${this.errorsOnly} @change=${(e: Event) => { this.errorsOnly = (e.target as HTMLInputElement).checked; this.search() }}>${t(L, 'errorsOnly')}</label>
+				${several ? html`<label><input type="checkbox" .checked=${this.between} @change=${(e: Event) => { this.between = (e.target as HTMLInputElement).checked; this.search() }}>${t(L, 'between')}</label>` : nothing}
+				${picked ? html`<button @click=${() => { this.picked = undefined }}>${t(L, 'onlyCall')} ${picked.from.name ?? t(L, 'unknownCaller')} → ${picked.to.name} ✕</button>` : nothing}
 				<span class="spacer"></span>
 				${list ? html`<span class="muted">${list.length} ${t(L, 'tracesFound')}</span>` : nothing}
-				<button @click=${() => this.search()}>${t(L, 'refresh')}</button>
+				${this.barless ? nothing : html`<button @click=${() => this.search()}>${t(L, 'refresh')}</button>`}
 			</div>
 			${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+			${several ? this.callsView() : nothing}
 			${list === undefined ? html`<div class="muted">${t(L, 'loading')}</div>`
-				: !list.length ? html`<div class="muted">${t(L, 'noTraces')}</div>`
+				: !list.length ? this.error ? nothing : html`<div class="muted">${t(L, several && this.between ? 'noCalls' : 'noTraces')}</div>`
 				: html`<table>
-					<colgroup><col class="time" style="width:110px"><col><col style="width:34%"><col class="spans" style="width:64px"><col class="status" style="width:70px"></colgroup>
-					<thead><tr><th>${t(L, 'time')}</th><th>${t(L, 'operation')}</th><th>${t(L, 'duration')}</th><th class="n spans">${t(L, 'spans')}</th><th class="n">${t(L, 'status')}</th></tr></thead>
+					<colgroup><col class="time" style="width:110px"><col>${several ? html`<col class="path" style="width:34%">` : nothing}<col style="width:${several ? '22%' : '34%'}"><col class="spans" style="width:64px"><col class="status" style="width:70px"></colgroup>
+					<thead><tr><th>${t(L, 'time')}</th><th>${t(L, 'operation')}</th>${several ? html`<th class="path">${t(L, 'path')}</th>` : nothing}<th>${t(L, 'duration')}</th><th class="n spans">${t(L, 'spans')}</th><th class="n">${t(L, 'status')}</th></tr></thead>
 					<tbody>${list.map(x => html`<tr class="row" @click=${() => this.open(x.traceId)} title=${x.traceId}>
 						<td class="mono time">${clockOf(x.startMs).split('.')[0]}<span class="ms">.${clockOf(x.startMs).split('.')[1] ?? ''}</span></td>
-						<td><b>${x.rootName || '—'}</b> <span class="muted">${x.rootService}</span></td>
+						<td><b>${x.rootName || '—'}</b> ${several ? nothing : html`<span class="muted">${x.rootService}</span>`}</td>
+						${several ? html`<td class="path">${this.path(x)}</td>` : nothing}
 						<td><div class="dur"><div class="track"><span class=${x.errors ? 'err' : ''} style="width:${Math.max(1, x.durationMs / max * 100).toFixed(1)}%"></span></div><b>${formatDuration(x.durationMs)}</b></div></td>
 						<td class="n spans">${x.spans}</td>
 						<td class="n">${x.errors ? html`<span class="badge">${x.errors} ${t(L, 'errorsShort')}</span>` : html`<span class="ok" title="OK"></span>`}</td>
@@ -212,8 +282,12 @@ export class OvTraces extends LitElement {
 		const t0 = Math.min(...trace.spans.map(s => s.startMs))
 		const t1 = Math.max(...trace.spans.map(s => s.startMs + s.durationMs))
 		const total = Math.max(t1 - t0, 0.001)
-		const services = [...new Set(trace.spans.map(s => s.service))]
-		const color = (svc: string) => seriesColor(services.indexOf(svc))
+		// the one that calls another without spans is seen as that one: it is who takes that time
+		const who = (s: Span) => s.to?.name ?? s.service
+		const calls = trace.calls ?? []
+		const services = [...new Set([...calls.flatMap(c => [c.from.name, c.to.name]), ...trace.spans.map(s => s.service)])].filter(s => !!s) as string[]
+		// as in the list it comes from
+		const color = colorsOf([...this.together?.calls ?? [], ...calls], services)
 		const errors = trace.spans.filter(s => s.error).length
 		const root = rows[0]?.span
 		const pct = (v: number) => `${(v / total * 100).toFixed(3)}%`
@@ -235,6 +309,8 @@ export class OvTraces extends LitElement {
 				<span>${t(L, 'started')} <b>${new Date(t0).toLocaleString()}</b></span>
 				<span>trace <b class="mono">${trace.traceId}</b></span>
 			</div>
+			${calls.length ? html`<section class="calls"><ov-calls .calls=${calls} .lang=${L} .colorOf=${color}
+				@ov-select=${(e: CustomEvent) => this.dispatchEvent(new CustomEvent('ov-select', { detail: e.detail }))}></ov-calls></section>` : nothing}
 			<div class="services">${services.map(s => html`<span><i style="background:${color(s)}"></i>${s}</span>`)}</div>
 			<div class="wf">
 				<div class="scale"><div>${t(L, 'operation')}</div><div class="ticks">${[0, 0.25, 0.5, 0.75, 1].map(f => html`<span>${formatDuration(total * f)}</span>`)}</div></div>
@@ -245,11 +321,11 @@ export class OvTraces extends LitElement {
 					const after = right / total < 0.8
 					const inside = !after && span.durationMs / total > 0.18
 					return html`<div class="span ${span === this.span ? 'on' : ''}" @click=${() => { this.span = span === this.span ? undefined : span }}>
-						<div class="label" style="padding-left:${8 + depth * 14}px" title="${span.service} · ${span.name}">
-							${span.error ? html`<span class="badge">!</span> ` : nothing}${span.name}<span class="svc">${span.service}</span>${span.kind ? html`<span class="kind">${span.kind}</span>` : nothing}
+						<div class="label" style="padding-left:${8 + depth * 14}px" title="${span.service}${span.to?.name ? ` → ${span.to.name}` : ''} · ${span.name}">
+							${span.error ? html`<span class="badge">!</span> ` : nothing}${span.name}<span class="svc">${span.service}${span.to?.name ? html` → <b>${span.to.name}</b>` : nothing}</span>${span.kind ? html`<span class="kind">${span.kind}</span>` : nothing}
 						</div>
 						<div class="lane">
-							<div class="b ${span.error ? 'err' : ''}" style="left:${pct(left)};width:${pct(span.durationMs)};background:${color(span.service)}"></div>
+							<div class="b ${span.error ? 'err' : ''}" style="left:${pct(left)};width:${pct(span.durationMs)};background:${color(who(span))}"></div>
 							<span class="t ${inside ? 'in' : ''}" style=${after ? `left:calc(${pct(right)} + 6px)` : inside ? `right:calc(${pct(total - right)} + 6px)` : `right:calc(${pct(total - left)} + 6px)`}>${formatDuration(span.durationMs)}</span>
 						</div>
 					</div>`

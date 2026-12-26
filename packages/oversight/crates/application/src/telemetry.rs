@@ -16,9 +16,10 @@ use serde_json::{Map, Value};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
     LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector, Series,
-    TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary,
+    TelemetryFactory, TelemetryLog, TraceQuery, TraceSource, TraceSummary,
 };
 use crate::status::Caller;
+use crate::traces::{Directory, Traced, TracedSummary, Traces, together};
 
 /// The telemetry factories by adapter name (§9.3).
 #[derive(Default)]
@@ -49,6 +50,7 @@ pub struct Sources {
 
 pub struct Telemetry {
     catalog: Catalog,
+    directory: Directory,
     logs: BTreeMap<String, Box<dyn LogSource>>,
     metrics: BTreeMap<String, Box<dyn MetricSource>>,
     traces: BTreeMap<String, Box<dyn TraceSource>>,
@@ -68,10 +70,14 @@ pub struct TraceFilter {
     pub min_duration_ms: Option<u64>,
     pub operation: Option<String>,
     pub skip_health: bool,
+    /// Only the ones where a service calls another ([`Telemetry::traces_of`]).
+    pub between: bool,
 }
 
 /// The most traces one search answers.
 const MAX_TRACES: u32 = 200;
+/// How many traces are read whole at once.
+const TRACES_AT_ONCE: usize = 8;
 /// The most services one comparison asks for.
 const MAX_COMPARED: usize = 60;
 
@@ -177,6 +183,7 @@ impl Telemetry {
         }
         (
             Self {
+                directory: Directory::new(&scenario.catalog),
                 catalog: scenario.catalog.clone(),
                 logs,
                 metrics,
@@ -324,7 +331,7 @@ impl Telemetry {
     }
 
     /// One trace, whole, from the default traces source.
-    pub fn trace(&self, trace_id: &str, caller: &Caller) -> AppResult<Trace> {
+    pub fn trace(&self, trace_id: &str, caller: &Caller) -> AppResult<Traced> {
         may(caller)?;
         let id = trace_id.to_ascii_lowercase();
         if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -341,7 +348,69 @@ impl Telemetry {
             .traces
             .get(&name)
             .ok_or_else(|| unsupported("traces", &name))?;
-        source.trace(&id)
+        source.trace(&id).map(|t| self.directory.read(t))
+    }
+
+    /// The latest traces any of these services took part in, each with who calls whom in it; and the calls of all, together.
+    /// The services are asked in parallel, each to its own source; the one that can't answer is told, never fails the rest.
+    pub fn traces_of(
+        &self,
+        ids: &[String],
+        since_secs: u64,
+        limit: u32,
+        filter: &TraceFilter,
+        caller: &Caller,
+    ) -> AppResult<Traces> {
+        may(caller)?;
+        few(ids)?;
+        let limit = limit.clamp(1, MAX_TRACES);
+        // some of the found ones are left out later
+        let asked = if filter.between { MAX_TRACES } else { limit };
+        let (found, errors) = each(ids, |id| {
+            self.traces(id, since_secs, asked, filter.clone(), caller)
+        });
+        let mut found: Vec<TraceSummary> = found.into_iter().flat_map(|(_, list)| list).collect();
+        // one that several took part in is one
+        found.sort_by(|a, b| {
+            let by_id = a.trace_id.cmp(&b.trace_id);
+            by_id.then(b.spans.cmp(&a.spans))
+        });
+        found.dedup_by(|a, b| a.trace_id == b.trace_id);
+        found.sort_by(|a, b| b.start_ms.total_cmp(&a.start_ms));
+        let mut traces: Vec<TracedSummary> = vec![];
+        for some in found.chunks(TRACES_AT_ONCE) {
+            let read = std::thread::scope(|scope| {
+                let handles: Vec<_> = some
+                    .iter()
+                    .map(|t| scope.spawn(move || self.traced(t, caller)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .filter_map(|h| h.join().ok())
+                    .collect::<Vec<_>>()
+            });
+            traces.extend(read.into_iter().filter(|t| !filter.between || t.between()));
+            if traces.len() >= limit as usize {
+                break;
+            }
+        }
+        traces.truncate(limit as usize);
+        Ok(Traces {
+            calls: together(traces.iter()),
+            traces,
+            errors,
+        })
+    }
+
+    /// One that was found, read whole. If it can't be, it is told as it was found.
+    fn traced(&self, found: &TraceSummary, caller: &Caller) -> TracedSummary {
+        match self.trace(&found.trace_id, caller) {
+            Ok(t) => t.summary(found.clone()),
+            Err(_) => TracedSummary {
+                summary: found.clone(),
+                calls: vec![],
+            },
+        }
     }
 
     /// The presets a service's metrics source answers.
@@ -397,38 +466,19 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Compared> {
         may(caller)?;
-        if ids.len() > MAX_COMPARED {
-            return Err(AppError::Invalid(format!(
-                "at most {MAX_COMPARED} services at once"
-            )));
-        }
-        let answers: Vec<(String, AppResult<Vec<Series>>)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = ids
-                .iter()
-                .map(|id| {
-                    scope.spawn(move || {
-                        (
-                            id.clone(),
-                            self.metrics(id, preset, range_secs, step_secs, caller),
-                        )
-                    })
-                })
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        few(ids)?;
+        let (answers, errors) = each(ids, |id| {
+            self.metrics(id, preset, range_secs, step_secs, caller)
         });
-        let mut series = vec![];
-        let mut errors = BTreeMap::new();
-        for (id, answer) in answers {
-            match answer {
-                Ok(list) => series.extend(list.into_iter().map(|mut s| {
+        let series = answers
+            .into_iter()
+            .flat_map(|(id, list)| {
+                list.into_iter().map(move |mut s| {
                     s.labels.insert("service".into(), id.clone());
                     s
-                })),
-                Err(e) => {
-                    errors.insert(id, e.to_string());
-                }
-            }
-        }
+                })
+            })
+            .collect();
         Ok((series, errors))
     }
 
@@ -500,6 +550,40 @@ fn window(range_secs: u64, step_secs: Option<u64>) -> (u64, u64) {
         .max(range.div_ceil(MAX_POINTS))
         .max(15);
     (range, step)
+}
+
+fn few(ids: &[String]) -> AppResult<()> {
+    if ids.len() > MAX_COMPARED {
+        return Err(AppError::Invalid(format!(
+            "at most {MAX_COMPARED} services at once"
+        )));
+    }
+    Ok(())
+}
+
+/// Asks of each service at the same time: what each one answered, and why the others couldn't.
+fn each<T: Send>(
+    ids: &[String],
+    ask: impl Fn(&str) -> AppResult<T> + Sync,
+) -> (Vec<(String, T)>, BTreeMap<String, String>) {
+    let ask = &ask;
+    let answers: Vec<(String, AppResult<T>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ids
+            .iter()
+            .map(|id| scope.spawn(move || (id.clone(), ask(id))))
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    let (mut out, mut errors) = (vec![], BTreeMap::new());
+    for (id, answer) in answers {
+        match answer {
+            Ok(v) => out.push((id, v)),
+            Err(e) => {
+                errors.insert(id, e.to_string());
+            }
+        }
+    }
+    (out, errors)
 }
 
 fn may(caller: &Caller) -> AppResult<()> {

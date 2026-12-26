@@ -436,3 +436,182 @@ fn a_service_is_looked_for_with_its_placeholders_resolved() {
     assert_eq!(label("service.namespace"), "main-t1");
     assert_eq!(label("x"), "{{other}}");
 }
+
+/// `web` is in both sources, `db` only in `two`, and `other` in none.
+fn mixed() -> (Oversight, FakeFactory, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("scenario.yaml");
+    std::fs::write(
+        &file,
+        "version: 1
+instance: { name: t, site: main }
+domain:
+  services:
+    - { name: web, relations: [{ to: db, required: true }, { to: other, required: true }] }
+    - { name: db }
+    - { name: other }
+infrastructure:
+  sources:
+    - { name: one, adapter: fake, mapping: { services: { web: web-one } } }
+    - { name: two, adapter: fake, mapping: { services: { web: web-two, db: db } } }
+",
+    )
+    .unwrap();
+    let sc = oversight_config::load_with(&file, &oversight_config::Options::default(), &|_| None)
+        .unwrap()
+        .scenario;
+    let fake = FakeFactory::default();
+    let registry = Registry::default().with(Box::new(fake.clone()));
+    let s = Oversight::new(
+        sc,
+        &registry,
+        Box::new(MemoryStateStore::default()),
+        Box::new(AllDevices),
+        false,
+    )
+    .unwrap();
+    (s, fake, dir)
+}
+
+#[test]
+fn a_service_in_several_sources_is_one_with_its_instances_in_each() {
+    let (s, fake, _d) = mixed();
+    let web = s.service("web", &Caller::local()).unwrap();
+    assert_eq!(web.workload.state, State::Running);
+    assert_eq!(web.workload.replicas.ready, 2);
+    let at: Vec<_> = web.instances.iter().map(|i| i.source.as_deref()).collect();
+    assert_eq!(at, [Some("one"), Some("two")]);
+    let sources: Vec<_> = web.sources.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(sources, ["one", "two"]);
+
+    // what is asked of it is asked in each one, by its name there
+    s.restart("web", &Caller::local()).unwrap();
+    let log = |name: &str| fake.world(name).unwrap().lock().unwrap().log.clone();
+    assert_eq!(log("one"), ["restart web-one"]);
+    assert_eq!(log("two"), ["restart web-two"]);
+
+    // gone from one of them, it isn't whole
+    fake.world("one")
+        .unwrap()
+        .lock()
+        .unwrap()
+        .workloads
+        .remove("web-one");
+    assert_eq!(state_of(&s, "web"), State::Degraded);
+}
+
+#[test]
+fn a_service_of_no_source_isnt_in_the_stage_nor_waited_for() {
+    let (s, _fake, _d) = mixed();
+    let other = s.service("other", &Caller::local()).unwrap();
+    assert!(!other.in_stage);
+    assert_eq!(
+        s.status(&Caller::local()).state,
+        oversight_application::InstanceState::Running
+    );
+    assert_eq!(state_of(&s, "web"), State::Running);
+    assert!(s.start("other", &Caller::local()).is_err());
+}
+
+/// Two traces: `t1`, of `web` that calls `db`; `t2`, of `db` alone. Each service finds the ones it is in.
+struct TwoTraces;
+impl oversight_application::TraceSource for TwoTraces {
+    fn search(
+        &self,
+        q: &oversight_application::TraceQuery,
+    ) -> oversight_application::AppResult<Vec<oversight_application::TraceSummary>> {
+        let found = |id: &str, start_ms| oversight_application::TraceSummary {
+            trace_id: id.into(),
+            start_ms,
+            ..Default::default()
+        };
+        match q.selector.attributes["service.name"].as_str() {
+            "web" => Ok(vec![found("a1", 1.0)]),
+            "db" => Ok(vec![found("a1", 1.0), found("a2", 2.0)]),
+            _ => Err(AppError::Platform("down".into())),
+        }
+    }
+    fn trace(&self, id: &str) -> oversight_application::AppResult<oversight_application::Trace> {
+        let span = |id: &str, parent: Option<&str>, service: &str, kind: &str| {
+            oversight_application::Span {
+                span_id: id.into(),
+                parent_id: parent.map(str::to_owned),
+                service: service.into(),
+                kind: kind.into(),
+                duration_ms: 3.0,
+                ..Default::default()
+            }
+        };
+        let answer = span("2", Some("1"), "db", "server");
+        let spans = if id == "a1" {
+            vec![span("1", None, "web", "client"), answer]
+        } else {
+            vec![answer]
+        };
+        Ok(oversight_application::Trace {
+            trace_id: id.into(),
+            spans,
+        })
+    }
+}
+struct TwoTracesFactory;
+impl oversight_application::TelemetryFactory for TwoTracesFactory {
+    fn adapter(&self) -> &'static str {
+        "tempo"
+    }
+    fn traces(
+        &self,
+        _: &str,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<Result<Box<dyn oversight_application::TraceSource>, String>> {
+        Some(Ok(Box::new(TwoTraces)))
+    }
+}
+
+#[test]
+fn the_traces_of_several_services_are_told_once_with_who_calls_whom() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("scenario.yaml");
+    std::fs::write(
+        &file,
+        "version: 1
+instance: { name: t, site: main }
+domain: { services: [{ name: web }, { name: db }, { name: other }] }
+infrastructure:
+  sources: [{ name: one, adapter: fake }]
+  observability: { traces: { adapter: tempo } }
+",
+    )
+    .unwrap();
+    let sc = oversight_config::load_with(&file, &oversight_config::Options::default(), &|_| None)
+        .unwrap()
+        .scenario;
+    let registry =
+        oversight_application::TelemetryRegistry::default().with(Box::new(TwoTracesFactory));
+    let (telemetry, _) = oversight_application::Telemetry::new(&sc, &registry);
+    let of = |between: bool, caller: &Caller| {
+        let ids = ["main/web", "main/db", "main/other"].map(str::to_owned);
+        let filter = oversight_application::TraceFilter {
+            between,
+            ..Default::default()
+        };
+        telemetry.traces_of(&ids, 60, 10, &filter, caller)
+    };
+    let ids = |t: &oversight_application::Traces| -> Vec<String> {
+        let id = |x: &oversight_application::TracedSummary| x.summary.trace_id.clone();
+        t.traces.iter().map(id).collect()
+    };
+    let all = of(false, &Caller::local()).unwrap();
+    assert_eq!(ids(&all), ["a2", "a1"]);
+    assert_eq!(all.errors.keys().collect::<Vec<_>>(), ["main/other"]);
+    let between = of(true, &Caller::local()).unwrap();
+    assert_eq!(ids(&between), ["a1"]);
+    let call = &between.calls[0];
+    assert_eq!(call.from.id.as_deref(), Some("main/web"));
+    assert_eq!(call.to.id.as_deref(), Some("main/db"));
+    assert_eq!((between.calls.len(), call.count), (1, 1));
+    assert!(matches!(
+        of(true, &Caller::remote(&["read"])),
+        Err(AppError::Forbidden(_))
+    ));
+}

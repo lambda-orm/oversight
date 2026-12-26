@@ -9,7 +9,7 @@ pub mod view;
 
 pub use catalog::{
     About, Catalog, Endpoint, Health, Layer, License, Node, NodeKind, Order, Placement, PortNote,
-    Relation, RelationKind, Requires, Scale, Service, Site, VolumeTarget, VolumeUse, place,
+    Relation, RelationKind, Requires, Run, Scale, Service, Site, VolumeTarget, VolumeUse, place,
 };
 pub use id::NodeId;
 pub use state::{State, aggregate};

@@ -101,7 +101,7 @@ services:
       # how each view is drawn is saved in its file
       - ./oversight/views:/etc/oversight/lab/views
       # and what runs the services, when it is saved from the IDE
-      - ./oversight/deploy:/etc/oversight/lab/deploy
+      - ./oversight/sources:/etc/oversight/lab/sources
       - /var/run/docker.sock:/var/run/docker.sock
     # the desired state lives as long as the container; the layout of the diagrams stays in oversight/views
     tmpfs: ["/var/lib/oversight:mode=1777"]

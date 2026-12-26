@@ -8,7 +8,7 @@ use super::{
 use crate::serve::{decode, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 13] = [
     "telemetry_whoami",
     "telemetry_guide",
     "telemetry_sources",
@@ -18,6 +18,7 @@ pub const NAMES: [&str; 12] = [
     "metrics_query",
     "metrics_compare",
     "traces_search",
+    "traces_between",
     "trace_get",
     "host_metrics_presets",
     "host_metrics_query",
@@ -265,14 +266,36 @@ impl Server for TelemetryMcp<'_> {
                 json!({ "service": service, "errors": true, "skipHealth": true }),
             ),
             reads(
+                "traces_between",
+                "Traces between services",
+                "Who calls whom: the latest traces that go from one service to another, newest first, each with its calls (`from`, `to`, count, errors, totalMs, maxMs), and `calls`, the ones of all together. A database or another's API is told by its address, with an `id` if it is a service of the domain. A `from` without a name is somebody that sent no span.",
+                json!({
+                    "services": list("The ids of the services (60 at most)", "string"),
+                    "since": range(),
+                    "limit": integer("The most traces (20; 200 at most)"),
+                    "errors": flag("Only the ones with an error"),
+                    "minDurationMs": integer("Only the ones at least this long, in ms"),
+                    "operation": text("Only the ones with a span whose name has this text"),
+                    "skipHealth": flag("Without the health checks")
+                }),
+                &["services"],
+                json!({
+                    "traces": list("traceId, rootService, rootName, startMs, durationMs, spans, errors, calls", "object"),
+                    "calls": list("from, to, count, errors, totalMs, maxMs", "object"),
+                    "errors": map("Service → why its traces couldn't be read")
+                }),
+                json!({ "services": [service], "skipHealth": true }),
+            ),
+            reads(
                 "trace_get",
                 "A trace",
-                "One trace, whole: its spans by start, each with its parent, service, name, kind, duration, error and attributes.",
+                "One trace, whole: its spans by start, each with its parent, service, name, kind, duration, error and attributes; and who calls whom in it.",
                 json!({ "traceId": text("Its id, in hex (traces_search and logs_search give it)") }),
                 &["traceId"],
                 json!({
                     "traceId": text("Its id"),
-                    "spans": list("spanId, parentId, service, name, kind, startMs, durationMs, error, statusMessage, attributes", "object")
+                    "spans": list("spanId, parentId, service, name, kind, startMs, durationMs, error, statusMessage, attributes, serviceId, to", "object"),
+                    "calls": list("from, to, count, errors, totalMs, maxMs", "object")
                 }),
                 json!({ "traceId": "4bf92f3577b34da6a3ce929d0e0e4736" }),
             ),
@@ -312,6 +335,13 @@ impl Server for TelemetryMcp<'_> {
         // required by the tools that ask for a metric
         let preset = args.text("preset").unwrap_or_default();
         let shown = |s: Vec<Series>| summarized(&s, args.flag("points"));
+        let filter = |between: bool| TraceFilter {
+            errors_only: args.flag("errors"),
+            min_duration_ms: args.number("minDurationMs"),
+            operation: args.text("operation").map(str::to_owned),
+            skip_health: args.flag("skipHealth"),
+            between,
+        };
         match tool {
             "telemetry_whoami" => Ok(json!({
                 "permissions": caller.permissions,
@@ -353,15 +383,19 @@ impl Server for TelemetryMcp<'_> {
                     service()?,
                     since,
                     args.count("limit", 20),
-                    TraceFilter {
-                        errors_only: args.flag("errors"),
-                        min_duration_ms: args.number("minDurationMs"),
-                        operation: args.text("operation").map(str::to_owned),
-                        skip_health: args.flag("skipHealth"),
-                    },
+                    filter(false),
                     caller,
                 )
                 .map(|l| json!({ "traces": l })),
+            "traces_between" => t
+                .traces_of(
+                    &args.texts("services"),
+                    since,
+                    args.count("limit", 20),
+                    &filter(true),
+                    caller,
+                )
+                .and_then(|t| to_json(&t)),
             "trace_get" => t
                 .trace(args.needed("traceId")?, caller)
                 .and_then(|t| to_json(&t)),
@@ -492,7 +526,7 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        crate::ops::build(&path).unwrap().0
+        crate::ops::build(&path, None).ok().unwrap().0.telemetry
     }
 
     #[test]

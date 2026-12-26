@@ -1,6 +1,6 @@
 # Telegraf + InfluxDB 3 + Grafana (§7): Telegraf's `opentelemetry` input (its schema prometheus-v1, the default) writes into
 # InfluxDB what an OpenTelemetry Collector or the services send. InfluxDB 3 Core: MIT/Apache-2.0; Grafana: AGPL-3.0
-# (unmodified, §7.4).
+# (unmodified, §7.5).
 infrastructure:
   observability:
     logs:

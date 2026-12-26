@@ -87,6 +87,7 @@ fn instances(name: &str, n: u32) -> Vec<Instance> {
             id: format!("{name}-{i}"),
             name: format!("{name}-{i}"),
             state: "running".into(),
+            source: None,
             health: Some("healthy".into()),
             restarts: 0,
             host: Some("fake-host".into()),

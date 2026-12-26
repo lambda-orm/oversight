@@ -117,8 +117,8 @@ export class OvStatus extends LitElement {
 		const select = () => this.dispatchEvent(new CustomEvent('ov-select', { detail: s }))
 		return html`<tr class="row ${s.id === this.selected ? 'picked' : ''}" @click=${select}>
 			<td><div class="id">${s.id}</div><div class="muted">${textOf(s.description, this.lang)}</div></td>
-			<td class="fit"><span class="chip">${this.dot(s.workload.state)}${t(this.lang, s.workload.state)}</span>
-				${s.supervised ? nothing : html` <span class="muted">(${t(this.lang, 'remote')})</span>`}</td>
+			<td class="fit">${s.inStage === false ? html`<span class="muted">${t(this.lang, 'notInStage')}</span>` : html`<span class="chip">${this.dot(s.workload.state)}${t(this.lang, s.workload.state)}</span>
+				${s.supervised ? nothing : html` <span class="muted">(${t(this.lang, 'remote')})</span>`}`}</td>
 			<td class="fit">${s.supervised ? `${s.workload.replicas.ready}/${s.workload.replicas.current}` : '—'}</td>
 			<td class="fit">${s.criticality ? html`<span class="chip">${s.criticality}</span>` : nothing}</td>
 			<td>${needs.length ? html`<span class="needs">${t(this.lang, 'needs')}: ${needs.join(', ')}</span>` : nothing}</td>

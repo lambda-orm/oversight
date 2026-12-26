@@ -7,14 +7,15 @@ import { COLORS, createClient, createOpsClient, type OvToolbar } from '@lambdaor
 import { html, nothing, render, type TemplateResult } from 'lit'
 import { repeat } from 'lit/directives/repeat.js'
 import './app.css'
-import './deploy-tool.ts'
 import { type Connection, forget, loadConnections, saveConnections, setToken, tokenOf } from './connections.ts'
 import { icon } from './icons.ts'
 import './open-service.ts'
+import './source-page.ts'
 import type { OpenService } from './open-service.ts'
-import { viaProxy } from './proxy.ts'
+import { ofStage, viaProxy } from './proxy.ts'
 import { close, open, restored, type Tabs } from './tabs.ts'
-import { entriesOf } from './transport.ts'
+import type { ServiceStatus, Text } from '@lambdaorm/oversight-ui'
+import { entriesOf, PROTOCOL } from './transport.ts'
 import { type Lang, t, type TextKey } from './texts.ts'
 import { type Data, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
 
@@ -39,7 +40,10 @@ const root = document.getElementById('root')!
 const L = () => prefs.lang
 const tr = (key: TextKey) => t(prefs.lang, key)
 const connection = (id: string) => connections.find(c => c.id === id)
-const client = (c: Connection) => createClient(viaProxy(c.url), () => tokenOf(c))
+/** The addresses of a connection, of its stage */
+const apiOf = (c: Connection) => ofStage(viaProxy(c.url), c.stage)
+const opsOf = (c: Connection) => c.opsUrl ? ofStage(viaProxy(c.opsUrl), c.stage) : ''
+const client = (c: Connection) => createClient(apiOf(c), () => tokenOf(c))
 
 // ---- what there is
 
@@ -97,23 +101,25 @@ const leave = (gone: (target: Target) => boolean) => {
 
 const make = (target: Target): HTMLElement => {
 	const c = connection(target.conn)!
-	const common = { lang: L(), getToken: () => tokenOf(c), api: viaProxy(c.url), opsApi: c.opsUrl ? viaProxy(c.opsUrl) : '' }
+	const common = { lang: L(), getToken: () => tokenOf(c), api: apiOf(c), opsApi: opsOf(c) }
 	const go = (id: string) => show({ conn: c.id, kind: 'service', id })
 	switch (target.kind) {
 		case 'services':
-			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history'] })
+			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history', 'traces'] })
 		case 'view':
-			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history'], tab: 'diagram', view: target.id, pinned: true })
+			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history', 'traces'], tab: 'diagram', view: target.id, pinned: true })
 		case 'service': {
-			const node = Object.assign(document.createElement('ov-node'), common, { serviceId: target.id })
+			const node = Object.assign(document.createElement('ov-node'), common, { serviceId: target.id,
+				entries: (s: ServiceStatus) => entriesOf(s).map(e => ({ name: e.name, protocol: PROTOCOL[e.protocol], url: e.url })) })
 			node.addEventListener('ov-select', e => go((e as CustomEvent<{ id: string }>).detail.id))
 			node.addEventListener('ov-action', () => readAll(c))
+			node.addEventListener('ov-open', e => show({ conn: c.id, kind: 'open', id: `${target.id}#${(e as CustomEvent<{ name: string }>).detail.name}` }))
 			return node
 		}
 		case 'hosts': case 'host':
 			return Object.assign(document.createElement('ov-hosts'), common, target.kind === 'host' ? { host: target.id } : {})
-		case 'deployTool': {
-			const page = Object.assign(document.createElement('ov-deploy-tool'), { lang: L(), api: common.api, getToken: common.getToken })
+		case 'source': {
+			const page = Object.assign(document.createElement('ov-source'), { lang: L(), api: common.api, getToken: common.getToken, name: target.id })
 			page.addEventListener('ov-saved', () => readAll(c))
 			return page
 		}
@@ -157,8 +163,12 @@ const place = (main: HTMLElement, bar: OvToolbar) => {
 		page.load?.()
 	}
 	if (page.classList.contains('info')) render(info(target), page)
+	// its status may come after the tab, restored
+	if (target.kind === 'source') Object.assign(page, { services: serviceNames(target.conn) })
 	if (target.kind === 'open') (page as unknown as OpenService).entry ??= entryOf(target)
 }
+
+const serviceNames = (conn: string) => (data[conn]?.status?.services ?? []).map(s => s.name).sort((a, b) => a.localeCompare(b))
 
 /** Where the service of a tab answers, once its state is known: what the person wrote since stays */
 const entryOf = (target: Target) => {
@@ -184,7 +194,7 @@ const signalTest = (target: Target, signal: 'logs' | 'metrics' | 'traces', name:
 	const run = async () => {
 		const set = (value: Tested) => { tested.set(keyOf(target), value); refreshPages(target.conn) }
 		set('busy')
-		try { set(await createOpsClient(viaProxy(c.opsUrl!), () => tokenOf(c)).test(signal, name)) } catch (e) { set({ ok: false, error: (e as Error).message, found: 0, ms: 0 }) }
+		try { set(await createOpsClient(opsOf(c), () => tokenOf(c)).test(signal, name)) } catch (e) { set({ ok: false, error: (e as Error).message, found: 0, ms: 0 }) }
 	}
 	return html`<p><button type="button" ?disabled=${last === 'busy'} @click=${run}>${tr(last === 'busy' ? 'testing' : 'test')}</button></p>
 		${!last || last === 'busy' ? nothing : html`<div class="result ${last.ok ? '' : 'bad'}" role=${last.ok ? 'status' : 'alert'}><strong>${tr(last.ok ? 'answers' : 'notReached')}</strong>${last.ok ? html` · ${last.ms} ms${last.found ? nothing : html`<p class="muted">${tr('found')}: 0</p>`}` : html`<p>${last.error}</p>`}</div>`}`
@@ -242,7 +252,7 @@ const askConnection = (c?: Connection) => dialog(tr(c ? 'editConnection' : 'newC
 			}
 		}
 		const token = field('token').value || (c ? tokenOf(c) ?? '' : '')
-		const next: Connection = { id: c?.id ?? crypto.randomUUID(), name: field('name').value.trim(), url: field('url').value.trim(), opsUrl: field('ops').value.trim() || undefined, remember: field('remember').checked }
+		const next: Connection = { id: c?.id ?? crypto.randomUUID(), name: field('name').value.trim(), url: field('url').value.trim(), opsUrl: field('ops').value.trim() || undefined, stage: field('stage').value || undefined, remember: field('remember').checked }
 		connections = c ? connections.map(x => x.id === c.id ? next : x) : [...connections, next]
 		saveConnections(connections)
 		setToken(next, token)
@@ -255,11 +265,26 @@ const askConnection = (c?: Connection) => dialog(tr(c ? 'editConnection' : 'newC
 	}
 	const input = (name: string, label: TextKey, hint: TextKey | undefined, value: string, more: { type?: string, required?: boolean } = {}) => html`<label>${tr(label)}
 		<input name=${name} type=${more.type ?? 'text'} ?required=${more.required} .value=${value} autocomplete="off" spellcheck="false">${hint ? html`<small>${tr(hint)}</small>` : nothing}</label>`
-	return html`<form @submit=${submit}>
+	const stages = document.createElement('select')
+	stages.name = 'stage'
+	const fill = (all: { name: string, title: Text, default: boolean }[]) => render(html`<option value="" ?selected=${!c?.stage}>${tr('defaultStage')}${all.filter(s => s.default).map(s => ` (${s.name})`)}</option>
+		${all.filter(s => !s.default).map(s => html`<option value=${s.name} ?selected=${s.name === c?.stage}>${s.name}${words(s.title, L()) === s.name ? nothing : ` · ${words(s.title, L())}`}</option>`)}`, stages)
+	/** The stages of what is written, as soon as it answers */
+	const ask = async (form?: HTMLFormElement | null) => {
+		const value = (name: string) => (form?.elements.namedItem(name) as HTMLInputElement | null)?.value.trim()
+		try {
+			const token = value('token') || (c && tokenOf(c))
+			fill(await createClient(viaProxy(value('url') || c?.url || ''), () => token || undefined).stages() ?? [])
+		} catch { /* it is told when it is opened */ }
+	}
+	fill(c?.stage ? [{ name: c.stage, title: c.stage, default: false }] : [])
+	if (c) ask()
+	return html`<form @submit=${submit} @change=${(e: Event) => { if (['url', 'token'].includes((e.target as HTMLInputElement).name)) ask((e.currentTarget as HTMLFormElement)) }}>
 		${input('name', 'name', undefined, c?.name ?? '', { required: true })}
 		${input('url', 'url', 'urlHint', c?.url ?? '', { type: 'url', required: true })}
 		${input('ops', 'opsUrl', 'opsHint', c?.opsUrl ?? '', { type: 'url' })}
 		${input('token', 'token', c && tokenOf(c) ? 'tokenKept' : 'tokenHint', '', { type: 'password' })}
+		<label>${tr('stage')}${stages}<small>${tr('stageHint')}</small></label>
 		<label class="check"><input name="remember" type="checkbox" .checked=${c?.remember ?? false}>${tr('remember')}</label>
 		<footer><button type="button" @click=${done}>${tr('cancel')}</button><button class="primary">${tr(c ? 'save' : 'add')}</button></footer></form>`
 })
@@ -329,7 +354,7 @@ const card = (c: Connection) => {
 	const toggle = () => { fold(c.id, isOpen); if (!isOpen) readAll(c) }
 	return html`<section class="connection">
 		<header><button type="button" class="head" aria-expanded=${String(isOpen)} title=${c.url} @click=${toggle}><span class="chevron ${isOpen ? 'open' : ''}">${icon('chevron', 14)}</span>
-			<span class="icon accent">${icon('connection', 15)}</span><strong>${c.name}</strong><small>${c.url}</small></button>
+			<span class="icon accent">${icon('connection', 15)}</span><strong>${c.name}</strong><small>${c.stage ? `${c.stage} · ` : ''}${c.url}</small></button>
 			${small('edit', 'editConnection', () => askConnection(c))}${small('trash', 'remove', () => askRemove(c))}${small('refresh', 'refresh', () => readAll(c))}</header>
 		${!isOpen ? nothing : html`${d.error ? html`<p class="error" role="alert">${d.error}</p>` : nothing}
 			${d.status ? html`<div role="tree" aria-label=${c.name}>${repeat(visible(rowsOf(c.id), folded), x => x.row.key, treeRow(c.id))}</div>` : d.error ? nothing : html`<p class="muted">${tr('loading')}</p>`}`}

@@ -1,6 +1,7 @@
 # An in-memory platform for tests and demos (A0): every supervised service exists and runs, unless the state file
 # (a JSON of workloads, optional) says otherwise. Control changes only that memory.
 infrastructure:
-  deployTool:
-    adapter: fake
-    state: ${fakeState:}
+  sources:
+    fake:
+      adapter: fake
+      state: ${fakeState:}

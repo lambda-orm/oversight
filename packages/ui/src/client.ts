@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { AllStats, Definition, DeployTool, DeployToolConfig, DeployToolTest, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout, View } from './types.ts'
+import type { AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, Topology, Trace, Traces, TraceSummary, TopologyLayout, View } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -71,17 +71,22 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 			if (e.status === 404) return [] as View[]
 			throw e
 		}),
-		/** The deploy tool, where each signal is, the networks and the volumes; undefined, of an oversight that doesn't tell them (before 0.8) */
+		/** The stage, its sources, where each signal is, the networks and the volumes; undefined, of an oversight that doesn't tell them (before 0.8) */
 		definition: (signal?: AbortSignal) => call<Definition>('GET', '/v1/definition', signal).then(d => d as Definition | undefined, (e: OversightError) => {
 			if (e.status === 404) return undefined
 			throw e
 		}),
-		/** What runs the services, as written: needs `admin` (oversight 0.8.0) */
-		deployTool: (signal?: AbortSignal) => call<DeployToolConfig>('GET', '/v1/config/deploy-tool', signal),
-		/** Tries a deploy tool, saved or not */
-		testDeployTool: (tool: DeployTool) => call<DeployToolTest>('POST', '/v1/config/deploy-tool/test', undefined, tool),
+		/** The stages this credential may read; undefined, of an oversight without them (before 0.8). Another one is asked with `/stages/{name}` after the address */
+		stages: (signal?: AbortSignal) => call<{ stages: StageInfo[] }>('GET', '/v1/stages', signal).then(r => r.stages as StageInfo[] | undefined, (e: OversightError) => {
+			if (e.status === 404) return undefined
+			throw e
+		}),
+		/** A source as written: needs `admin` in every stage (oversight 0.8.0) */
+		source: (name: string, signal?: AbortSignal) => call<SourceConfig>('GET', `/v1/config/sources/${segment(name)}`, signal),
+		/** Tries a source, saved or not */
+		testSource: (name: string, source: Source) => call<SourceTest>('POST', `/v1/config/sources/${segment(name)}/test`, undefined, source),
 		/** Saves it, and oversight supervises with it at once */
-		saveDeployTool: (tool: DeployTool) => call<{ ok: boolean }>('PUT', '/v1/config/deploy-tool', undefined, tool),
+		saveSource: (name: string, source: Source) => call<{ ok: boolean }>('PUT', `/v1/config/sources/${segment(name)}`, undefined, source),
 		/** A view's saved layout of the graph (null: none, laid out automatically) */
 		layout: (view: string, signal?: AbortSignal) =>
 			call<{ layout: TopologyLayout | null }>('GET', `/v1/layouts/${encodeURIComponent(view)}`, signal).then(r => r.layout),
@@ -100,6 +105,22 @@ export interface LogOptions {
 	contains?: string
 }
 
+export interface TraceOptions {
+	/** Seconds back from now */
+	since?: number
+	limit?: number
+	/** Only the ones with an error */
+	errors?: boolean
+	minDurationMs?: number
+	/** With a span whose name has this text */
+	operation?: string
+	/** The health checks too */
+	health?: boolean
+}
+
+const traceQuery = (o: TraceOptions) =>
+	({ since: o.since, limit: o.limit, errors: o.errors ? 'true' : undefined, minDurationMs: o.minDurationMs, operation: o.operation, health: o.health === false ? 'false' : undefined })
+
 /** The client of `oversight ops serve`: the services' telemetry */
 export const createOpsClient = (api: string, getToken?: TokenSource) => {
 	const call = caller(api, getToken)
@@ -110,8 +131,11 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 		logs: (id: string, options: LogOptions = {}, signal?: AbortSignal) =>
 			call<{ lines: TelemetryLog[] }>('GET', `/v1/services/${segment(id)}/logs${query({ since: options.since, limit: options.limit, contains: options.contains })}`, signal).then(r => r.lines),
 		/** A service's latest traces, newest first */
-		traces: (id: string, options: { since?: number, limit?: number, errors?: boolean, minDurationMs?: number, operation?: string, health?: boolean } = {}, signal?: AbortSignal) =>
-			call<{ traces: TraceSummary[] }>('GET', `/v1/services/${segment(id)}/traces${query({ since: options.since, limit: options.limit, errors: options.errors ? 'true' : undefined, minDurationMs: options.minDurationMs, operation: options.operation, health: options.health === false ? 'false' : undefined })}`, signal).then(r => r.traces),
+		traces: (id: string, options: TraceOptions = {}, signal?: AbortSignal) =>
+			call<{ traces: TraceSummary[] }>('GET', `/v1/services/${segment(id)}/traces${query(traceQuery(options))}`, signal).then(r => r.traces),
+		/** The latest traces any of these services took part in, with who calls whom; `between`: only the ones that go from one to another (oversight 0.8.0) */
+		tracesOf: (ids: string[], options: TraceOptions & { between?: boolean } = {}, signal?: AbortSignal) =>
+			call<Traces>('GET', `/v1/traces${query({ services: ids.join(','), ...traceQuery(options), between: options.between ? 'true' : undefined })}`, signal),
 		/** One trace, whole */
 		trace: (traceId: string, signal?: AbortSignal) => call<Trace>('GET', `/v1/traces/${segment(traceId)}`, signal),
 		presets: (id: string, signal?: AbortSignal) =>

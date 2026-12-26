@@ -6,8 +6,10 @@ pub mod error;
 pub mod layouts;
 pub mod oversight;
 pub mod ports;
+pub mod sources;
 pub mod status;
 pub mod telemetry;
+pub mod traces;
 pub mod views;
 
 pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
@@ -25,6 +27,10 @@ pub use ports::{
     TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary, Workload,
     WorkloadControl, WorkloadReader,
 };
-pub use status::{Caller, Dependency, Replicas, ServiceStatus, Status, Undeclared};
+pub use sources::{
+    PlatformProbe, SourceAdmin, SourceFiles, Sources, StageSources, Supervision, Variables,
+};
+pub use status::{Caller, Dependency, Replicas, ServiceStatus, SourceStatus, Status, Undeclared};
 pub use telemetry::{Compared, Telemetry, TelemetryRegistry, TraceFilter};
+pub use traces::{Call, Directory, Party, Traced, TracedSpan, TracedSummary, Traces};
 pub use views::{DEFAULT, ViewInfo, ViewLayoutStore, Views};

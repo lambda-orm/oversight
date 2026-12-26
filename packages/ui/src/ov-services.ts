@@ -1,9 +1,10 @@
-// <ov-services>: the element a portal includes for its services screen (docs/OVERSIGHT.md §12). Five tabs: Services
+// <ov-services>: the element a portal includes for its services screen (docs/OVERSIGHT.md §12). Six tabs: Services
 // (the list by layer, <ov-status>), Diagram (the graph, <ov-topology>), Current (what each one
-// uses now, <ov-resources>), History (a chart per metric, <ov-history>) and Hosts (<ov-hosts>); the service picked in the
+// uses now, <ov-resources>), History (a chart per metric, <ov-history>), Traces
+// (who calls whom and the latest traces between them, <ov-traces>) and Hosts (<ov-hosts>); the service picked in the
 // first three opens next to the list (<ov-node>). Properties: api, opsApi (attribute ops-api, the
 // `oversight ops` for logs and metrics; without it the platform's logs only), getToken, lang, pollInterval (the list's,
-// ms), tab (services | diagram | current | history | hosts; resources, its name until 0.4, is current). Below 900 px wide the detail goes under the list. Events: those of the
+// ms), tab (services | diagram | current | history | traces | hosts; resources, its name until 0.4, is current). Below 900 px wide the detail goes under the list. Events: those of the
 // elements, ov-tab (detail: { tab }) and ov-view (detail: { view }). With several views in the scenario, `view` is the one
 // shown (by default its first), picked at the right of the tabs: every tab but Hosts has only its services. Above, <ov-toolbar> with what its tab offers; a page with its own gives it in
 // `toolbar`, and it is that one that has it. A page that shows a view, or some tabs, apart: `pinned` (without the picker of the
@@ -19,6 +20,7 @@ import './ov-node.ts'
 import './ov-resources.ts'
 import './ov-history.ts'
 import './ov-hosts.ts'
+import './ov-traces.ts'
 import './ov-topology.ts'
 import './ov-toolbar.ts'
 import type { OvToolbar, Tools, ToolSearch } from './ov-toolbar.ts'
@@ -30,8 +32,8 @@ const LIST_MIN = 320
 const DETAIL_KEY = 'oversight-ui.detail'
 const savedWidth = () => { try { return Number(localStorage.getItem(DETAIL_KEY)) || DETAIL } catch { return DETAIL } }
 
-export type Tab = 'services' | 'diagram' | 'current' | 'history' | 'hosts'
-const TABS: Tab[] = ['services', 'diagram', 'current', 'history', 'hosts']
+export type Tab = 'services' | 'diagram' | 'current' | 'history' | 'traces' | 'hosts'
+const TABS: Tab[] = ['services', 'diagram', 'current', 'history', 'traces', 'hosts']
 
 export class OvServices extends LitElement {
 	static override properties = {
@@ -143,6 +145,9 @@ export class OvServices extends LitElement {
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<ServiceStatus | undefined>) => { this.selected = e.detail?.id }}></ov-topology>`)}`
 			case 'history':
 				return html`<ov-history class="shown" barless .view=${view} .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-history>`
+			case 'traces':
+				return html`<ov-traces class="shown" barless .view=${view} .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}
+					@ov-select=${(e: CustomEvent<{ id: string }>) => this.pick(e.detail.id)}></ov-traces>`
 			case 'hosts':
 				return html`<ov-hosts class="shown" .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-hosts>`
 			default:

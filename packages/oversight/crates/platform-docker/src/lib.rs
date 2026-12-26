@@ -5,6 +5,7 @@
 //! TCP) and never runs the compose CLI: a workload with no container yet is
 //! reported missing, and creating it is the deployment's job.
 use oversight_http as http;
+use oversight_ssh::Ssh;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +34,9 @@ const MIN_API: (u32, u32) = (1, 44);
 struct Settings {
     #[serde(default = "default_endpoint")]
     endpoint: String,
+    /// The machine whose engine it is, if it isn't this one: `endpoint` is a socket of it.
+    #[serde(default)]
+    ssh: Option<oversight_ssh::Settings>,
     #[serde(default)]
     compose: Option<Compose>,
     /// The label that names a container's network zone (§8).
@@ -85,11 +89,22 @@ impl PlatformFactory for DockerFactory {
             .map(|c| c.project)
             .filter(|p| !p.is_empty())
             .ok_or("compose.project: the compose project whose containers are the workloads")?;
+        let endpoint = Endpoint::parse(&s.endpoint)?;
+        let transport: Arc<dyn Transport> = match (s.ssh, endpoint) {
+            (None, endpoint) => Arc::new(endpoint),
+            (Some(ssh), Endpoint::Unix(socket)) => Arc::new(Remote {
+                ssh: Ssh::new(ssh)?,
+                socket,
+            }),
+            (Some(_), Endpoint::Tcp(_)) => {
+                return Err("endpoint: with `ssh`, a socket of that machine (unix://PATH)".into());
+            }
+        };
         let engine = Engine {
             api: Arc::new(OnceLock::new()),
             samples: Arc::default(),
             sampling: Arc::default(),
-            endpoint: Endpoint::parse(&s.endpoint)?,
+            transport,
             project,
             zone_label: s.zone_label,
             stop_timeout: s.stop_timeout.unwrap_or(10),
@@ -116,10 +131,38 @@ struct Engine {
     samples: Arc<Mutex<Samples>>,
     /// Whether they are being read ahead (`Docker::sample_ahead`).
     sampling: Arc<AtomicBool>,
-    endpoint: Endpoint,
+    transport: Arc<dyn Transport>,
     project: String,
     zone_label: Option<String>,
     stop_timeout: u32,
+}
+
+/// How the engine is reached.
+trait Transport: Send + Sync {
+    fn request(&self, method: &str, path: &str) -> Result<http::Response, String>;
+}
+
+impl Transport for Endpoint {
+    fn request(&self, method: &str, path: &str) -> Result<http::Response, String> {
+        http::request(self, method, path)
+    }
+}
+
+/// A socket of another machine.
+struct Remote {
+    ssh: Ssh,
+    socket: String,
+}
+
+/// A stop waits for the containers.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+impl Transport for Remote {
+    fn request(&self, method: &str, path: &str) -> Result<http::Response, String> {
+        http::request_over(method, path, |request| {
+            self.ssh.exchange(&self.socket, request, TIMEOUT)
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -197,14 +240,18 @@ struct Network {
 }
 
 impl Docker {
+    fn ask(&self, method: &str, path: &str) -> AppResult<http::Response> {
+        let r = self.0.transport.request(method, path);
+        r.map_err(|e| AppError::Platform(format!("docker: {e}")))
+    }
+
     /// The engine's API version (never above what it says it speaks, never
     /// below MIN_API), asked the first time it's needed.
     fn api(&self) -> AppResult<&str> {
         if let Some(v) = self.0.api.get() {
             return Ok(v);
         }
-        let r = http::request(&self.0.endpoint, "GET", "/version")
-            .map_err(|e| AppError::Platform(format!("docker: {e}")))?;
+        let r = self.ask("GET", "/version")?;
         let v: Value = serde_json::from_slice(&r.body)
             .map_err(|e| AppError::Platform(format!("docker: /version: {e}")))?;
         let version = v
@@ -220,8 +267,7 @@ impl Docker {
 
     fn call(&self, method: &str, path: &str) -> AppResult<http::Response> {
         let api = self.api()?.to_owned();
-        http::request(&self.0.endpoint, method, &format!("{api}{path}"))
-            .map_err(|e| AppError::Platform(format!("docker: {e}")))
+        self.ask(method, &format!("{api}{path}"))
     }
 
     fn json(&self, path: &str) -> AppResult<Value> {
@@ -326,6 +372,7 @@ fn instance(c: &Container, zone_label: Option<&str>, restarts: u32) -> Instance 
             |n| n.trim_start_matches('/').to_owned(),
         ),
         state: c.state.clone(),
+        source: None,
         health: health(&c.status),
         restarts,
         host: None,

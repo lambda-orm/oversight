@@ -6,6 +6,8 @@ export interface Connection {
 	url: string
 	/** Its oversight-ops (logs and metrics), as the backend reaches it */
 	opsUrl?: string
+	/** The stage it works with; none, the default one */
+	stage?: string
 	remember: boolean
 }
 

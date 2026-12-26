@@ -1,0 +1,16 @@
+[package]
+name = "oversight-ssh"
+description = "The way to another machine by SSH, for the platforms: runs a command there, or speaks with one of its sockets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-encryption", "key-rsa"] }
+serde.workspace = true
+tokio = { workspace = true, features = ["time", "io-util", "net"] }
+
+[lints]
+workspace = true

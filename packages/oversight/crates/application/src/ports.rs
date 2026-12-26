@@ -50,6 +50,9 @@ pub struct Instance {
     pub id: String,
     pub name: String,
     pub state: String,
+    /// The source it runs in; the use cases say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     #[serde(default)]
     pub health: Option<String>,
     #[serde(default)]

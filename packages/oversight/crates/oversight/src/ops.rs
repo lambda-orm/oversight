@@ -12,24 +12,28 @@
 //! - `GET /v1/services/{id}/traces?since=SECS&limit=N&errors=true&minDurationMs=MS&operation=TEXT&health=false`: the
 //!   latest traces a service took part in, newest first (its traces source: `tempo`); `health=false` leaves out health
 //!   checks.
-//! - `GET /v1/traces/{traceId}`: one trace, whole (spans by start, ids in hex).
+//! - `GET /v1/traces?services=A,B&…&between=true`: the same of several services, each trace with who calls whom, and the calls of all
+//!   together; `between`: only the ones where a service calls another.
+//! - `GET /v1/traces/{traceId}`: one trace, whole (spans by start, ids in hex), with who calls whom.
 //! - `GET /v1/metrics/{preset}?services=ID,ID&range=SECS&step=SECS`: one preset of several services, to compare them
 //!   (each asked of its own source, in parallel; each series labelled `service`; `errors`: who couldn't answer).
 //! - `GET /v1/hosts/{id}/metrics`, `GET /v1/hosts/{id}/metrics/{preset}?range=SECS&step=SECS`: the same of a host
 //!   (`hostPresets` of the default metrics source; the host's `system.*` metrics, by `host.name` = the host's id).
+//! - `GET /v1/stages`, and all of this of another stage under `/stages/{stage}`, as in `serve`.
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
 //! Permission `telemetry` (§6.3); the credentials are the scenario's `auth`, as for `serve`.
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use oversight_application::{AppError, Telemetry, TelemetryRegistry};
+use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter};
 use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, StoreFactory, TracesFactory};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
 use crate::mcp::{self, Mode, telemetry::TelemetryMcp};
-use crate::serve::{code, decode, is_mcp, listen_on, param, to_json};
+use crate::serve::{code, decode, health_route, is_mcp, listen_on, param, to_json};
+use crate::stages::{self, Broken, Guarded, Stages};
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9481";
 
@@ -45,25 +49,26 @@ pub fn registry() -> TelemetryRegistry {
         .with(Box::new(StoreFactory::influxdb()))
 }
 
-/// Loads the scenario and builds its telemetry sources.
-pub fn build(config: &std::path::Path) -> Option<(Telemetry, Value)> {
-    let loaded = match oversight_config::load(config, &super::options()) {
-        Ok(l) => l,
-        Err(f) => {
-            for e in &f.errors {
-                eprintln!("error: {e}");
-            }
-            return None;
-        }
-    };
-    for w in &loaded.warnings {
-        eprintln!("warning: {w}");
+/// The telemetry of a stage.
+pub struct Ops {
+    pub telemetry: Telemetry,
+    auth: Auth,
+}
+
+impl Guarded for Ops {
+    fn auth(&self) -> &Auth {
+        &self.auth
     }
-    let (telemetry, warnings) = Telemetry::new(&loaded.scenario, &registry());
-    for w in warnings {
-        eprintln!("warning: {w}");
-    }
-    Some((telemetry, loaded.scenario.auth.clone()))
+}
+
+/// Loads a stage and builds its telemetry sources.
+pub fn build(config: &std::path::Path, stage: Option<&str>) -> Result<(Ops, Vec<String>), Broken> {
+    let loaded = oversight_config::load(config, &super::of_stage(stage))?;
+    let mut warnings: Vec<String> = loaded.warnings.iter().map(ToString::to_string).collect();
+    let (telemetry, more) = Telemetry::new(&loaded.scenario, &registry());
+    warnings.extend(more.iter().map(ToString::to_string));
+    let auth = Auth::from(&loaded.scenario.auth).map_err(|e| Broken::from(vec![e]))?;
+    Ok((Ops { telemetry, auth }, warnings))
 }
 
 /// Tries a source of the telemetry: that it doesn't answer is what is told, not an error of the request.
@@ -117,24 +122,54 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return usage(&e),
     };
-    let Some((telemetry, auth)) = build(&config) else {
-        return ExitCode::FAILURE;
-    };
-    let auth = match Auth::from(&auth) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
+    let stages = match Stages::load(&config, |stage| build(&config, Some(&stage.name))) {
+        Ok(stages) => stages,
+        Err(errors) => return super::failed(&errors),
     };
     eprintln!("oversight ops: {} on http://{listen}", config.display());
     listen_on(&listen, move |method, url, authorization, body| {
-        if is_mcp(url) && mode != Mode::Off {
-            let server = TelemetryMcp(&telemetry);
-            return mcp::http(&server, &auth, None, method, authorization, body);
+        let (stage, url) = stages::split(url);
+        let path = url.split('?').next().unwrap_or(url);
+        if path == "/v1/stages" && *method == tiny_http::Method::Get {
+            return stages.told(authorization);
         }
-        route(&telemetry, &auth, method, url, authorization)
+        if stage.is_none() && path.starts_with("/health/") {
+            return health_route(path, method);
+        }
+        let ops = match stages.get(stage.as_deref()) {
+            Ok(ops) => ops,
+            Err(answer) => return answer,
+        };
+        if is_mcp(url) && mode != Mode::Off {
+            let server = TelemetryMcp(&ops.telemetry);
+            return mcp::http(&server, &ops.auth, None, method, authorization, body);
+        }
+        route(&ops.telemetry, &ops.auth, method, url, authorization)
     })
+}
+
+/// `services=a,b`.
+fn services(query: &str) -> Vec<String> {
+    param(query, "services")
+        .map(decode)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn trace_filter(query: &str) -> TraceFilter {
+    let is =
+        |name: &str, values: [&str; 2]| param(query, name).is_some_and(|v| values.contains(&v));
+    TraceFilter {
+        errors_only: is("errors", ["true", "1"]),
+        min_duration_ms: param(query, "minDurationMs").and_then(|v| v.parse().ok()),
+        operation: param(query, "operation").map(decode),
+        skip_health: is("health", ["false", "0"]),
+        between: is("between", ["true", "1"]),
+    }
 }
 
 fn route(
@@ -176,6 +211,10 @@ fn route(
         Err(r) => return (r.0, json!({ "error": r.1 })),
     };
     let number = |name: &str| param(query, name).and_then(|v| v.parse::<u64>().ok());
+    let since = number("since").unwrap_or(3600);
+    let traces = number("limit")
+        .and_then(|l| u32::try_from(l).ok())
+        .unwrap_or(40);
     let result: Result<Value, AppError> = match parts.as_slice() {
         ["v1", "whoami"] => Ok(json!({ "permissions": caller.permissions })),
         ["v1", "telemetry"] => telemetry.sources(&caller).and_then(|s| to_json(&s)),
@@ -185,7 +224,7 @@ fn route(
             telemetry
                 .logs(
                     id,
-                    number("since").unwrap_or(3600),
+                    since,
                     number("limit")
                         .and_then(|l| u32::try_from(l).ok())
                         .unwrap_or(500),
@@ -207,39 +246,27 @@ fn route(
             )
             .map(|s| json!({ "series": s })),
         ["v1", "services", id, "traces"] => telemetry
-            .traces(
-                &decode(id),
-                number("since").unwrap_or(3600),
-                number("limit").unwrap_or(40) as u32,
-                oversight_application::TraceFilter {
-                    errors_only: param(query, "errors").is_some_and(|v| v == "true" || v == "1"),
-                    min_duration_ms: number("minDurationMs"),
-                    operation: param(query, "operation").map(decode),
-                    skip_health: param(query, "health").is_some_and(|v| v == "false" || v == "0"),
-                },
+            .traces(&decode(id), since, traces, trace_filter(query), &caller)
+            .map(|list| json!({ "traces": list })),
+        ["v1", "traces"] => telemetry
+            .traces_of(
+                &services(query),
+                since,
+                traces,
+                &trace_filter(query),
                 &caller,
             )
-            .map(|list| json!({ "traces": list })),
+            .and_then(|t| to_json(&t)),
         ["v1", "traces", trace] => telemetry.trace(trace, &caller).and_then(|t| to_json(&t)),
-        ["v1", "metrics", preset] => {
-            let ids: Vec<String> = param(query, "services")
-                .map(decode)
-                .unwrap_or_default()
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect();
-            telemetry
-                .compare(
-                    &ids,
-                    preset,
-                    number("range").unwrap_or(3600),
-                    number("step"),
-                    &caller,
-                )
-                .map(|(series, errors)| json!({ "series": series, "errors": errors }))
-        }
+        ["v1", "metrics", preset] => telemetry
+            .compare(
+                &services(query),
+                preset,
+                number("range").unwrap_or(3600),
+                number("step"),
+                &caller,
+            )
+            .map(|(series, errors)| json!({ "series": series, "errors": errors })),
         ["v1", "hosts", _, "metrics"] => telemetry
             .sources(&caller)
             .map(|s| json!({ "presets": s.host_presets })),
@@ -268,7 +295,7 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        build(&path).unwrap().0
+        build(&path, None).ok().unwrap().0.telemetry
     }
 
     #[test]

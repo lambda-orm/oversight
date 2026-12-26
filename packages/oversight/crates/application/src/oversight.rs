@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use oversight_config::Scenario;
-use oversight_domain::{Catalog, NodeId, Service, State, aggregate};
+use oversight_domain::{Catalog, NodeId, Run, Service, State, aggregate};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -15,8 +15,8 @@ use crate::ports::{
     StateStore, Workload,
 };
 use crate::status::{
-    Caller, Dependency, PlatformRef, PortStatus, Replicas, ServiceStatus, Status, Undeclared,
-    WorkloadStatus,
+    Caller, Dependency, PlatformRef, PortStatus, Replicas, ServiceStatus, SourceStatus, Status,
+    Undeclared, WorkloadStatus,
 };
 
 /// The platform factories by adapter name (§9.3).
@@ -97,8 +97,9 @@ impl Oversight {
             };
             let services: Vec<ServiceRef> = catalog
                 .supervised()
-                .filter(|s| s.platform.as_deref() == Some(name))
-                .map(service_ref)
+                .flat_map(|s| s.runs.iter().map(move |r| (s, r)))
+                .filter(|(_, r)| r.source == *name)
+                .map(|(s, r)| service_ref(s, r))
                 .collect();
             match factory.build(name, &p.settings, &services) {
                 Ok(platform) => {
@@ -180,6 +181,7 @@ impl Oversight {
                 icon: s.icon.clone(),
                 criticality: s.criticality.clone(),
                 supervised: s.supervised,
+                in_stage: s.in_stage,
                 derives_from: None,
             });
             relate(&s.id, &s.relations);
@@ -198,6 +200,7 @@ impl Oversight {
                 icon: n.icon.clone(),
                 criticality: None,
                 supervised: false,
+                in_stage: true,
                 derives_from: n.derives_from.as_ref().map(ToString::to_string),
             });
             relate(&n.id, &n.relations);
@@ -240,8 +243,9 @@ impl Oversight {
             let declared: BTreeSet<&str> = self
                 .catalog
                 .supervised()
-                .filter(|s| s.platform.as_deref() == Some(pname))
-                .map(|s| s.workload.as_str())
+                .flat_map(|s| &s.runs)
+                .filter(|r| r.source == *pname)
+                .map(|r| r.workload.as_str())
                 .collect();
             for w in &snap.workloads {
                 if !declared.contains(w.name.as_str()) {
@@ -277,12 +281,12 @@ impl Oversight {
     pub fn hosts(&self) -> (Vec<(String, Host)>, BTreeMap<String, String>) {
         let mut out = vec![];
         let mut errors = BTreeMap::new();
-        for (name, p) in &self.platforms {
-            match p.hosts.as_ref().map(|h| h.hosts()) {
+        for (name, hosts) in self.each(|p| p.hosts.as_ref().map(|h| h.hosts())) {
+            match hosts {
                 None => {}
                 Some(Ok(hosts)) => out.extend(hosts.into_iter().map(|h| (name.clone(), h))),
                 Some(Err(e)) => {
-                    errors.insert(name.clone(), e.to_string());
+                    errors.insert(name, e.to_string());
                 }
             }
         }
@@ -302,20 +306,8 @@ impl Oversight {
         }
         let id = self.resolve(id)?;
         let s = &self.catalog.services[&id];
-        let p = s
-            .platform
-            .as_deref()
-            .and_then(|n| self.platforms.get(n))
-            .filter(|_| s.supervised)
-            .ok_or_else(|| AppError::Unsupported {
-                op: "logs".into(),
-                reason: format!("remote (site {})", s.id.site),
-            })?;
-        let reader = p.logs.as_ref().ok_or_else(|| AppError::Unsupported {
-            op: "logs".into(),
-            reason: format!("platform `{}` has no logs", p.name),
-        })?;
-        reader.logs(&service_ref(s), tail.clamp(1, 5000))
+        let tail = tail.clamp(1, 5000);
+        self.gather(s, "logs", |p, r| Some(p.logs.as_ref()?.logs(r, tail)))
     }
 
     /// What a service's running instances use now: the platform's stats
@@ -326,20 +318,62 @@ impl Oversight {
         }
         let id = self.resolve(id)?;
         let s = &self.catalog.services[&id];
-        let p = s
-            .platform
-            .as_deref()
-            .and_then(|n| self.platforms.get(n))
-            .filter(|_| s.supervised)
-            .ok_or_else(|| AppError::Unsupported {
-                op: "stats".into(),
-                reason: format!("remote (site {})", s.id.site),
-            })?;
-        let reader = p.stats.as_ref().ok_or_else(|| AppError::Unsupported {
-            op: "stats".into(),
-            reason: format!("platform `{}` has no stats", p.name),
-        })?;
-        reader.stats(&service_ref(s))
+        self.gather(s, "stats", |p, r| Some(p.stats.as_ref()?.stats(r)))
+    }
+
+    /// What every source of a service says of it, together. One that fails doesn't hide the rest, unless none answers.
+    fn gather<T>(
+        &self,
+        s: &Service,
+        op: &str,
+        ask: impl Fn(&Platform, &ServiceRef) -> Option<AppResult<Vec<T>>>,
+    ) -> AppResult<Vec<T>> {
+        let unsupported = |reason: String| AppError::Unsupported {
+            op: op.into(),
+            reason,
+        };
+        if !s.supervised {
+            return Err(unsupported(away(s)));
+        }
+        let (mut out, mut answered, mut failed) = (vec![], false, None);
+        for (run, p) in self.runs(s) {
+            match ask(p, &service_ref(s, run)) {
+                None => {
+                    let why = unsupported(format!("platform `{}` has no {op}", p.name));
+                    failed = failed.or(Some(why));
+                }
+                Some(Ok(all)) => {
+                    answered = true;
+                    out.extend(all);
+                }
+                Some(Err(e)) => failed = Some(e),
+            }
+        }
+        match failed {
+            Some(e) if !answered => Err(e),
+            _ => Ok(out),
+        }
+    }
+
+    /// The sources a service runs in.
+    fn runs<'a>(&'a self, s: &'a Service) -> impl Iterator<Item = (&'a Run, &'a Platform)> {
+        let runs = s.runs.iter().filter(|_| s.supervised);
+        runs.filter_map(|r| Some((r, self.platforms.get(&r.source)?)))
+    }
+
+    /// Asks every source at once: one that takes long doesn't add to the others.
+    fn each<T: Send>(&self, ask: impl Fn(&Platform) -> T + Sync) -> Vec<(String, T)> {
+        let ask = &ask;
+        std::thread::scope(|scope| {
+            let all: Vec<_> = self
+                .platforms
+                .iter()
+                .map(|(name, p)| (name, scope.spawn(move || ask(p))))
+                .collect();
+            all.into_iter()
+                .filter_map(|(name, h)| Some((name.clone(), h.join().ok()?)))
+                .collect()
+        })
     }
 
     /// The stats of every service supervised here, read at once (one thread
@@ -349,33 +383,28 @@ impl Oversight {
         if !caller.local && !caller.may("read") {
             return Err(AppError::Forbidden("stats: permission".into()));
         }
-        let targets: Vec<(&Service, &dyn crate::ports::StatsReader)> = self
+        let targets: Vec<(&Service, &Run, &dyn crate::ports::StatsReader)> = self
             .catalog
-            .services
-            .values()
-            .filter(|s| s.supervised)
-            .filter_map(|s| {
-                let p = self.platforms.get(s.platform.as_deref()?)?;
-                Some((s, p.stats.as_deref()?))
-            })
+            .supervised()
+            .flat_map(|s| self.runs(s).map(move |(r, p)| (s, r, p)))
+            .filter_map(|(s, r, p)| Some((s, r, p.stats.as_deref()?)))
             .collect();
         let answers: Vec<(String, AppResult<Vec<InstanceStats>>)> = std::thread::scope(|scope| {
             let handles: Vec<_> = targets
                 .iter()
-                .map(|(s, r)| {
-                    let (id, sref) = (s.id.to_string(), service_ref(s));
-                    scope.spawn(move || (id, r.stats(&sref)))
+                .map(|(s, run, reader)| {
+                    let (id, sref) = (s.id.to_string(), service_ref(s, run));
+                    scope.spawn(move || (id, reader.stats(&sref)))
                 })
                 .collect();
             handles.into_iter().filter_map(|h| h.join().ok()).collect()
         });
-        let (mut out, mut errors) = (BTreeMap::new(), BTreeMap::new());
+        let mut out: BTreeMap<String, Vec<InstanceStats>> = BTreeMap::new();
+        let mut errors = BTreeMap::new();
         for (id, r) in answers {
             match r {
                 Ok(v) if v.is_empty() => {}
-                Ok(v) => {
-                    out.insert(id, v);
-                }
+                Ok(v) => out.entry(id).or_default().extend(v),
                 Err(e) => {
                     errors.insert(id, e.to_string());
                 }
@@ -385,44 +414,75 @@ impl Oversight {
     }
 
     pub fn start(&self, id: &str, caller: &Caller) -> AppResult<()> {
-        let (s, p) = self.target(id, "start", caller)?;
+        let s = self.target(id, "start", caller)?;
         self.change(|d| {
             d.stopped.remove(&s.id.to_string());
         })?;
-        control(p, "start")?.start(&service_ref(s))
+        self.act(s, "start", |p, r| control(p, "start")?.start(r))
     }
 
     pub fn stop(&self, id: &str, caller: &Caller) -> AppResult<()> {
-        let (s, p) = self.target(id, "stop", caller)?;
+        let s = self.target(id, "stop", caller)?;
         self.change(|d| {
             d.stopped.insert(s.id.to_string());
         })?;
-        control(p, "stop")?.stop(&service_ref(s))
+        self.act(s, "stop", |p, r| control(p, "stop")?.stop(r))
     }
 
     pub fn restart(&self, id: &str, caller: &Caller) -> AppResult<()> {
-        let (s, p) = self.target(id, "restart", caller)?;
-        control(p, "restart")?.restart(&service_ref(s))
+        let s = self.target(id, "restart", caller)?;
+        self.act(s, "restart", |p, r| control(p, "restart")?.restart(r))
+    }
+
+    /// Does it in every source the service is in. One that fails doesn't keep the others from doing it; it is told.
+    fn act(
+        &self,
+        s: &Service,
+        op: &str,
+        f: impl Fn(&Platform, &ServiceRef) -> AppResult<()>,
+    ) -> AppResult<()> {
+        let mut all: Vec<_> = self.runs(s).collect();
+        if all.iter().any(|(r, _)| r.found) {
+            let (read, _) = self.read();
+            all.retain(|(r, _)| !r.found || workload(&read, r).is_some());
+        }
+        if all.is_empty() {
+            return Err(AppError::Unsupported {
+                op: op.into(),
+                reason: "no source has it now".into(),
+            });
+        }
+        let several = all.len() > 1;
+        let mut failed = vec![];
+        for (run, p) in all {
+            if let Err(e) = f(p, &service_ref(s, run)) {
+                if !several {
+                    return Err(e);
+                }
+                failed.push(format!("{}: {e}", run.source));
+            }
+        }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(AppError::Platform(failed.join("; ")))
+        }
     }
 
     /// Validated against `scale` and what the platform can (§10.2); kept in
     /// the desired state.
     pub fn scale(&self, id: &str, replicas: u32, caller: &Caller) -> AppResult<()> {
-        let (s, p) = self.target(id, "scale", caller)?;
+        let s = self.target(id, "scale", caller)?;
         if !s.scale.allows(replicas) {
             return Err(AppError::Invalid(format!(
                 "{replicas} replicas: {} allows {}..{}",
                 s.id, s.scale.min, s.scale.max
             )));
         }
-        let scaler = p.scaler.as_ref().ok_or_else(|| AppError::Unsupported {
-            op: "scale".into(),
-            reason: format!("platform `{}` doesn't scale", p.name),
-        })?;
         self.change(|d| {
             d.replicas.insert(s.id.to_string(), replicas);
         })?;
-        scaler.scale(&service_ref(s), replicas)
+        self.act(s, "scale", |p, r| scaler(p)?.scale(r, replicas))
     }
 
     /// The instance's state (§4.4): stopped stops everything in stop order,
@@ -455,17 +515,13 @@ impl Oversight {
         };
         let mut actions = vec![];
         for s in ordered {
-            let Some(pname) = s.platform.as_deref() else {
+            // nothing is decided over what can't be read
+            if !self.runs(s).any(|(r, _)| snapshots.contains_key(&r.source)) {
                 continue;
-            };
-            let Some(snap) = snapshots.get(pname) else {
-                continue;
-            };
-            let Some(platform) = self.platforms.get(pname) else {
-                continue;
-            };
+            }
             let id = s.id.to_string();
-            let w = snap.workloads.iter().find(|w| w.name == s.workload);
+            let w = self.seen(s, &snapshots);
+            let w = w.as_ref();
             let running = w.is_some_and(|w| w.desired > 0 && (w.ready > 0 || w.starting));
             let wanted_stopped =
                 desired.state == InstanceState::Stopped || desired.stopped.contains(&id);
@@ -479,20 +535,20 @@ impl Oversight {
                 None
             };
             if let Some(op) = op {
-                actions.push(self.apply(platform, s, op, None));
+                actions.push(self.apply(s, op, None));
             }
             if !wanted_stopped
                 && let (Some(r), Some(w)) = (desired.replicas.get(&id), w)
                 && w.desired != *r
                 && w.unscalable.is_none()
             {
-                actions.push(self.apply(platform, s, "scale", Some(*r)));
+                actions.push(self.apply(s, "scale", Some(*r)));
             }
         }
         Ok(actions)
     }
 
-    fn apply(&self, p: &Platform, s: &Service, op: &str, replicas: Option<u32>) -> Action {
+    fn apply(&self, s: &Service, op: &str, replicas: Option<u32>) -> Action {
         let mut a = Action {
             op: op.to_owned(),
             id: s.id.to_string(),
@@ -503,21 +559,12 @@ impl Oversight {
         if self.read_only {
             return a;
         }
-        let r = service_ref(s);
-        let result = match (op, replicas) {
-            ("scale", Some(n)) => p.scaler.as_ref().map_or(
-                Err(AppError::Unsupported {
-                    op: "scale".into(),
-                    reason: "no scaler".into(),
-                }),
-                |x| x.scale(&r, n),
-            ),
-            _ => control(p, op).and_then(|c| match op {
-                "start" => c.start(&r),
-                "stop" => c.stop(&r),
-                _ => c.restart(&r),
-            }),
-        };
+        let result = self.act(s, op, |p, r| match (op, replicas) {
+            ("scale", Some(n)) => scaler(p)?.scale(r, n),
+            ("start", _) => control(p, op)?.start(r),
+            ("stop", _) => control(p, op)?.stop(r),
+            _ => control(p, op)?.restart(r),
+        });
         match result {
             Ok(()) => a.applied = true,
             Err(e) => a.error = Some(e.to_string()),
@@ -528,17 +575,50 @@ impl Oversight {
     fn read(&self) -> (BTreeMap<String, PlatformSnapshot>, BTreeMap<String, String>) {
         let mut ok = BTreeMap::new();
         let mut errors = BTreeMap::new();
-        for (name, p) in &self.platforms {
-            match p.reader.snapshot() {
+        for (name, read) in self.each(|p| p.reader.snapshot()) {
+            match read {
                 Ok(s) => {
-                    ok.insert(name.clone(), s);
+                    ok.insert(name, s);
                 }
                 Err(e) => {
-                    errors.insert(name.clone(), e.to_string());
+                    errors.insert(name, e.to_string());
                 }
             }
         }
         (ok, errors)
+    }
+
+    /// A service as its sources see it, together. A source that should have it and doesn't, or that can't be read, counts as an
+    /// instance that isn't ready.
+    fn seen(&self, s: &Service, read: &BTreeMap<String, PlatformSnapshot>) -> Option<Workload> {
+        let (mut out, mut lacking): (Option<Workload>, u32) = (None, 0);
+        for (run, _) in self.runs(s) {
+            let Some(w) = workload(read, run) else {
+                lacking += u32::from(!run.found);
+                continue;
+            };
+            let mut w = w.clone();
+            for i in &mut w.instances {
+                i.source = Some(run.source.clone());
+            }
+            match &mut out {
+                None => out = Some(w),
+                Some(all) => {
+                    all.desired += w.desired;
+                    all.ready += w.ready;
+                    all.starting |= w.starting;
+                    all.instances.append(&mut w.instances);
+                    if all.health.is_none() || w.health.as_deref().is_some_and(|h| h != "healthy") {
+                        all.health = w.health;
+                    }
+                    all.unscalable = Some("it runs in several sources".into());
+                }
+            }
+        }
+        if let Some(w) = &mut out {
+            w.desired += lacking;
+        }
+        out
     }
 
     fn blocked(&self, s: &Service) -> bool {
@@ -552,24 +632,16 @@ impl Oversight {
             .ok_or_else(|| AppError::NotFound(id.to_owned()))
     }
 
-    /// The service an operation acts on and its platform, after every rule:
-    /// supervised here, platform offers it, permissions, protected.
-    fn target(&self, id: &str, op: &str, caller: &Caller) -> AppResult<(&Service, &Platform)> {
+    /// The service an operation acts on, after every rule: supervised here, its platform offers it, permissions, protected.
+    fn target(&self, id: &str, op: &str, caller: &Caller) -> AppResult<&Service> {
         self.guard_writes()?;
         let id = self.resolve(id)?;
         let s = &self.catalog.services[&id];
-        let p = s
-            .platform
-            .as_deref()
-            .and_then(|n| self.platforms.get(n))
-            .filter(|_| s.supervised);
-        let Some(p) = p else {
-            return Err(AppError::Forbidden(format!(
-                "{id} isn't supervised here (site {})",
-                id.site
-            )));
-        };
-        if let Some(reason) = self.unavailable(s, Some(p), None, op, caller) {
+        if !s.supervised {
+            let why = format!("{id} isn't supervised here ({})", away(s));
+            return Err(AppError::Forbidden(why));
+        }
+        if let Some(reason) = self.unavailable(s, None, op, caller) {
             return Err(match reason.as_str() {
                 "protected" | "permission" => AppError::Forbidden(format!("{op} {id}: {reason}")),
                 _ => AppError::Unsupported {
@@ -578,7 +650,7 @@ impl Oversight {
                 },
             });
         }
-        Ok((s, p))
+        Ok(s)
     }
 
     fn guard_writes(&self) -> AppResult<()> {
@@ -607,7 +679,6 @@ impl Oversight {
     fn unavailable(
         &self,
         s: &Service,
-        p: Option<&Platform>,
         w: Option<&Workload>,
         op: &str,
         caller: &Caller,
@@ -615,8 +686,9 @@ impl Oversight {
         if self.read_only {
             return Some("read-only".into());
         }
-        let Some(p) = p.filter(|_| s.supervised) else {
-            return Some(format!("remote (site {})", s.id.site));
+        let platforms: Vec<&Platform> = self.runs(s).map(|(_, p)| p).collect();
+        let Some(p) = platforms.first() else {
+            return Some(away(s));
         };
         let permission = if op == "scale" { "scale" } else { "control" };
         if !caller.local && !caller.may(permission) {
@@ -626,7 +698,7 @@ impl Oversight {
             if !s.scale.scalable() {
                 return Some("fixed (scale.max is 1)".into());
             }
-            if p.scaler.is_none() {
+            if platforms.iter().all(|p| p.scaler.is_none()) {
                 return Some(format!("platform `{}` doesn't scale", p.name));
             }
             if let Some(why) = w.and_then(|w| w.unscalable.clone()) {
@@ -634,7 +706,7 @@ impl Oversight {
             }
             return None;
         }
-        if p.control.is_none() {
+        if platforms.iter().all(|p| p.control.is_none()) {
             return Some(format!("platform `{}` has no control", p.name));
         }
         if op == "stop" && s.protected && !caller.local {
@@ -660,25 +732,40 @@ impl Oversight {
         desired: &Desired,
         caller: &Caller,
     ) -> ServiceStatus {
-        let platform = s
-            .platform
-            .as_deref()
-            .and_then(|n| self.platforms.get(n))
-            .filter(|_| s.supervised);
-        let snap = platform.and_then(|p| snapshots.get(&p.name));
-        let w = snap.and_then(|sn| sn.workloads.iter().find(|w| w.name == s.workload));
-        let state = match (platform, snap) {
-            (Some(_), Some(_)) => {
-                let (desired_n, ready, starting) =
-                    w.map_or((0, 0, false), |w| (w.desired, w.ready, w.starting));
-                aggregate(w.is_some(), desired_n, ready, starting, self.blocked(s))
-            }
-            _ => State::Unknown,
+        let readable = self.runs(s).any(|(r, _)| snapshots.contains_key(&r.source));
+        let whole = self.runs(s).all(|(r, _)| snapshots.contains_key(&r.source));
+        let w = self.seen(s, snapshots);
+        let w = w.as_ref();
+        let state_of = |w: Option<&Workload>| {
+            let (desired, ready, starting) =
+                w.map_or((0, 0, false), |w| (w.desired, w.ready, w.starting));
+            aggregate(w.is_some(), desired, ready, starting, self.blocked(s))
         };
+        // it may be in the one that can't be read
+        let state = if readable && (whole || w.is_some()) {
+            state_of(w)
+        } else {
+            State::Unknown
+        };
+        let sources: Vec<SourceStatus> = self
+            .runs(s)
+            .map(|(r, p)| (r, p, workload(snapshots, r)))
+            .filter(|(r, _, w)| !r.found || w.is_some())
+            .map(|(r, p, w)| SourceStatus {
+                name: p.name.clone(),
+                adapter: p.adapter.clone(),
+                workload: r.workload.clone(),
+                state: if snapshots.contains_key(&r.source) {
+                    state_of(w)
+                } else {
+                    State::Unknown
+                },
+            })
+            .collect();
         let mut capabilities = vec![];
         let mut unavailable = BTreeMap::new();
         for op in CONTROL_OPS {
-            match self.unavailable(s, platform, w, op, caller) {
+            match self.unavailable(s, w, op, caller) {
                 None => capabilities.push(op.to_owned()),
                 Some(why) => {
                     unavailable.insert(op.to_owned(), why);
@@ -705,13 +792,16 @@ impl Oversight {
             protected: s.protected,
             optional: s.optional,
             supervised: s.supervised,
-            platform: platform.map(|p| PlatformRef {
+            in_stage: s.in_stage,
+            platform: sources.first().map(|p| PlatformRef {
                 name: p.name.clone(),
                 adapter: p.adapter.clone(),
             }),
             workload: WorkloadStatus {
                 kind: w.map(|w| w.kind.clone()),
-                name: s.workload.clone(),
+                name: sources
+                    .first()
+                    .map_or_else(|| s.workload.clone(), |p| p.workload.clone()),
                 replicas: Replicas {
                     current: w.map_or(0, |w| w.desired),
                     ready: w.map_or(0, |w| w.ready),
@@ -721,6 +811,7 @@ impl Oversight {
                 state,
                 health: w.and_then(|w| w.health.clone()),
             },
+            sources,
             instances: w.map(|w| w.instances.clone()).unwrap_or_default(),
             ports: s
                 .ports
@@ -754,8 +845,14 @@ impl Oversight {
         else {
             return vec![];
         };
+        // one that this stage doesn't have isn't waited for
+        let here = |r: &&oversight_domain::Relation| {
+            let to = self.catalog.services.get(&r.to);
+            to.is_none_or(|t| t.in_stage)
+        };
         s.relations
             .iter()
+            .filter(here)
             .map(|r| {
                 let key = r.to.to_string();
                 let state = states.get(&key).copied().unwrap_or_else(|| {
@@ -776,11 +873,33 @@ impl Oversight {
     }
 }
 
-fn service_ref(s: &Service) -> ServiceRef {
+fn service_ref(s: &Service, r: &Run) -> ServiceRef {
     ServiceRef {
         id: s.id.to_string(),
-        workload: s.workload.clone(),
+        workload: r.workload.clone(),
     }
+}
+
+/// What a source was read to have of a service.
+fn workload<'a>(read: &'a BTreeMap<String, PlatformSnapshot>, r: &Run) -> Option<&'a Workload> {
+    let all = &read.get(&r.source)?.workloads;
+    all.iter().find(|w| w.name == r.workload)
+}
+
+/// Why a service isn't supervised here.
+fn away(s: &Service) -> String {
+    if s.in_stage {
+        format!("remote (site {})", s.id.site)
+    } else {
+        "not in this stage".into()
+    }
+}
+
+fn scaler(p: &Platform) -> AppResult<&dyn crate::ports::Scaler> {
+    p.scaler.as_deref().ok_or_else(|| AppError::Unsupported {
+        op: "scale".into(),
+        reason: format!("platform `{}` doesn't scale", p.name),
+    })
 }
 
 fn control<'a>(p: &'a Platform, op: &str) -> AppResult<&'a dyn crate::ports::WorkloadControl> {
@@ -822,6 +941,8 @@ pub struct TopologyNode {
     pub icon: Option<String>,
     pub criticality: Option<String>,
     pub supervised: bool,
+    /// False, of a service that no source of the stage has.
+    pub in_stage: bool,
     pub derives_from: Option<String>,
 }
 
