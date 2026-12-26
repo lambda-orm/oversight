@@ -7,7 +7,7 @@ unset TRACES_RATIO
 
 usage() {
   cat <<TEXT
-The traces of the Data Gateway: all, none, or a part, to use less disk. It stays for the next ./start, of any lab.
+The traces of the Data Gateway and of its IDE: all, none, or a part, to use less disk. It stays for the next ./start, of any lab.
 
   ./traces [on | off | <n>%]
 
@@ -16,7 +16,7 @@ The traces of the Data Gateway: all, none, or a part, to use less disk. It stays
   off        none; the metrics and the logs go on
   <n>%       that part of the requests, at random: 10%, 0.5%
 
-If the lab is running, the gateway restarts: some seconds. The traces already kept stay until their store deletes them.
+If the lab is running, the gateway and its IDE restart: some seconds. The traces already kept stay until their store deletes them.
 TEXT
 }
 
@@ -46,7 +46,7 @@ if grep -q '^TRACES_RATIO=' .env; then sed -i "s/^TRACES_RATIO=.*/TRACES_RATIO=$
 
 stack=$(value LAB_STACK)
 if [ -n "$stack" ] && [ -n "$(docker compose ps -q --status running data-gateway)" ]; then
-  docker compose up -d --no-deps --wait data-gateway
+  docker compose up -d --no-deps --wait data-gateway data-gateway-ide
 else
   echo "the gateway isn't running: it is for the next ./start"
 fi

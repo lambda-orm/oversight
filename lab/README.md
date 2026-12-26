@@ -132,7 +132,7 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 
 ### Prender y apagar las trazas
 
-Cada petición al gateway deja una traza en el disco. Si no las necesitás:
+Cada petición al gateway deja una traza en el disco; las de su IDE empiezan en él. Si no las necesitás:
 
 ```bash
 ./traces off     # ninguna
@@ -141,8 +141,8 @@ Cada petición al gateway deja una traza en el disco. Si no las necesitás:
 ./traces         # cómo están
 ```
 
-Vale para los cinco laboratorios y queda para los próximos `./start`. Si el laboratorio está en marcha, el gateway se
-reinicia: unos segundos. Las métricas y los logs siguen, con dos excepciones, porque salen de las trazas:
+Vale para los cinco laboratorios y queda para los próximos `./start`. Si el laboratorio está en marcha, el gateway y
+su IDE se reinician: unos segundos. Las métricas y los logs siguen, con dos excepciones, porque salen de las trazas:
 
 - En `sentry`, los errores: sin su traza, una petición fallida no llega a GlitchTip.
 - En `elk` y `tig`, los percentiles de latencia de oversight.
@@ -309,7 +309,9 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
    la derecha. Al guardar queda en el archivo de la vista, en
    `oversight/views`.
 9. A la derecha de las pestañas se elige la **vista**: todo el laboratorio, el gateway con sus datos, o el camino de la telemetría
-   de quien la envía a quien la muestra. Cambian la lista, el diagrama, el uso y el histórico.
+   de quien la envía a quien la muestra. Cambian la lista, el diagrama, el uso, el histórico y las trazas.
+10. En la pestaña **Trazas**, quién llama a quién: ejecutá una consulta en el IDE del gateway y abrí su traza, que va del IDE al
+    gateway y a cada sentencia en PostgreSQL.
 
 ## Cómo está armado
 
@@ -326,7 +328,7 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 ```
 
 - **`tpch`** genera los datos con DuckDB, los carga y termina. Que figure `Exited (0)` es lo normal.
-- **`otel-collector`** recibe las trazas, métricas y logs del gateway, y lee por su cuenta el uso de los contenedores, de la
+- **`otel-collector`** recibe las trazas, métricas y logs del gateway y las trazas de su IDE, y lee por su cuenta el uso de los contenedores, de la
   máquina y de PostgreSQL.
 - **`oversight`** ve y controla los contenedores por el socket de Docker. **`oversight-ops`**, que no tiene el socket, lee la
   telemetría con λORM. Los dos, y su IDE, se compilan del código de este repositorio.
