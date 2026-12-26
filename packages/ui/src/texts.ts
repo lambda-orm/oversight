@@ -39,7 +39,7 @@ const TEXTS = {
 		ready: 'ready', notSupervised: 'not supervised', notInStage: 'not in this stage', sources: 'Where it runs', noOps: 'Needs an oversight-ops', minDuration: 'Minimum duration',
 		anyDuration: 'Any duration', errorsOnly: 'Errors only', tracesFound: 'traces', noTraces: 'No traces in this range',
 		time: 'Time', operation: 'Operation', duration: 'Duration', spans: 'Spans', status: 'Status', errorsShort: 'errors',
-		backToTraces: 'Traces', started: 'Started', offset: 'Offset', noTracesSource: 'No traces source', healthChecks: 'Health checks'
+		backToTraces: 'Traces', started: 'Started', offset: 'Offset', noTracesSource: 'No traces source', between: 'Only between services', callsBetween: 'Calls between services', calls: 'calls', noCalls: 'No service calls another in these traces', path: 'Services', unknownCaller: 'caller without traces', unknownCallerHint: 'It called without sending its own span: who it is, the trace doesn\'t say', onlyCall: 'Only the ones with', unread: 'Without traces', healthChecks: 'Health checks'
 	},
 	es: {
 		site: 'Sitio', search: 'Buscar', refresh: 'Actualizar', loading: 'Cargando…', noServices: 'Sin servicios',
@@ -79,7 +79,7 @@ const TEXTS = {
 		ready: 'listas', notSupervised: 'no supervisado', notInStage: 'no está en este stage', sources: 'Dónde corre', noOps: 'Necesita un oversight-ops', minDuration: 'Duración mínima',
 		anyDuration: 'Cualquier duración', errorsOnly: 'Solo errores', tracesFound: 'trazas', noTraces: 'Sin trazas en este rango',
 		time: 'Hora', operation: 'Operación', duration: 'Duración', spans: 'Spans', status: 'Estado', errorsShort: 'errores',
-		backToTraces: 'Trazas', started: 'Inicio', offset: 'Desde el inicio', noTracesSource: 'Sin fuente de trazas', healthChecks: 'Health checks'
+		backToTraces: 'Trazas', started: 'Inicio', offset: 'Desde el inicio', noTracesSource: 'Sin fuente de trazas', between: 'Solo entre servicios', callsBetween: 'Llamados entre servicios', calls: 'llamados', noCalls: 'En estas trazas ningún servicio llama a otro', path: 'Servicios', unknownCaller: 'llamador sin trazas', unknownCallerHint: 'Llamó sin enviar su propio tramo: la traza no dice quién es', onlyCall: 'Solo las que tienen', unread: 'Sin trazas', healthChecks: 'Health checks'
 	}
 } as const
 

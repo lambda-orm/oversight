@@ -12,7 +12,9 @@
 //! - `GET /v1/services/{id}/traces?since=SECS&limit=N&errors=true&minDurationMs=MS&operation=TEXT&health=false`: the
 //!   latest traces a service took part in, newest first (its traces source: `tempo`); `health=false` leaves out health
 //!   checks.
-//! - `GET /v1/traces/{traceId}`: one trace, whole (spans by start, ids in hex).
+//! - `GET /v1/traces?services=A,B&…&between=true`: the same of several services, each trace with who calls whom, and the calls of all
+//!   together; `between`: only the ones where a service calls another.
+//! - `GET /v1/traces/{traceId}`: one trace, whole (spans by start, ids in hex), with who calls whom.
 //! - `GET /v1/metrics/{preset}?services=ID,ID&range=SECS&step=SECS`: one preset of several services, to compare them
 //!   (each asked of its own source, in parallel; each series labelled `service`; `errors`: who couldn't answer).
 //! - `GET /v1/hosts/{id}/metrics`, `GET /v1/hosts/{id}/metrics/{preset}?range=SECS&step=SECS`: the same of a host
@@ -24,7 +26,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use oversight_application::{AppError, Telemetry, TelemetryRegistry};
+use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter};
 use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, StoreFactory, TracesFactory};
 use serde_json::{Value, json};
 
@@ -146,6 +148,30 @@ pub fn run(args: &[String]) -> ExitCode {
     })
 }
 
+/// `services=a,b`.
+fn services(query: &str) -> Vec<String> {
+    param(query, "services")
+        .map(decode)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn trace_filter(query: &str) -> TraceFilter {
+    let is =
+        |name: &str, values: [&str; 2]| param(query, name).is_some_and(|v| values.contains(&v));
+    TraceFilter {
+        errors_only: is("errors", ["true", "1"]),
+        min_duration_ms: param(query, "minDurationMs").and_then(|v| v.parse().ok()),
+        operation: param(query, "operation").map(decode),
+        skip_health: is("health", ["false", "0"]),
+        between: is("between", ["true", "1"]),
+    }
+}
+
 fn route(
     telemetry: &Telemetry,
     auth: &Auth,
@@ -185,6 +211,10 @@ fn route(
         Err(r) => return (r.0, json!({ "error": r.1 })),
     };
     let number = |name: &str| param(query, name).and_then(|v| v.parse::<u64>().ok());
+    let since = number("since").unwrap_or(3600);
+    let traces = number("limit")
+        .and_then(|l| u32::try_from(l).ok())
+        .unwrap_or(40);
     let result: Result<Value, AppError> = match parts.as_slice() {
         ["v1", "whoami"] => Ok(json!({ "permissions": caller.permissions })),
         ["v1", "telemetry"] => telemetry.sources(&caller).and_then(|s| to_json(&s)),
@@ -194,7 +224,7 @@ fn route(
             telemetry
                 .logs(
                     id,
-                    number("since").unwrap_or(3600),
+                    since,
                     number("limit")
                         .and_then(|l| u32::try_from(l).ok())
                         .unwrap_or(500),
@@ -216,39 +246,27 @@ fn route(
             )
             .map(|s| json!({ "series": s })),
         ["v1", "services", id, "traces"] => telemetry
-            .traces(
-                &decode(id),
-                number("since").unwrap_or(3600),
-                number("limit").unwrap_or(40) as u32,
-                oversight_application::TraceFilter {
-                    errors_only: param(query, "errors").is_some_and(|v| v == "true" || v == "1"),
-                    min_duration_ms: number("minDurationMs"),
-                    operation: param(query, "operation").map(decode),
-                    skip_health: param(query, "health").is_some_and(|v| v == "false" || v == "0"),
-                },
+            .traces(&decode(id), since, traces, trace_filter(query), &caller)
+            .map(|list| json!({ "traces": list })),
+        ["v1", "traces"] => telemetry
+            .traces_of(
+                &services(query),
+                since,
+                traces,
+                &trace_filter(query),
                 &caller,
             )
-            .map(|list| json!({ "traces": list })),
+            .and_then(|t| to_json(&t)),
         ["v1", "traces", trace] => telemetry.trace(trace, &caller).and_then(|t| to_json(&t)),
-        ["v1", "metrics", preset] => {
-            let ids: Vec<String> = param(query, "services")
-                .map(decode)
-                .unwrap_or_default()
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect();
-            telemetry
-                .compare(
-                    &ids,
-                    preset,
-                    number("range").unwrap_or(3600),
-                    number("step"),
-                    &caller,
-                )
-                .map(|(series, errors)| json!({ "series": series, "errors": errors }))
-        }
+        ["v1", "metrics", preset] => telemetry
+            .compare(
+                &services(query),
+                preset,
+                number("range").unwrap_or(3600),
+                number("step"),
+                &caller,
+            )
+            .map(|(series, errors)| json!({ "series": series, "errors": errors })),
         ["v1", "hosts", _, "metrics"] => telemetry
             .sources(&caller)
             .map(|s| json!({ "presets": s.host_presets })),

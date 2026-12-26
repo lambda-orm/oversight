@@ -172,6 +172,32 @@ export interface TraceSummary {
 	durationMs: number
 	spans: number
 	errors: number
+	/** Who calls whom in it, of a search of several services */
+	calls?: Call[]
+}
+
+/** One end of a call: a service of the domain (`id`), or what the trace calls it; without a name, nobody known */
+export interface Party {
+	id?: string | null
+	name?: string | null
+}
+
+/** The calls of one to another (oversight-ops 0.8.0) */
+export interface Call {
+	from: Party
+	to: Party
+	count: number
+	errors: number
+	totalMs: number
+	maxMs: number
+}
+
+/** The traces some services took part in (GET /v1/traces of oversight-ops 0.8.0) */
+export interface Traces {
+	traces: TraceSummary[]
+	/** The calls of all of them, together */
+	calls: Call[]
+	errors: Record<string, string>
 }
 
 /** One span of a trace */
@@ -186,12 +212,18 @@ export interface Span {
 	error: boolean
 	statusMessage?: string | null
 	attributes: Record<string, string>
+	/** The service of the domain it is of (oversight-ops 0.8.0) */
+	serviceId?: string | null
+	/** What it calls, if that one has no span of its own */
+	to?: Party | null
 }
 
 /** A whole trace (GET /v1/traces/{id}) */
 export interface Trace {
 	traceId: string
 	spans: Span[]
+	/** Who calls whom in it (oversight-ops 0.8.0) */
+	calls?: Call[]
 }
 
 /** One entry of a telemetry backend's logs */

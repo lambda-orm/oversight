@@ -561,7 +561,20 @@ Families with the same API share code:
 - `kibana` / `opensearch-dashboards`;
 - `sentry` / GlitchTip.
 
-### 7.4 Licences
+### 7.4 Traces between services
+
+`GET /v1/traces?services=a,b` of `oversight-ops` has the latest traces any of those services took part in and, in each one and in all
+together, **who calls whom**: how many times, how many failed and how long it took, as the one that calls sees it.
+
+- **A service that sends its spans** is known by its `service.name` (§7.2). A call between two needs both to send them, and the one that
+  calls to pass the W3C `traceparent`.
+- **What sends none** (PostgreSQL, MySQL, a cache, another's API) is known by the span of the one that calls it: `peer.service`,
+  `server.address` or, without an address, the topic or the engine (`db.system.name`). If that is what a service of the domain is called, by
+  its name, its `workload` or its name in a source, it is that service; otherwise it is told by its address. A name of two services is of neither.
+- **Who calls without sending its span** isn't guessed: it is told as a caller without traces.
+- With `between=true`, only the traces where a known one calls another. A trace of several services is asked for whole: 200 at most.
+
+### 7.5 Licences
 
 The adapters only speak each backend's HTTP API: they do not link or distribute its code. Choosing which stack is
 **deployed** is the environment's decision; the table is for whoever decides.
@@ -739,6 +752,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `GET /v1/config`, `POST /v1/config/reload` | Resolved configuration (secrets masked), warnings; reload | `admin` |
 | `oversight-ops`: `GET /v1/telemetry/{signal}/{name}/test` | Whether a store answers, and in how long (`logs`, `metrics`, `traces`) | `telemetry` |
 | `/v1/ext/<name>/…` | Extension routes | whatever each one declares |
+| `oversight-ops`: `GET /v1/traces?services=a,b`, `GET /v1/traces/{id}` | The traces between services, and one whole, with who calls whom (§7.4) | `telemetry` |
 | `oversight-ops`: `GET /v1/nodes/{id}/{metrics\|logs\|traces\|errors}` | Telemetry | `telemetry` |
 
 ### 11.2 Credentials and permissions
@@ -826,6 +840,7 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `telemetry_test` | `GET /v1/telemetry/{signal}/{name}/test` |
 | `logs_search` | `GET /v1/services/{id}/logs` |
 | `metrics_presets`, `metrics_query`, `metrics_compare` | `GET /v1/services/{id}/metrics[/{preset}]`, `GET /v1/metrics/{preset}` |
+| `traces_between` | `GET /v1/traces?services=…&between=true` |
 | `traces_search`, `trace_get` | `GET /v1/services/{id}/traces`, `GET /v1/traces/{id}` |
 | `host_metrics_presets`, `host_metrics_query` | `GET /v1/hosts/{id}/metrics[/{preset}]` |
 
@@ -893,6 +908,8 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
   needs `admin`, and to be saved, a `file` of its own. Sources and stages are added in the YAML.
 - **Observability:** the tab of the logs, metrics or traces has **Test**, by the oversight-ops of the connection. Its stores are edited in
   the YAML.
+- **View:** its diagram, its services, their use, their history and their **traces**: who calls whom in the latest ones, drawn and listed;
+  one opened has what each service and each engine took (§7.4).
 - **A service** is its name in the tree; where it runs, its ports and how it is reached are in its tab.
 - **A service by each protocol it speaks**, from its tab (Access): **HTTP** (a request and its answer, chosen from its OpenAPI if
   `docs` says where it is), **SSE** (its events), **WebSocket** (messages both ways) and **MCP** (tools, resources and prompts). They are its
@@ -1020,6 +1037,6 @@ Decided (2026-12-21):
 - **UI:** all of it in `oversight-ui`, including layouts and views, stored in oversight; portals only include it (§12).
 - **Repository:** its own, github.com/lambda-orm/oversight (moved 2026-12-21). A product that adopts it keeps its extensions
   and its own binary in its own repository and depends on oversight's crates as an external library.
-- **Licence:** Elastic License 2.0 (ELv2), as λORM. Everything the product includes or links has to be under a permissive licence (§7.4). The one
+- **Licence:** Elastic License 2.0 (ELv2), as λORM. Everything the product includes or links has to be under a permissive licence (§7.5). The one
   exception is JointJS (MPL-2.0): its copyleft reaches only its own files, so it's used unmodified, and what bundles it (the
   IDE's image and desktop app) carries `THIRD_PARTY_NOTICES.txt` (packages/ide/public), to update with its dependencies.

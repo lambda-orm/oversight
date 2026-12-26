@@ -512,3 +512,106 @@ fn a_service_of_no_source_isnt_in_the_stage_nor_waited_for() {
     assert_eq!(state_of(&s, "web"), State::Running);
     assert!(s.start("other", &Caller::local()).is_err());
 }
+
+/// Two traces: `t1`, of `web` that calls `db`; `t2`, of `db` alone. Each service finds the ones it is in.
+struct TwoTraces;
+impl oversight_application::TraceSource for TwoTraces {
+    fn search(
+        &self,
+        q: &oversight_application::TraceQuery,
+    ) -> oversight_application::AppResult<Vec<oversight_application::TraceSummary>> {
+        let found = |id: &str, start_ms| oversight_application::TraceSummary {
+            trace_id: id.into(),
+            start_ms,
+            ..Default::default()
+        };
+        match q.selector.attributes["service.name"].as_str() {
+            "web" => Ok(vec![found("a1", 1.0)]),
+            "db" => Ok(vec![found("a1", 1.0), found("a2", 2.0)]),
+            _ => Err(AppError::Platform("down".into())),
+        }
+    }
+    fn trace(&self, id: &str) -> oversight_application::AppResult<oversight_application::Trace> {
+        let span = |id: &str, parent: Option<&str>, service: &str, kind: &str| {
+            oversight_application::Span {
+                span_id: id.into(),
+                parent_id: parent.map(str::to_owned),
+                service: service.into(),
+                kind: kind.into(),
+                duration_ms: 3.0,
+                ..Default::default()
+            }
+        };
+        let answer = span("2", Some("1"), "db", "server");
+        let spans = if id == "a1" {
+            vec![span("1", None, "web", "client"), answer]
+        } else {
+            vec![answer]
+        };
+        Ok(oversight_application::Trace {
+            trace_id: id.into(),
+            spans,
+        })
+    }
+}
+struct TwoTracesFactory;
+impl oversight_application::TelemetryFactory for TwoTracesFactory {
+    fn adapter(&self) -> &'static str {
+        "tempo"
+    }
+    fn traces(
+        &self,
+        _: &str,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<Result<Box<dyn oversight_application::TraceSource>, String>> {
+        Some(Ok(Box::new(TwoTraces)))
+    }
+}
+
+#[test]
+fn the_traces_of_several_services_are_told_once_with_who_calls_whom() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("scenario.yaml");
+    std::fs::write(
+        &file,
+        "version: 1
+instance: { name: t, site: main }
+domain: { services: [{ name: web }, { name: db }, { name: other }] }
+infrastructure:
+  sources: [{ name: one, adapter: fake }]
+  observability: { traces: { adapter: tempo } }
+",
+    )
+    .unwrap();
+    let sc = oversight_config::load_with(&file, &oversight_config::Options::default(), &|_| None)
+        .unwrap()
+        .scenario;
+    let registry =
+        oversight_application::TelemetryRegistry::default().with(Box::new(TwoTracesFactory));
+    let (telemetry, _) = oversight_application::Telemetry::new(&sc, &registry);
+    let of = |between: bool, caller: &Caller| {
+        let ids = ["main/web", "main/db", "main/other"].map(str::to_owned);
+        let filter = oversight_application::TraceFilter {
+            between,
+            ..Default::default()
+        };
+        telemetry.traces_of(&ids, 60, 10, &filter, caller)
+    };
+    let ids = |t: &oversight_application::Traces| -> Vec<String> {
+        let id = |x: &oversight_application::TracedSummary| x.summary.trace_id.clone();
+        t.traces.iter().map(id).collect()
+    };
+    let all = of(false, &Caller::local()).unwrap();
+    assert_eq!(ids(&all), ["a2", "a1"]);
+    assert_eq!(all.errors.keys().collect::<Vec<_>>(), ["main/other"]);
+    let between = of(true, &Caller::local()).unwrap();
+    assert_eq!(ids(&between), ["a1"]);
+    let call = &between.calls[0];
+    assert_eq!(call.from.id.as_deref(), Some("main/web"));
+    assert_eq!(call.to.id.as_deref(), Some("main/db"));
+    assert_eq!((between.calls.len(), call.count), (1, 1));
+    assert!(matches!(
+        of(true, &Caller::remote(&["read"])),
+        Err(AppError::Forbidden(_))
+    ));
+}

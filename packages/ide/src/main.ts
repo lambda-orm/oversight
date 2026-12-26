@@ -105,9 +105,9 @@ const make = (target: Target): HTMLElement => {
 	const go = (id: string) => show({ conn: c.id, kind: 'service', id })
 	switch (target.kind) {
 		case 'services':
-			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history'] })
+			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history', 'traces'] })
 		case 'view':
-			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history'], tab: 'diagram', view: target.id, pinned: true })
+			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history', 'traces'], tab: 'diagram', view: target.id, pinned: true })
 		case 'service': {
 			const node = Object.assign(document.createElement('ov-node'), common, { serviceId: target.id,
 				entries: (s: ServiceStatus) => entriesOf(s).map(e => ({ name: e.name, protocol: PROTOCOL[e.protocol], url: e.url })) })

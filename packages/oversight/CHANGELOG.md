@@ -18,6 +18,9 @@
   `/v1/config/sources`; `stages_list`, `source_list`, `source_get`, `source_test`, `source_save`. It takes effect without a restart, and
   keeps its variables as written.
 - **Kubernetes: the connection can be tried**, by a kubeconfig. It can't be supervised with yet.
+- **The traces between services**: `GET /v1/traces?services=a,b` of `ops serve` and the MCP's `traces_between`: who calls whom, how many times,
+  how long and with how many errors. A database that sends no spans is seen by the calls to it. `GET /v1/traces/{id}` has it too
+  (docs/OVERSIGHT.md §7.4).
 - `GET /v1/telemetry/{signal}/{name}/test` of `ops serve`, and `telemetry_test`: whether a store answers.
 - **Volumes and networks**: `domain.volumes`, and in a service the `volumes` it uses; `infrastructure.volumeMappings`, what each one is on the
   platform; `infrastructure.networks`, which services belong to each one. In `/v1/status`, `volumes` and

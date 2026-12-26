@@ -4,6 +4,7 @@
 
 - **A tree at the left and tabs**, as the Data Gateway's IDE: each connection with its domain (services in one list, with a
   search, and volumes), its infrastructure (sources, observability, networks, and hosts or nodes of kubernetes) and its views. The open tabs, what is folded and the width of the tree are remembered.
+- **The traces between services**, in a tab of each view: who calls whom, how long it takes and where it fails.
 - **A connection has its stage**: the environment it works with.
 - **Each source is configured in a tab**: docker, kubernetes or a host, by SSH if it is another machine, with variables, the services it has, a
   button to try the connection and another to save it.

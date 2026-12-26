@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+- `<ov-services>`: a tab Traces, who calls whom among the services of the view and their latest traces; `<ov-traces>` with `api` and `view` in the
+  place of `serviceId`; and `<ov-calls>`, the drawing (oversight-ops 0.8.0). In a trace, the calls to a database are seen as its own.
 - `<ov-node>`: `entries` and the event `ov-open`, how the page opens the service (in Summary); where it runs, by source; a service that isn't in
   the stage says so (oversight 0.8.0).
 - `<ov-services>`: `pinned` (one view, without the picker), `tabs` (which ones there are), `load()` and `unsaved`, for a page with tabs of its own.

@@ -1,7 +1,7 @@
 # Elasticsearch + Kibana (§7), fed by an OpenTelemetry Collector's elasticsearch exporters: logs and traces with `mapping: {
 # mode: none, dedot: false }` in the indices telemetry-logs and telemetry-traces, metrics with `mapping: { mode: ecs }` after
 # a cumulativetodelta, and an index template that keeps the texts as keyword. lab/stacks/elk has all of it. Elastic:
-# ELv2/AGPL/SSPL — check §7.4 before using it in a product.
+# ELv2/AGPL/SSPL — check §7.5 before using it in a product.
 infrastructure:
   observability:
     logs:

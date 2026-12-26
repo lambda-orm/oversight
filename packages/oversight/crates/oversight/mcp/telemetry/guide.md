@@ -19,6 +19,7 @@ A service is named by its id, `site/name`. The MCP of `oversight` lists them wit
 | Since when? | `metrics_query` over a long `range`, with `points` once you know what to look at |
 | What failed? | `traces_search` with `errors`, `logs_search` with `contains` |
 | Where did the time go? | `traces_search` with `minDurationMs`, then `trace_get` |
+| Who calls whom, and where does it fail? | `traces_between`, then `trace_get` |
 | Who uses more? | `metrics_compare` |
 | Is it the machine? | `host_metrics_query`; the hosts are in `hosts_list` of `oversight` |
 | What else happened in that request? | The `traceId` of a log line, in `trace_get` |

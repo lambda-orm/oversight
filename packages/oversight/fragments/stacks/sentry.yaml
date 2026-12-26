@@ -1,5 +1,5 @@
 # Sentry (self-hosted) for errors and traces (§7): the services' OTLP traces/errors go to its OTLP endpoint. FSL —
-# check §7.4; GlitchTip (MIT) speaks the same API (stacks/glitchtip.yaml).
+# check §7.5; GlitchTip (MIT) speaks the same API (stacks/glitchtip.yaml).
 infrastructure:
   observability:
     traces:
