@@ -41,6 +41,7 @@ authorization:
 observability:
   serviceName: data-gateway
   exporter: { type: otlp, endpoint: "http://otel-collector:4318" }
+  # ./traces says how many: it wins over this sampler
   traces: { enabled: true, sampler: { ratio: 1, parentBased: true } }
   metrics: { enabled: true, exporters: [{ type: opentelemetry, exportIntervalMs: 10000 }] }
   logs: { adapters: [{ type: opentelemetry }] }

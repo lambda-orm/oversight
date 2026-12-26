@@ -45,8 +45,8 @@ case $stack in
   sentry) files=stacks/no-explore.yaml waits+=(glitchtip) ;;
 esac
 files=compose.yaml:$files:stacks/$stack/compose.yaml
-# the ports the person changed stay
-ports=$(grep -E '^[A-Z_]+_PORT=' .env 2> /dev/null || true)
+# the ports the person changed stay, and what ./traces wrote
+kept=$(grep -E '^([A-Z_]+_PORT|TRACES_RATIO)=' .env 2> /dev/null || true)
 # what depends on the machine, for this start and for any `docker compose` by hand
 cat > .env <<ENV
 LAB_STACK=$stack
@@ -56,7 +56,7 @@ DOCKER_GID=$(docker run --rm -v /var/run/docker.sock:/var/run/docker.sock postgr
 LAB_UID=$(id -u)
 LAB_GID=$(id -g)
 LAB_HOST=$(docker info --format '{{.Name}}')
-$ports
+$kept
 ENV
 export SF=${sf:-0.1}
 # these win over any other of the shell
@@ -106,5 +106,6 @@ $stores
 
   ./run        the list of cases
   ./run 1      runs the case 1
+  ./traces     how the traces are: ./traces off, on or 10%
   ./stop       stops the lab
 TEXT
