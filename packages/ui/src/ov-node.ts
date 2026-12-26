@@ -2,7 +2,7 @@
 // it is given. Always in sight, its name, its state and the controls this caller may use (start / restart / stop, each
 // confirmed; what it can't do says why); under them, tabs: Summary (its health, what it uses now with the last samples,
 // its instances), Metrics (every preset over a range), Logs (the platform's, or a telemetry backend's), Traces
-// (<ov-traces>), Relations (what it depends on and what depends on it) and Details (its properties, ports, links and
+// (<ov-traces>), Alerts (<ov-alerts>), Relations (what it depends on and what depends on it) and Details (its properties, ports, links and
 // attributes). Metrics, traces and the backends' logs need an `oversight ops` in opsApi. Given a height, only what is under
 // the tabs scrolls.
 // Properties: api, opsApi (attribute ops-api), getToken, lang, serviceId (attribute service-id), pollInterval (ms, the
@@ -14,6 +14,7 @@ import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, createOpsClient, type Action, type OversightError, type TokenSource } from './client.ts'
 import { missingDependencies, textOf } from './text.ts'
 import { presetTitle, t, type TextKey } from './texts.ts'
+import './ov-alerts.ts'
 import './ov-traces.ts'
 import { COLORS } from './colors.ts'
 import { CHART_STYLES, seriesColor, sparkline } from './chart.ts'
@@ -23,8 +24,8 @@ import { formatBytes, formatValue, totalOf } from './format.ts'
 import type { InstanceStats, LogLine, Series, ServiceStatus, State, Status, TelemetryLog, TelemetrySources, Topology, TopologyRelation } from './types.ts'
 
 const ACTIONS: Action[] = ['start', 'restart', 'stop']
-type View = 'overview' | 'metrics' | 'logs' | 'traces' | 'relations' | 'details'
-const VIEWS: View[] = ['overview', 'metrics', 'logs', 'traces', 'relations', 'details']
+type View = 'overview' | 'metrics' | 'logs' | 'traces' | 'alerts' | 'relations' | 'details'
+const VIEWS: View[] = ['overview', 'metrics', 'logs', 'traces', 'alerts', 'relations', 'details']
 /** The order of the charts; the rest, by name */
 const FIRST = ['containerCpu', 'containerMemory', 'containerNetwork', 'containerDiskIo', 'httpRate', 'httpErrors', 'httpP95']
 const rank = (p: string) => { const i = FIRST.indexOf(p); return i < 0 ? FIRST.length : i }
@@ -578,6 +579,7 @@ export class OvNode extends LitElement {
 		switch (this.view) {
 			case 'metrics': return this.metricsView()
 			case 'logs': return s.supervised || this.logSource ? this.logView() : html`<div class="muted">${t(this.lang, 'notSupervised')}</div>`
+			case 'alerts': return html`<ov-alerts barless .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken} .serviceId=${this.serviceId}></ov-alerts>`
 			case 'traces': return html`<ov-traces .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken} .serviceId=${this.serviceId}></ov-traces>`
 			case 'relations': return this.relationsView(s)
 			case 'details': return this.detailsView(s)
@@ -605,7 +607,7 @@ export class OvNode extends LitElement {
 		}
 		const state = s.workload.state
 		const c = `var(--ov-${state}, ${COLORS[state as State] ?? COLORS.unknown})`
-		const views = VIEWS.filter(v => (v !== 'traces' || !!this.sources?.traces?.length) && (v !== 'metrics' || !!this.opsApi))
+		const views = VIEWS.filter(v => (v !== 'traces' || !!this.sources?.traces?.length) && (v !== 'alerts' || !!this.sources?.alerts?.length) && (v !== 'metrics' || !!this.opsApi))
 		const marks = [s.protected && 'protected', s.stoppedOnPurpose && 'stoppedOnPurpose', s.inStage === false ? 'notInStage' : !s.supervised && 'notSupervised'].filter(Boolean) as TextKey[]
 		return html`
 			<header>

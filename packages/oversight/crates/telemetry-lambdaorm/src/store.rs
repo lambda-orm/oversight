@@ -4,6 +4,43 @@ use serde_json::{Map, Value as Json};
 
 use crate::{LogsFactory, SamplesFactory, SpansFactory};
 
+/// The logs and the traces of OpenObserve. Its metrics are by its API of Prometheus.
+pub struct OpenObserveFactory {
+    logs: LogsFactory,
+    traces: SpansFactory,
+}
+
+impl Default for OpenObserveFactory {
+    fn default() -> Self {
+        Self {
+            logs: LogsFactory::openobserve(),
+            traces: SpansFactory::openobserve(),
+        }
+    }
+}
+
+impl TelemetryFactory for OpenObserveFactory {
+    fn adapter(&self) -> &'static str {
+        self.logs.adapter()
+    }
+
+    fn logs(
+        &self,
+        name: &str,
+        s: &Map<String, Json>,
+    ) -> Option<Result<Box<dyn LogSource>, String>> {
+        self.logs.logs(name, s)
+    }
+
+    fn traces(
+        &self,
+        name: &str,
+        s: &Map<String, Json>,
+    ) -> Option<Result<Box<dyn TraceSource>, String>> {
+        self.traces.traces(name, s)
+    }
+}
+
 pub struct StoreFactory {
     logs: LogsFactory,
     metrics: SamplesFactory,

@@ -1,0 +1,22 @@
+# Quickwit for the logs and the traces, fed by an OpenTelemetry Collector by OTLP, and Prometheus for the metrics, that Quickwit doesn't
+# have (§7). A text is looked for in the logs by whole words. Apache-2.0.
+include: [mappings/otel.yaml]
+infrastructure:
+  observability:
+    logs:
+      adapter: quickwit
+      url: ${quickwitUrl:http://quickwit:7280}/api/v1/_elastic
+      index: ${quickwitLogs:otel-logs-v0_9}
+      timeout: 10s
+      maxLines: 5000
+      fields: { severity: severity_text, trace.id: trace_id }
+    metrics:
+      adapter: prometheus
+      url: ${prometheusUrl:http://prometheus:9090}
+      timeout: 5s
+      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+      mapping: otel
+    traces:
+      adapter: jaeger
+      url: ${quickwitUrl:http://quickwit:7280}/api/v1/${quickwitTraces:otel-traces-v0_9}/jaeger
+      timeout: 10s

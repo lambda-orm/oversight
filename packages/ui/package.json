@@ -36,6 +36,7 @@
 		"./src/ov-resources.ts",
 		"./src/ov-hosts.ts",
 		"./src/ov-history.ts",
+		"./src/ov-alerts.ts",
 		"./src/ov-chart.ts"
 	],
 	"scripts": {

@@ -735,9 +735,9 @@ dependencies = [
 
 [[package]]
 name = "expr3"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3499cf85615a7a660c3c3e7b3634a908969a1792a38eb0eec5698d31c2b0703"
+checksum = "da78e14ee852a7363c17afaff822b23288697cd840afea79a4c80c7fe6a4cde3"
 dependencies = [
  "fastrand",
  "foldhash",
@@ -996,9 +996,9 @@ dependencies = [
 
 [[package]]
 name = "h3lp"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04798c5e5aff5337de09d6e14810671f8d970a0ef3ebcf048f3b48254f346a2f"
+checksum = "92146aee3c6f60664ae8fbc06298fbf51789016446239b55a0a714899ae8939f"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.2",
@@ -1484,9 +1484,9 @@ dependencies = [
 
 [[package]]
 name = "lambdaorm"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "869e4045890ffc1f9585b52aeec6d556b3ef9822aefdbb7212bb642b7dbd0015"
+checksum = "225c1844aa68d4331d502b83e419e9bd0774b40a9c9789fd8d093d18eead4c3c"
 dependencies = [
  "aes 0.8.4",
  "cbc 0.1.2",
@@ -1522,9 +1522,9 @@ dependencies = [
 
 [[package]]
 name = "lambdaorm-base"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "637c62b06d1765029527bad7888f428aeac5057badfe7a15638d6ac819f267b1"
+checksum = "dbfea0e1164b3945a7bc226aea2a3b5c371c586995a8ffd653f1aaea03da3dac"
 dependencies = [
  "expr3",
  "foldhash",
@@ -1730,8 +1730,8 @@ dependencies = [
  "oversight-platform-fake",
  "oversight-platform-host",
  "oversight-platform-kubernetes",
- "oversight-telemetry-jaeger",
  "oversight-telemetry-lambdaorm",
+ "oversight-telemetry-rest",
  "serde",
  "serde_json",
  "signal-hook",
@@ -1837,16 +1837,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oversight-telemetry-jaeger"
-version = "0.8.0"
-dependencies = [
- "jiff",
- "oversight-application",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "oversight-telemetry-lambdaorm"
 version = "0.8.0"
 dependencies = [
@@ -1860,6 +1850,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "oversight-telemetry-rest"
+version = "0.8.0"
+dependencies = [
+ "jiff",
+ "oversight-application",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -3369,9 +3369,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "typ3s"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc077b8144f5fd380601ba613cfeb7094637d0076684f5a69fd2046dcca32679"
+checksum = "10fdc4346fae6d5d1c8b351a6f1e21a3c921a2e16faa7f0b86921ffd143c9b53"
 dependencies = [
  "foldhash",
  "h3lp",

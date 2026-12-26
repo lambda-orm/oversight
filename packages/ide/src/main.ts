@@ -105,9 +105,9 @@ const make = (target: Target): HTMLElement => {
 	const go = (id: string) => show({ conn: c.id, kind: 'service', id })
 	switch (target.kind) {
 		case 'services':
-			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history', 'traces'] })
+			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history', 'traces', 'alerts'] })
 		case 'view':
-			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history', 'traces'], tab: 'diagram', view: target.id, pinned: true })
+			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history', 'traces', 'alerts'], tab: 'diagram', view: target.id, pinned: true })
 		case 'service': {
 			const node = Object.assign(document.createElement('ov-node'), common, { serviceId: target.id,
 				entries: (s: ServiceStatus) => entriesOf(s).map(e => ({ name: e.name, protocol: PROTOCOL[e.protocol], url: e.url })) })
@@ -187,7 +187,7 @@ type Tested = { ok: boolean, error?: string | null, found: number, ms: number } 
 /** How the last test of each signal ended, by the key of its tab */
 const tested = new Map<string, Tested>()
 
-const signalTest = (target: Target, signal: 'logs' | 'metrics' | 'traces', name: string) => {
+const signalTest = (target: Target, signal: 'logs' | 'metrics' | 'traces' | 'alerts', name: string) => {
 	const c = connection(target.conn)
 	if (!c?.opsUrl) return html`<p class="muted">${tr('noOps')}</p>`
 	const last = tested.get(keyOf(target))
@@ -197,7 +197,7 @@ const signalTest = (target: Target, signal: 'logs' | 'metrics' | 'traces', name:
 		try { set(await createOpsClient(opsOf(c), () => tokenOf(c)).test(signal, name)) } catch (e) { set({ ok: false, error: (e as Error).message, found: 0, ms: 0 }) }
 	}
 	return html`<p><button type="button" ?disabled=${last === 'busy'} @click=${run}>${tr(last === 'busy' ? 'testing' : 'test')}</button></p>
-		${!last || last === 'busy' ? nothing : html`<div class="result ${last.ok ? '' : 'bad'}" role=${last.ok ? 'status' : 'alert'}><strong>${tr(last.ok ? 'answers' : 'notReached')}</strong>${last.ok ? html` · ${last.ms} ms${last.found ? nothing : html`<p class="muted">${tr('found')}: 0</p>`}` : html`<p>${last.error}</p>`}</div>`}`
+		${!last || last === 'busy' ? nothing : html`<div class="result ${last.ok ? '' : 'bad'}" role=${last.ok ? 'status' : 'alert'}><strong>${tr(last.ok ? 'answers' : 'notReached')}</strong>${last.ok ? html` · ${last.ms} ms${last.found ? nothing : html`<p class="muted">${tr(signal === 'alerts' ? 'noneFires' : 'found')}${signal === 'alerts' ? '' : ': 0'}</p>`}` : html`<p>${last.error}</p>`}</div>`}`
 }
 
 /** A signal, a network or a volume: what the scenario says of it */
@@ -211,7 +211,7 @@ const info = (target: Target): TemplateResult => {
 		if (!s) return html`<p class="muted">${tr('gone')}</p>`
 		return html`<h2>${icon('signal', 18)}${tr(s.signal)}</h2><dl>
 			${row('store', s.name)}${row('adapter', chip(s.adapter, true))}
-			${row('address', s.url && (/^https?:\/\//.test(s.url) && s.signal === 'ui' && !s.url.includes('{{') ? html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.url}</a>` : html`<code>${s.url}</code>`))}</dl>${s.signal === 'logs' || s.signal === 'metrics' || s.signal === 'traces' ? signalTest(target, s.signal, s.name) : nothing}`
+			${row('address', s.url && (/^https?:\/\//.test(s.url) && s.signal === 'ui' && !s.url.includes('{{') ? html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.url}</a>` : html`<code>${s.url}</code>`))}</dl>${s.signal === 'logs' || s.signal === 'metrics' || s.signal === 'traces' || s.signal === 'alerts' ? signalTest(target, s.signal, s.name) : nothing}`
 	}
 	const network = d.networks?.find(x => target.kind === 'network' && x.name === target.id)
 	const volume = d.volumes?.find(x => target.kind === 'volume' && x.name === target.id)

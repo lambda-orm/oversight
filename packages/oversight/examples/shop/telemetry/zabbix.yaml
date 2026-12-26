@@ -1,0 +1,16 @@
+# The services of the Zabbix stack, next to the shop: its server, its web, that has the API, and the agent of the machine.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  zabbix-server:
+    description: { en: Asks the agents and evaluates the triggers, es: Consulta a los agentes y evalúa los triggers }
+    group: observability
+    ports: { 10051: { name: trapper, protocol: tcp } }
+    relations: [{ to: zabbix-agent, kind: reads, required: true }]
+  zabbix-web:
+    description: { en: Its page and its API, es: Su página y su API }
+    group: observability
+    ports: { 8080: { name: http, protocol: http } }
+    relations: [{ to: zabbix-server, kind: calls, required: true }]
+  zabbix-agent: { description: { en: Measures the machine, es: Mide la máquina }, group: observability, ports: { 10050: { name: agent, protocol: tcp } } }

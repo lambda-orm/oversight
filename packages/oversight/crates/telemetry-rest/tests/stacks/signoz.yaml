@@ -1,0 +1,41 @@
+# SigNoz, for tests/signoz.rs. Without accounts: every request is of the root user (`impersonation`), only for a test and only in 127.0.0.1.
+name: oversight-signoz
+x-ch: &ch
+  SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://clickhouse:9000
+  SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_CLUSTER: cluster
+  SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_REPLICATION: "true"
+  SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.12.5
+    environment: { CLICKHOUSE_SKIP_USER_SETUP: "1" }
+    volumes: ["./signoz/clickhouse.xml:/etc/clickhouse-server/config.d/oversight.xml:ro"]
+    healthcheck: { test: ["CMD", "wget", "--spider", "-q", "127.0.0.1:8123/ping"], interval: 3s, retries: 40 }
+  migrator:
+    image: signoz/signoz-otel-collector:v0.144.20
+    environment: *ch
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["/signoz-otel-collector migrate bootstrap && /signoz-otel-collector migrate sync up && /signoz-otel-collector migrate async up"]
+    depends_on: { clickhouse: { condition: service_healthy } }
+  collector:
+    image: signoz/signoz-otel-collector:v0.144.20
+    environment: *ch
+    entrypoint: ["/signoz-otel-collector", "--config=/etc/collector.yaml"]
+    volumes: ["./signoz/collector.yaml:/etc/collector.yaml:ro"]
+    ports: ["127.0.0.1:57518:4318"]
+    depends_on: { migrator: { condition: service_completed_successfully } }
+  signoz:
+    image: signoz/signoz:v0.157.2
+    environment:
+      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://clickhouse:9000
+      SIGNOZ_SQLSTORE_SQLITE_PATH: /tmp/signoz.db
+      SIGNOZ_TOKENIZER_JWT_SECRET: only-for-a-test
+      SIGNOZ_USER_ROOT_ENABLED: "true"
+      SIGNOZ_USER_ROOT_EMAIL: root@example.test
+      SIGNOZ_USER_ROOT_PASSWORD: Only-for-a-test-1
+      SIGNOZ_IDENTN_IMPERSONATION_ENABLED: "true"
+      SIGNOZ_IDENTN_TOKENIZER_ENABLED: "false"
+      SIGNOZ_IDENTN_APIKEY_ENABLED: "false"
+      SIGNOZ_ANALYTICS_ENABLED: "false"
+    ports: ["127.0.0.1:57880:8080"]
+    depends_on: { migrator: { condition: service_completed_successfully } }

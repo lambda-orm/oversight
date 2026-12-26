@@ -8,4 +8,4 @@ services:
     group: observability
     ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
     relations: [{ to: greptimedb, kind: writes, required: true }]
-  greptimedb: { description: "Metrics and traces", group: observability, protected: true, ports: { 4000: { name: http, protocol: http } } }
+  greptimedb: { description: "Metrics, logs and traces", group: observability, protected: true, ports: { 4000: { name: http, protocol: http } } }

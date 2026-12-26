@@ -406,6 +406,29 @@ pub trait TraceSource: Send + Sync {
     fn trace(&self, id: &str) -> AppResult<Trace>;
 }
 
+/// An alert that fires now, as its tool says it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fired {
+    pub id: String,
+    pub name: String,
+    /// As its tool calls it.
+    pub severity: Option<String>,
+    /// Somebody silenced it, or another one keeps it quiet.
+    pub silenced: bool,
+    /// RFC 3339.
+    pub since: String,
+    pub summary: Option<String>,
+    /// Where it is explained.
+    pub url: Option<String>,
+    pub labels: BTreeMap<String, String>,
+}
+
+/// Who gives the alerts (Alertmanager, Grafana…).
+pub trait AlertSource: Send + Sync {
+    fn alerts(&self) -> AppResult<Vec<Fired>>;
+}
+
 /// What the scenario says of its metrics, for every source: the named query sets
 /// (`observability.presets`) and what they read (`observability.entities`).
 #[derive(Clone, Debug, Default)]
@@ -430,6 +453,13 @@ pub trait TelemetryFactory: Send + Sync {
         _name: &str,
         _settings: &Map<String, Value>,
     ) -> Option<Result<Box<dyn TraceSource>, String>> {
+        None
+    }
+    fn alerts(
+        &self,
+        _name: &str,
+        _settings: &Map<String, Value>,
+    ) -> Option<Result<Box<dyn AlertSource>, String>> {
         None
     }
     fn metrics(

@@ -17,7 +17,7 @@ daemons answer no CORS: they never see the browser.
   it the proxy reaches none (`403` that says so): an open proxy would reach any host of its network.
 - It keeps no connection and no credential: they stay in the browser (the token for the tab, or remembered if asked).
   It forwards the credential headers and drops cookies, `Origin` and `Referer`.
-- A source (docker, kubernetes or a host) is tried and saved in its tab, by a token with `admin` in every stage; the stores of logs, metrics and traces are
+- A source (docker, kubernetes or a host) is tried and saved in its tab, by a token with `admin` in every stage; the stores of logs, metrics, traces and alerts are
   tried in theirs, by the oversight-ops of the connection.
 
 ## Run it

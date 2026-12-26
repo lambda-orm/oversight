@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, Topology, Trace, Traces, TraceSummary, TopologyLayout, View } from './types.ts'
+import type { Alerts, AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, Topology, Trace, Traces, TraceSummary, TopologyLayout, View } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -127,7 +127,7 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 	return {
 		sources: (signal?: AbortSignal) => call<TelemetrySources>('GET', '/v1/telemetry', signal),
 		/** Whether a source answers (oversight 0.8.0) */
-		test: (signal: 'logs' | 'metrics' | 'traces', name: string) => call<{ ok: boolean, error?: string | null, found: number, ms: number }>('GET', `/v1/telemetry/${signal}/${segment(name)}/test`),
+		test: (signal: 'logs' | 'metrics' | 'traces' | 'alerts', name: string) => call<{ ok: boolean, error?: string | null, found: number, ms: number }>('GET', `/v1/telemetry/${signal}/${segment(name)}/test`),
 		logs: (id: string, options: LogOptions = {}, signal?: AbortSignal) =>
 			call<{ lines: TelemetryLog[] }>('GET', `/v1/services/${segment(id)}/logs${query({ since: options.since, limit: options.limit, contains: options.contains })}`, signal).then(r => r.lines),
 		/** A service's latest traces, newest first */
@@ -136,6 +136,8 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 		/** The latest traces any of these services took part in, with who calls whom; `between`: only the ones that go from one to another (oversight 0.8.0) */
 		tracesOf: (ids: string[], options: TraceOptions & { between?: boolean } = {}, signal?: AbortSignal) =>
 			call<Traces>('GET', `/v1/traces${query({ services: ids.join(','), ...traceQuery(options), between: options.between ? 'true' : undefined })}`, signal),
+		/** The alerts that fire now: of these services or, without them, all, also the ones of none (oversight 0.9.0) */
+		alerts: (ids?: string[], signal?: AbortSignal) => call<Alerts>('GET', `/v1/alerts${query({ services: ids?.join(',') })}`, signal),
 		/** One trace, whole */
 		trace: (traceId: string, signal?: AbortSignal) => call<Trace>('GET', `/v1/traces/${segment(traceId)}`, signal),
 		presets: (id: string, signal?: AbortSignal) =>

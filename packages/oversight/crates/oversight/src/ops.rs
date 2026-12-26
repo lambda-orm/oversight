@@ -14,6 +14,7 @@
 //!   checks.
 //! - `GET /v1/traces?services=A,B&…&between=true`: the same of several services, each trace with who calls whom, and the calls of all
 //!   together; `between`: only the ones where a service calls another.
+//! - `GET /v1/alerts[?services=A,B]`: the alerts that fire now in the tools of `observability.alerts`, each with its service.
 //! - `GET /v1/traces/{traceId}`: one trace, whole (spans by start, ids in hex), with who calls whom.
 //! - `GET /v1/metrics/{preset}?services=ID,ID&range=SECS&step=SECS`: one preset of several services, to compare them
 //!   (each asked of its own source, in parallel; each series labelled `service`; `errors`: who couldn't answer).
@@ -27,8 +28,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter};
-use oversight_telemetry_jaeger::JaegerFactory;
-use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, StoreFactory, TracesFactory};
+use oversight_telemetry_lambdaorm::{
+    LogsFactory, MetricsFactory, OpenObserveFactory, StoreFactory, TracesFactory,
+};
+use oversight_telemetry_rest::{
+    AlertmanagerFactory, JaegerFactory, NetdataFactory, SignozFactory, ZabbixFactory,
+};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -42,9 +47,16 @@ pub fn registry() -> TelemetryRegistry {
     TelemetryRegistry::default()
         .with(Box::new(LogsFactory::loki()))
         .with(Box::new(LogsFactory::victorialogs()))
+        .with(Box::new(LogsFactory::quickwit()))
+        .with(Box::new(LogsFactory::greptimedb()))
+        .with(Box::new(OpenObserveFactory::default()))
         .with(Box::new(TracesFactory::tempo()))
         .with(Box::new(TracesFactory::victoriatraces()))
         .with(Box::new(JaegerFactory))
+        .with(Box::new(AlertmanagerFactory))
+        .with(Box::new(NetdataFactory))
+        .with(Box::new(ZabbixFactory))
+        .with(Box::new(SignozFactory))
         .with(Box::new(MetricsFactory::prometheus()))
         .with(Box::new(MetricsFactory::victoriametrics()))
         .with(Box::new(StoreFactory::elasticsearch()))
@@ -260,6 +272,13 @@ fn route(
                 &caller,
             )
             .and_then(|t| to_json(&t)),
+        ["v1", "alerts"] => {
+            // without `services`, all: also the ones that are of none
+            let only = param(query, "services").map(|_| services(query));
+            telemetry
+                .alerts(only.as_deref(), &caller)
+                .and_then(|a| to_json(&a))
+        }
         ["v1", "traces", trace] => telemetry.trace(trace, &caller).and_then(|t| to_json(&t)),
         ["v1", "metrics", preset] => telemetry
             .compare(
@@ -299,6 +318,14 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
         build(&path, None).ok().unwrap().0.telemetry
+    }
+
+    /// If not, the configuration leaves out a store that this binary reads.
+    #[test]
+    fn the_configuration_knows_every_adapter() {
+        for adapter in registry().adapters() {
+            assert!(crate::TELEMETRY.contains(&adapter), "{adapter}");
+        }
     }
 
     #[test]

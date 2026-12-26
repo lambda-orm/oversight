@@ -31,7 +31,7 @@ pub use logs::LogsFactory;
 pub use metrics::MetricsFactory;
 use samples::SamplesFactory;
 use spans::SpansFactory;
-pub use store::StoreFactory;
+pub use store::{OpenObserveFactory, StoreFactory};
 pub use traces::TracesFactory;
 
 const STAGE: &str = "default";
@@ -109,6 +109,22 @@ enum Naming {
     Resource,
     /// `Resource.service.name`: the Collector's elasticsearch exporter with `mapping: { mode: none, dedot: false }`.
     Exported,
+    /// The service by itself, `service_name`, and the rest inside of the resource: `resource_attributes.host.name`.
+    Apart,
+    /// `service_name`, and the rest of the resource with `service_` before: `service_host_name`.
+    Service,
+}
+
+impl Naming {
+    /// What the attribute of a span is called.
+    fn attribute(self, name: &str) -> String {
+        match self {
+            Naming::Exported => format!("Attributes.{name}"),
+            Naming::Service | Naming::Underscores => name.replace('.', "_"),
+            Naming::Same => name.to_owned(),
+            Naming::Resource | Naming::Apart => format!("attributes.{name}"),
+        }
+    }
 }
 
 /// Where a source answers, and λORM over it.
@@ -138,6 +154,11 @@ impl Source {
         default_url: &str,
         naming: Naming,
     ) -> Result<Self, String> {
+        // which streams of OpenObserve
+        let kind = (dialect == "OpenObserve").then_some(match naming {
+            Naming::Service => "traces",
+            _ => "logs",
+        });
         let url = settings
             .get("url")
             .and_then(Json::as_str)
@@ -158,7 +179,21 @@ impl Source {
             "headers": headers,
             "timeout": u64::try_from(timeout.as_millis()).unwrap_or(10_000),
         });
-        for key in ["user", "password", "apiKey", "database", "token"] {
+        if let Some(kind) = kind {
+            connection["type"] = json!(kind);
+        }
+        // OpenObserve reads by a range, and a trace is asked for by its id: from the most a search goes back
+        if dialect == "OpenObserve" {
+            connection["lookback"] = json!("8d");
+        }
+        for key in [
+            "user",
+            "password",
+            "apiKey",
+            "database",
+            "token",
+            "organization",
+        ] {
             if let Some(v) = settings.get(key).and_then(Json::as_str)
                 && !v.is_empty()
             {
@@ -187,6 +222,10 @@ impl Source {
                 Naming::Same => attribute.to_owned(),
                 Naming::Resource => format!("resource.{attribute}"),
                 Naming::Exported => format!("Resource.{attribute}"),
+                Naming::Service if attribute == "service.name" => "service_name".to_owned(),
+                Naming::Service => format!("service_{}", attribute.replace('.', "_")),
+                Naming::Apart if attribute == "service.name" => "service_name".to_owned(),
+                Naming::Apart => format!("resource_attributes.{attribute}"),
             })
     }
 
@@ -346,15 +385,21 @@ impl Source {
 
 /// The column of the time in a store of rows.
 fn time_column(dialect: &str) -> &'static str {
-    if ["Elasticsearch", "OpenSearch"].contains(&dialect) {
-        "@timestamp"
-    } else {
-        "time"
+    match dialect {
+        "Elasticsearch" | "OpenSearch" => "@timestamp",
+        "Quickwit" => "timestamp_nanos",
+        "GreptimeDBHttp" => "timestamp",
+        "OpenObserve" => "_timestamp",
+        _ => "time",
     }
 }
 
 /// The column an error of InfluxDB says a table doesn't have: `No field named "otel.status_code". Valid fields are …`.
 fn missing_column(error: &str) -> Option<String> {
+    // OpenObserve: `unknown field 'x'`
+    if let Some((_, rest)) = error.split_once("unknown field '") {
+        return Some(rest.split('\'').next()?.to_owned());
+    }
     let rest = error.split_once("No field named ")?.1;
     let name = match rest.strip_prefix('"') {
         Some(quoted) => quoted.split('"').next()?,
@@ -446,6 +491,26 @@ fn instant(text: &str) -> Option<f64> {
 }
 
 /// A json column as texts.
+/// A store with the resource inside of a column that a filter can't look at has only the service apart: what it is asked
+/// for, and the rest of the identity, that is seen in each row (`is_of`).
+fn apart(selector: &Selector) -> (Selector, BTreeMap<String, String>) {
+    let (asked, rest) = selector
+        .attributes
+        .clone()
+        .into_iter()
+        .partition(|(k, _)| k == "service.name");
+    (Selector { attributes: asked }, rest)
+}
+
+/// Whether nothing in a row says that it is of another.
+fn is_of(row: &Value, key: &str, rest: &BTreeMap<String, String>) -> bool {
+    if rest.is_empty() {
+        return true;
+    }
+    let has = texts(row, key);
+    rest.iter().all(|(k, v)| has.get(k).is_none_or(|h| h == v))
+}
+
 fn texts(row: &Value, key: &str) -> BTreeMap<String, String> {
     // a store without a type for it (InfluxDB) has it as its text
     let parsed = row
@@ -480,6 +545,8 @@ mod tests {
         assert_eq!(missing_column(e).as_deref(), Some("otel.status_code"));
         let e = "m: No field named device_major. Valid fields";
         assert_eq!(missing_column(e).as_deref(), Some("device_major"));
+        let e = "OpenObserve m: 400 {\"message\":\"unknown field 'http_route'\"}";
+        assert_eq!(missing_column(e).as_deref(), Some("http_route"));
         assert_eq!(missing_column("m: refused"), None);
         assert!(uses("{ a: p.id }", "id") && !uses("{ a: p.id_name }", "id"));
     }

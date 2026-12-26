@@ -1,4 +1,5 @@
-//! Logs: `loki`, `victorialogs`, `elasticsearch` (`index`, default `telemetry-logs`), `opensearch`
+//! Logs: `quickwit` (`index`, default `otel-logs-v0_9`), `greptimedb` (`table`, default `opentelemetry_logs`), `openobserve` (`stream`,
+//! default `default`; `organization`), `loki`, `victorialogs`, `elasticsearch` (`index`, default `telemetry-logs`), `opensearch`
 //! (`index`, default `ss4o_logs-*`: what the Collector's `opensearch` exporter writes) and `influxdb` (`table`, default `logs`).
 //! The keys of its block: `maxLines` (default 5000); `fields` also says the fields of the
 //! line that are its severity and its trace (`severity`, `trace.id`).
@@ -8,7 +9,9 @@ use h3lp::Value;
 use oversight_application::{AppResult, LogQuery, LogSource, TelemetryFactory, TelemetryLog};
 use serde_json::{Map, Value as Json, json};
 
-use crate::{Entity, Naming, Property, ROW, Source, ago, ago_text, text, texts, time_column};
+use crate::{
+    Entity, Naming, Property, ROW, Source, ago, ago_text, apart, is_of, text, texts, time_column,
+};
 
 pub struct LogsFactory {
     adapter: &'static str,
@@ -20,6 +23,19 @@ pub struct LogsFactory {
     table: Option<(&'static str, &'static str)>,
     /// The column with the labels of a line, if it has one.
     labels: Option<&'static str>,
+    /// The column with the resource, if a filter can't look inside of it: it is seen here.
+    resource: Option<&'static str>,
+}
+
+/// What a text is looked for with. What the store finds of more is left out here.
+#[derive(Clone, Copy, PartialEq)]
+enum Search {
+    /// The text as it is.
+    Whole,
+    /// SQL's LIKE has its own characters: the longest part without them.
+    Like,
+    /// By words.
+    Words,
 }
 
 impl LogsFactory {
@@ -32,6 +48,7 @@ impl LogsFactory {
             naming: Naming::Underscores,
             table: None,
             labels: Some("labels"),
+            resource: None,
         }
     }
 
@@ -44,6 +61,7 @@ impl LogsFactory {
             naming: Naming::Same,
             table: None,
             labels: Some("labels"),
+            resource: None,
         }
     }
 
@@ -56,6 +74,7 @@ impl LogsFactory {
             naming: Naming::Exported,
             table: Some(("index", "telemetry-logs")),
             labels: None,
+            resource: None,
         }
     }
 
@@ -68,6 +87,47 @@ impl LogsFactory {
             naming: Naming::Resource,
             table: Some(("index", "ss4o_logs-*")),
             labels: None,
+            resource: None,
+        }
+    }
+
+    /// Quickwit, by its API of Elasticsearch.
+    pub fn quickwit() -> Self {
+        Self {
+            adapter: "quickwit",
+            dialect: "Quickwit",
+            url: "http://quickwit:7280/api/v1/_elastic",
+            line: "body.message",
+            naming: Naming::Apart,
+            table: Some(("index", "otel-logs-v0_9")),
+            labels: Some("attributes"),
+            resource: None,
+        }
+    }
+
+    pub fn greptimedb() -> Self {
+        Self {
+            adapter: "greptimedb",
+            dialect: "GreptimeDBHttp",
+            url: "http://greptimedb:4000",
+            line: "body",
+            naming: Naming::Apart,
+            table: Some(("table", "opentelemetry_logs")),
+            labels: Some("log_attributes"),
+            resource: Some("resource_attributes"),
+        }
+    }
+
+    pub fn openobserve() -> Self {
+        Self {
+            adapter: "openobserve",
+            dialect: "OpenObserve",
+            url: "http://openobserve:5080",
+            line: "body",
+            naming: Naming::Underscores,
+            table: Some(("stream", "default")),
+            labels: None,
+            resource: None,
         }
     }
 
@@ -80,6 +140,7 @@ impl LogsFactory {
             naming: Naming::Same,
             table: Some(("table", "logs")),
             labels: Some("attributes"),
+            resource: Some("attributes"),
         }
     }
 
@@ -114,6 +175,10 @@ impl LogsFactory {
             properties.push(Property::new("labels", "json", column));
             columns.push("labels: p.labels".into());
         }
+        if let Some(column) = self.resource {
+            properties.push(Property::new("resource", "json", column));
+            columns.push("resource: p.resource".into());
+        }
         source.entities = vec![Entity {
             name: "Logs".into(),
             mapping: self
@@ -127,6 +192,12 @@ impl LogsFactory {
             source,
             columns: columns.join(", "),
             stored: self.table.is_some(),
+            search: match self.dialect {
+                "InfluxDB" | "GreptimeDBHttp" | "OpenObserve" => Search::Like,
+                "Quickwit" => Search::Words,
+                _ => Search::Whole,
+            },
+            inside: self.resource.is_some(),
             severity,
             trace,
             max: u32::try_from(max).unwrap_or(5000),
@@ -156,6 +227,9 @@ struct Logs {
     columns: String,
     /// In a store of rows.
     stored: bool,
+    search: Search,
+    /// Its resource is seen here, but for the service.
+    inside: bool,
     /// The fields of a line that are its severity and its trace.
     severity: Option<String>,
     trace: Option<String>,
@@ -164,27 +238,38 @@ struct Logs {
 
 impl LogSource for Logs {
     fn logs(&self, q: &LogQuery) -> AppResult<Vec<TelemetryLog>> {
-        let mut identity = self.source.identity(&q.selector);
+        let (selector, rest) = if self.inside {
+            apart(&q.selector)
+        } else {
+            (q.selector.clone(), BTreeMap::new())
+        };
+        let mut identity = self.source.identity(&selector);
         let from = if self.stored {
             json!(ago_text(q.since_secs))
         } else {
             json!(ago(q.since_secs))
         };
         identity.data.insert("from".into(), from);
-        // InfluxDB's LIKE has its own characters: it looks for the longest part without them, and the rest is seen here
-        let asked = q.contains.as_deref().map(|c| {
-            if self.source.dialect == "InfluxDB" {
+        let contains = q.contains.as_deref().filter(|c| !c.is_empty());
+        let asked = contains.map(|c| match self.search {
+            Search::Whole => c,
+            Search::Like => {
                 let parts = c.split(['\\', '%', '_']);
                 parts.max_by_key(|p| p.len()).unwrap_or_default()
-            } else {
-                c
             }
+            Search::Words if c.chars().any(char::is_alphanumeric) => c,
+            Search::Words => "",
         });
-        let partly = asked != q.contains.as_deref();
+        let words = self.search == Search::Words && contains.is_some();
+        let partly = asked != contains || words || !rest.is_empty();
         let contains = match asked {
             Some(c) if !c.is_empty() => {
                 identity.data.insert("contains".into(), json!(c));
-                " && includes(p.text, contains)"
+                if words {
+                    " && search(p.text, contains)"
+                } else {
+                    " && includes(p.text, contains)"
+                }
             }
             _ => "",
         };
@@ -195,10 +280,11 @@ impl LogSource for Logs {
             self.columns,
             if partly { self.max } else { limit },
         );
-        let rows = self.source.read(&q.selector, &query, identity.data)?;
+        let rows = self.source.read(&selector, &query, identity.data)?;
         // the latest ones, oldest first
         let mut lines: Vec<TelemetryLog> = rows
             .iter()
+            .filter(|r| is_of(r, "resource", &rest))
             .map(|r| self.line(r))
             .filter(|l| {
                 !partly

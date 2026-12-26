@@ -1,4 +1,4 @@
-# OpenSearch, GreptimeDB, Quickwit and Jaeger, fed by one Collector: tests/open.rs and the ones of the adapter `jaeger`.
+# OpenSearch, GreptimeDB, Quickwit, OpenObserve and Jaeger, fed by one Collector: tests/open.rs and the ones of the adapter `jaeger`.
 name: oversight-open
 services:
   opensearch:
@@ -6,11 +6,6 @@ services:
     environment: { discovery.type: single-node, DISABLE_SECURITY_PLUGIN: "true", DISABLE_INSTALL_DEMO_CONFIG: "true", cluster.routing.allocation.disk.threshold_enabled: "false", OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m" }
     ports: ["127.0.0.1:57921:9200"]
     healthcheck: { test: ["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"], interval: 1s, retries: 90 }
-  setup:
-    image: opensearchproject/opensearch:3.10.1
-    entrypoint: [sh, -c, "cd /setup && curl -sSf -XPUT http://opensearch:9200/_ingest/pipeline/oversight -H 'content-type: application/json' -d @pipeline.json && curl -sSf -XPUT http://opensearch:9200/_index_template/oversight -H 'content-type: application/json' -d @template.json"]
-    volumes: ["../../../../fragments/setup/opensearch:/setup:ro"]
-    depends_on: { opensearch: { condition: service_healthy } }
   greptimedb:
     image: greptime/greptimedb:v1.3.3
     command: standalone start --http-addr 0.0.0.0:4000
@@ -21,6 +16,10 @@ services:
     command: run
     environment: { QW_DISABLE_TELEMETRY: "1" }
     ports: ["127.0.0.1:57728:7280"]
+  openobserve:
+    image: openobserve/openobserve:v1.3.0
+    environment: { ZO_ROOT_USER_EMAIL: test@example.com, ZO_ROOT_USER_PASSWORD: Complexpass-123, ZO_TELEMETRY: "false" }
+    ports: ["127.0.0.1:57508:5080"]
   jaeger:
     image: jaegertracing/jaeger:2.23.0
     ports: ["127.0.0.1:57686:16686"]
@@ -29,4 +28,4 @@ services:
     command: ["--config=/etc/col.yaml"]
     volumes: ["./open-col.yaml:/etc/col.yaml:ro"]
     ports: ["127.0.0.1:57319:4318"]
-    depends_on: { setup: { condition: service_completed_successfully }, greptimedb: { condition: service_healthy } }
+    depends_on: { opensearch: { condition: service_healthy }, greptimedb: { condition: service_healthy } }

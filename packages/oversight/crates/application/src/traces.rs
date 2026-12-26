@@ -105,9 +105,19 @@ impl Directory {
         out
     }
 
+    /// Who sends its telemetry with this `service.name`.
+    pub(crate) fn sender(&self, name: &str) -> Option<String> {
+        self.services.get(&name.to_lowercase()).cloned().flatten()
+    }
+
+    /// Who is called so, by any name it has.
+    pub(crate) fn address(&self, name: &str) -> Option<String> {
+        self.addresses.get(&name.to_lowercase()).cloned().flatten()
+    }
+
     fn service(&self, name: &str) -> Party {
         Party {
-            id: self.services.get(&name.to_lowercase()).cloned().flatten(),
+            id: self.sender(name),
             name: Some(name.to_owned()).filter(|n| !n.is_empty()),
         }
         .named()
@@ -126,7 +136,7 @@ impl Directory {
         // `orders.shop.svc.cluster.local` is `orders`, if it is called so
         let id = [whole.as_str(), whole.split('.').next().unwrap_or(&whole)]
             .iter()
-            .find_map(|n| self.addresses.get(*n).cloned().flatten());
+            .find_map(|n| self.address(n));
         Some(
             Party {
                 id,

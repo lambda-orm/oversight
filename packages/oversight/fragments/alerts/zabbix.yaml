@@ -1,0 +1,8 @@
+# The problems of Zabbix (§7.6). Next to any stack. The credential is `Bearer <token of its API>`. AGPL-3.0: oversight only calls its API.
+infrastructure:
+  observability:
+    alerts:
+      adapter: zabbix
+      url: ${zabbixUrl:http://zabbix-web:8080}
+      headers: { Authorization: "${zabbixAuthorization:}" }
+      timeout: 10s

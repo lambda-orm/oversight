@@ -1,0 +1,6 @@
+# The service of the Netdata stack, next to the shop: it measures the machine and its containers by itself.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  netdata: { description: "Metrics of the hosts and the containers, and alerts", group: observability, ports: { 19999: { name: http, protocol: http } } }
