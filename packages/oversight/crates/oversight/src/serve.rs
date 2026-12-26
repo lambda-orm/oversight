@@ -17,10 +17,14 @@
 //! - `GET /v1/views`: the views (§6.8, `read`). `?view=NAME` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what that view
 //!   shows, by its layers. The layout of a view with a file is kept in it.
 //!
-//! - `GET /v1/definition`: the deploy tool, where each signal is, the networks and the volumes (§4.9, `read`; the URL of a signal, `telemetry`).
+//! - `GET /v1/definition`: the stage, its sources, where each signal is, the networks and the volumes (§4.9, `read`; the URL of a
+//!   signal, `telemetry`).
 //!
-//! - `GET|PUT /v1/config/deploy-tool`, `POST /v1/config/deploy-tool/test`: what runs the services, read, saved in its file and tried
-//!   (src/live.rs, `admin`).
+//! - `GET /v1/stages`: the stages the credential may read. Everything here is of the default one, and of another one under
+//!   `/stages/{stage}` (`/stages/{stage}/v1/status`, `/stages/{stage}/mcp`; src/stages.rs).
+//!
+//! - `GET /v1/config/sources`, `GET|PUT /v1/config/sources/{name}`, `POST /v1/config/sources/{name}/test`: where the services run,
+//!   read, saved in its file and tried (src/live.rs, `admin` in every stage).
 //!
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
@@ -35,12 +39,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Caller, Layouts, Oversight, Views};
+use oversight_application::{AppError, Caller, Layouts, Oversight, SourceAdmin, Views};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
-use crate::live::Live;
+use crate::live::{App, Live};
 use crate::mcp::{self, Mode, supervision::Supervision};
+use crate::stages;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9480";
 const THREADS: usize = 4;
@@ -105,13 +110,30 @@ pub fn run(args: &[String]) -> ExitCode {
         if read_only { " (read-only)" } else { "" }
     );
     listen_on(&listen, move |method, url, authorization, body| {
-        let app = live.app();
+        let (stage, url) = stages::split(url);
+        let path = url.split('?').next().unwrap_or(url);
+        if path == "/v1/stages" {
+            return if *method == tiny_http::Method::Get {
+                live.stages().told(authorization)
+            } else {
+                (405, json!({ "error": "method not allowed" }))
+            };
+        }
+        // whether the process answers isn't of a stage
+        if stage.is_none() && path.starts_with("/health/") {
+            return health_route(path, method);
+        }
+        let all = live.stages();
+        let app = match all.get(stage.as_deref()) {
+            Ok(app) => app,
+            Err(answer) => return answer,
+        };
         if is_mcp(url) && mode != Mode::Off {
             let server = Supervision {
                 live: &live,
-                oversight: &app.oversight,
-                layouts: &app.layouts,
-                views: &app.views,
+                app: &app,
+                admin: all.admin(authorization),
+                stages: all.told(authorization).1,
                 writes: mode == Mode::Write && !read_only,
             };
             mcp::http(
@@ -125,7 +147,8 @@ pub fn run(args: &[String]) -> ExitCode {
         } else if url.starts_with("/v1/layouts/") {
             layout_route(&app.layouts, &app.auth, method, url, authorization, body)
         } else if url.starts_with("/v1/config/") {
-            config_route(&live, method, url, authorization, body)
+            let admin = all.admin(authorization);
+            config_route(&live, &app, admin, method, url, authorization, body)
         } else {
             route(
                 &app.oversight,
@@ -141,7 +164,7 @@ pub fn run(args: &[String]) -> ExitCode {
 
 /// Whether a request is for the MCP.
 pub fn is_mcp(url: &str) -> bool {
-    url.split('?').next() == Some("/mcp")
+    stages::split(url).1.split('?').next() == Some("/mcp")
 }
 
 /// What answers a request: (method, url, Authorization) → status and body.
@@ -233,6 +256,16 @@ pub fn health(args: &[String]) -> ExitCode {
             eprintln!("{target}: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `GET /health/live`, `GET /health/ready`.
+pub fn health_route(path: &str, method: &tiny_http::Method) -> (u16, Value) {
+    match path.trim_end_matches('/') {
+        _ if *method != tiny_http::Method::Get => (405, json!({ "error": "only GET" })),
+        "/health/live" => (200, json!({ "status": "live" })),
+        "/health/ready" => (200, json!({ "status": "ready" })),
+        _ => (404, json!({ "error": "not found" })),
     }
 }
 
@@ -443,31 +476,44 @@ fn layout_route(
     }
 }
 
-/// `GET|PUT /v1/config/deploy-tool` and `POST /v1/config/deploy-tool/test`: what runs the services, read, saved and tried (`admin`).
+/// `GET /v1/config/sources`, `GET|PUT /v1/config/sources/{name}` and `POST /v1/config/sources/{name}/test`: where the services run,
+/// read, saved and tried (`admin` in every stage).
 fn config_route(
     live: &Live,
+    app: &App,
+    admin: bool,
     method: &tiny_http::Method,
     url: &str,
     authorization: Option<&str>,
     body: &[u8],
 ) -> (u16, Value) {
-    let caller = match live.app().auth.caller(authorization) {
+    use tiny_http::Method::{Get, Post, Put};
+    let caller = match app.auth.caller(authorization) {
         Ok(c) => c,
         Err(r) => return (r.0, json!({ "error": r.1 })),
     };
-    let tool = || {
-        serde_json::from_slice::<Value>(body)
-            .map_err(|e| AppError::Invalid(format!("the deploy tool isn't JSON: {e}")))
+    let who = SourceAdmin {
+        caller: &caller,
+        everywhere: admin,
     };
-    let result = match (url.split('?').next().unwrap_or(url), method) {
-        ("/v1/config/deploy-tool", tiny_http::Method::Get) => live.deploy_tool(&caller),
-        ("/v1/config/deploy-tool", tiny_http::Method::Put) => {
-            tool().and_then(|t| live.save(&t, &caller, "http"))
-        }
-        ("/v1/config/deploy-tool/test", tiny_http::Method::Post) => {
-            tool().and_then(|t| live.test(&t, &caller))
-        }
-        ("/v1/config/deploy-tool" | "/v1/config/deploy-tool/test", _) => {
+    let source = || {
+        serde_json::from_slice::<Value>(body)
+            .map_err(|e| AppError::Invalid(format!("the source isn't JSON: {e}")))
+    };
+    let path = url.split('?').next().unwrap_or(url);
+    let parts: Vec<String> = path
+        .trim_matches('/')
+        .split('/')
+        .skip(2)
+        .map(decode)
+        .collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let result = match (parts.as_slice(), method) {
+        (["sources"], Get) => live.sources().list(&app.sources, &who),
+        (["sources", name], Get) => live.sources().get(&app.sources, name, &who),
+        (["sources", name], Put) => source().and_then(|s| live.save(app, name, &s, &who, "http")),
+        (["sources", name, "test"], Post) => source().and_then(|s| live.test(app, name, &s, &who)),
+        (["sources"] | ["sources", _] | ["sources", _, "test"], _) => {
             return (405, json!({ "error": "method not allowed" }));
         }
         _ => return (404, json!({ "error": "not found" })),
@@ -589,7 +635,7 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
         let store = Box::new(oversight_application::MemoryStateStore::default());
-        let built = crate::assemble(&path, read_only, store).unwrap();
+        let built = crate::assemble(&path, None, read_only, store).ok().unwrap();
         let (oversight, views) = (built.oversight, built.views);
         (oversight, views)
     }
@@ -712,7 +758,7 @@ mod tests {
         let file =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definition/oversight.yaml");
         let store = Box::new(oversight_application::MemoryStateStore::default());
-        let built = crate::assemble(&file, true, store).unwrap();
+        let built = crate::assemble(&file, None, true, store).ok().unwrap();
         let (o, v) = (built.oversight, built.views);
         let open = Auth::from(&Value::Null).unwrap();
         let get = |url: &str| route(&o, &v, &open, &tiny_http::Method::Get, url, None);
@@ -744,7 +790,6 @@ mod tests {
             ids(&status, "services", "layer"),
             ["people", "orders", "orders"]
         );
-        assert_eq!(status["stages"], json!([]));
         let (_, stats) = get("/v1/stats?view=sales");
         let known = |o: &Value| o.as_object().unwrap().len();
         assert!(known(&stats["services"]) + known(&stats["errors"]) <= 3);
@@ -752,8 +797,12 @@ mod tests {
         let (code, d) = get("/v1/definition");
         assert_eq!(code, 200);
         assert_eq!(
-            d["deployTool"],
-            json!({ "name": "fake", "adapter": "fake" })
+            (
+                &d["stage"],
+                &d["sources"][0]["name"],
+                &d["sources"][0]["adapter"]
+            ),
+            (&json!("default"), &json!("local"), &json!("fake"))
         );
         assert_eq!(
             ids(&d, "observability", "signal"),

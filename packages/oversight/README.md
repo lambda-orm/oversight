@@ -68,9 +68,9 @@ in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 ## Configuration
 
-Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the **deploy tool**
-that runs them, docker or kubernetes; the **observability**, where their logs, metrics and traces are; and the **views**, each in a file of
-its own: what is seen, in which layers and how it is drawn). Another environment is another file, that includes what they share.
+Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the **sources** where they
+run: docker, kubernetes or a host, here or by SSH; the **stages**, each with some of the sources; the **observability**, where their logs,
+metrics and traces are; and the **views**, each in a file of its own: what is seen, in which layers and how it is drawn).
 
 ```yaml
 version: 1
@@ -81,7 +81,12 @@ domain:
     - { name: orders, group: back, criticality: N1, relations: [{ to: database, required: true }] }
     - { name: database, group: data }
 infrastructure:
-  deployTool: { adapter: docker, compose: { project: shop } }
+  sources:
+    - { name: local, adapter: docker, compose: { project: shop } }
+    - { name: node1, file: sources/node1.yaml }     # a host by SSH, whose units are the services its mapping names
+  stages:
+    - { name: default, sources: [local] }
+    - { name: production, sources: [node1] }
   views:
     - { name: default, file: views/default.yaml }
 ```
@@ -94,8 +99,9 @@ layers:
   - { name: data, title: Data, services: [database] }
 ```
 
-In a file of its own (`deployTool: { file: deploy/tool.yaml }`), the deploy tool is tried and saved from the IDE, with permission
-`admin`; oversight has to be able to write it. Of kubernetes, this version only tries the connection.
+One oversight serves every stage at once: `/v1/…` is the default one, and `/stages/production/v1/…` another. In a file of its own, a
+source is tried and saved from the IDE, with permission `admin`; oversight has to be able to write it. Of kubernetes, this version only
+tries the connection.
 
 §4.9 (the definition) and §6.8 (the views) of the design have every key.
 
@@ -112,4 +118,4 @@ docker build -t oversight .
 ```
 
 Crates (one per layer; the graph is the dependency rule): `crates/domain` (the model, pure), `crates/config` (the
-scenario), `crates/application` (ports and use cases), `crates/platform-fake`, `crates/oversight` (the binary).
+scenario), `crates/application` (ports and use cases), `crates/platform-*` (its adapters), `crates/ssh` (the way to another machine), `crates/oversight` (the binary).

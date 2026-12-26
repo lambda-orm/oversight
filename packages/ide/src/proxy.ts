@@ -12,3 +12,6 @@ export const viaProxy = (target: string, pageBase: string = document.baseURI): s
 	const base = (globalThis as { oversightDesktop?: { proxyBase?: string } }).oversightDesktop?.proxyBase ?? pageBase
 	return new URL(`ov/${base64url(http)}`, base).toString()
 }
+
+/** The API of a stage of a daemon: of the default one, its own */
+export const ofStage = (api: string, stage?: string): string => stage ? `${api}/stages/${encodeURIComponent(stage)}` : api

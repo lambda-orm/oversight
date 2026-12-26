@@ -6,9 +6,10 @@
 // attributes). Metrics, traces and the backends' logs need an `oversight ops` in opsApi. Given a height, only what is under
 // the tabs scrolls.
 // Properties: api, opsApi (attribute ops-api), getToken, lang, serviceId (attribute service-id), pollInterval (ms, the
-// service and its stats; 0 = never), closable.
+// service and its stats; 0 = never), closable, entries (service → the ways the page can open it; shown in Summary).
 // Events: ov-action (detail: { id, action }) after a control succeeds, ov-select (detail: { id }) a related service was
-// picked, ov-error (detail: { message, status }), ov-close (the close button, shown with the `closable` attribute).
+// picked, ov-error (detail: { message, status }), ov-close (the close button, shown with the `closable`
+// attribute), ov-open (detail: { id, name }) one of its `entries` was picked.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, createOpsClient, type Action, type OversightError, type TokenSource } from './client.ts'
 import { missingDependencies, textOf } from './text.ts'
@@ -55,6 +56,7 @@ export class OvNode extends LitElement {
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		closable: { type: Boolean },
 		getToken: { attribute: false },
+		entries: { attribute: false },
 		service: { state: true },
 		error: { state: true },
 		pending: { state: true },
@@ -88,6 +90,8 @@ export class OvNode extends LitElement {
 	pollInterval = 5000
 	closable = false
 	getToken?: TokenSource
+	/** The ways the page that has it can open the service */
+	entries?: (service: ServiceStatus) => { name: string, protocol: string, url: string }[]
 	service?: ServiceStatus
 	error?: string
 	/** The action waiting for its confirmation */
@@ -477,14 +481,14 @@ export class OvNode extends LitElement {
 					<div class="line">${this.dot(i.state === 'running' ? 'running' : i.state === 'exited' ? 'stopped' : 'starting')}<span class="mono" title=${i.name}>${i.name}</span></div>
 					<div class="facts"><span>${t(lang, 'state')} <b>${i.state === 'running' ? t(lang, 'running') : i.state === 'exited' ? t(lang, 'stopped') : i.state}</b></span>
 						${i.health ? html`<span>${t(lang, 'health')} <b>${this.healthText(i.health)}</b></span>` : nothing}
-						<span>${t(lang, 'restarts')} <b>${i.restarts}</b></span></div>
+						<span>${t(lang, 'restarts')} <b>${i.restarts}</b></span>${s.sources && s.sources.length > 1 && i.source ? html`<span>source <b>${i.source}</b></span>` : nothing}</div>
 				</div>`) : html`<div class="muted">${t(lang, 'none')}</div>`}</section>`
 	}
 
 	/** What it uses now: a line each, with its last samples or its share */
 	private uses (sv: ServiceStatus) {
 		const lang = this.lang
-		if (!sv.supervised) return html`<div class="muted">${t(lang, 'notSupervised')}</div>`
+		if (!sv.supervised) return html`<div class="muted">${t(lang, sv.inStage === false ? 'notInStage' : 'notSupervised')}</div>`
 		if (this.statsError) return html`<div class="error">${this.statsError}</div>`
 		if (this.stats === undefined) return html`<div class="muted">${t(lang, 'loading')}</div>`
 		if (!this.stats.length) return html`<div class="muted">${t(lang, 'notRunning')}</div>`
@@ -529,6 +533,14 @@ export class OvNode extends LitElement {
 		} catch { /* a page without permission for the clipboard: the text can still be selected */ }
 	}
 
+	/** Where it answers, each one with what opens it */
+	private access (s: ServiceStatus) {
+		const entries = s.inStage === false ? [] : this.entries?.(s) ?? []
+		if (!entries.length) return nothing
+		return html`<section><h3>${t(this.lang, 'access')}</h3>${entries.map(e => html`<button type="button" class="item" title=${`${t(this.lang, 'open')}: ${e.url}`}
+			@click=${() => this.dispatchEvent(new CustomEvent('ov-open', { detail: { id: s.id, name: e.name } }))}><span class="line"><strong>${e.name}</strong><span class="tag">${e.protocol}</span><span class="mono muted">${e.url}</span></span></button>`)}</section>`
+	}
+
 	private detailsView (s: ServiceStatus) {
 		const lang = this.lang
 		const row = (label: TextKey, value: unknown, mono = false) => value === undefined || value === null || value === '' ? nothing
@@ -550,9 +562,10 @@ export class OvNode extends LitElement {
 			<section><h3>${t(lang, 'properties')}</h3><dl>
 				<dt>ID</dt><dd class="mono">${s.id} <button type="button" class="copy" aria-label=${t(lang, 'copy')} title=${t(lang, this.copied === s.id ? 'copiedText' : 'copy')} @click=${() => this.copy(s.id)}>${icon('copy', 13)}</button>${this.copied === s.id ? html` <span class="muted" role="status">${t(lang, 'copiedText')}</span>` : nothing}</dd>
 				${row('site', s.site)}${row('layer', s.layer)}${row('group', s.group)}${row('criticality', s.criticality)}
-				${row('platform2', s.platform && (s.platform.name === s.platform.adapter ? s.platform.name : `${s.platform.name} (${s.platform.adapter})`))}
-				${row('workload', s.platform ? s.workload.name : undefined, true)}
+				${row('platform2', s.sources?.length || !s.platform ? undefined : (s.platform.name === s.platform.adapter ? s.platform.name : `${s.platform.name} (${s.platform.adapter})`))}
+				${row('workload', s.platform && !s.sources?.length ? s.workload.name : undefined, true)}
 			</dl></section>
+			${s.sources?.length ? html`<section><h3>${t(lang, 'sources')}</h3><dl>${s.sources.map(x => html`<dt>${x.name}${x.name === x.adapter ? nothing : html` <span class="muted">${x.adapter}</span>`}</dt><dd><span class="mono">${x.workload}</span> ${this.dot(x.state)} ${t(lang, x.state)}</dd>`)}</dl></section>` : nothing}
 			${s.ports?.length ? html`<section><h3>${t(lang, 'ports')}</h3><dl>${s.ports.map(p => html`<dt class="mono">${p.port}</dt><dd>${p.name ?? '—'}${p.protocol && p.protocol !== p.name ? html` <span class="muted">${p.protocol}</span>` : nothing}</dd>`)}</dl></section>` : nothing}
 			${s.volumes?.length ? html`<section><h3>${t(lang, 'volumes')}</h3><dl>${s.volumes.map(v => html`<dt>${v.name}</dt><dd class="mono">${v.path ?? ''}${v.readOnly ? html` <span class="muted">${t(lang, 'readOnly')}</span>` : nothing}
 				${v.mapped ? html`<div class="muted">${v.mapped.type ? `${v.mapped.type}: ` : ''}${v.mapped.source}</div>` : nothing}</dd>`)}</dl></section>` : nothing}
@@ -568,7 +581,7 @@ export class OvNode extends LitElement {
 			case 'traces': return html`<ov-traces .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken} .serviceId=${this.serviceId}></ov-traces>`
 			case 'relations': return this.relationsView(s)
 			case 'details': return this.detailsView(s)
-			default: return this.overview(s)
+			default: return html`${this.overview(s)}${this.access(s)}`
 		}
 	}
 
@@ -593,11 +606,11 @@ export class OvNode extends LitElement {
 		const state = s.workload.state
 		const c = `var(--ov-${state}, ${COLORS[state as State] ?? COLORS.unknown})`
 		const views = VIEWS.filter(v => (v !== 'traces' || !!this.sources?.traces?.length) && (v !== 'metrics' || !!this.opsApi))
-		const marks = [s.protected && 'protected', s.stoppedOnPurpose && 'stoppedOnPurpose', !s.supervised && 'notSupervised'].filter(Boolean) as TextKey[]
+		const marks = [s.protected && 'protected', s.stoppedOnPurpose && 'stoppedOnPurpose', s.inStage === false ? 'notInStage' : !s.supervised && 'notSupervised'].filter(Boolean) as TextKey[]
 		return html`
 			<header>
 				<div class="line"><h2 title=${s.id}>${s.name}</h2>
-					<span class="pill" style="color:${c};background:color-mix(in srgb, ${c} 14%, transparent)">${this.dot(state)}${t(lang, state)}</span>
+					${s.inStage === false ? nothing : html`<span class="pill" style="color:${c};background:color-mix(in srgb, ${c} 14%, transparent)">${this.dot(state)}${t(lang, state)}</span>`}
 					<span class="tools">${s.supervised ? this.controls(s) : nothing}${this.closable && s.supervised ? html`<span class="sep"></span>` : nothing}${close}</span></div>
 				${s.description ? html`<div class="sub">${textOf(s.description, lang)}</div>` : nothing}
 				${marks.length ? html`<div class="tags">${marks.map(m => html`<span class="tag">${t(lang, m)}</span>`)}</div>` : nothing}

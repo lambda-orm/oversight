@@ -436,3 +436,79 @@ fn a_service_is_looked_for_with_its_placeholders_resolved() {
     assert_eq!(label("service.namespace"), "main-t1");
     assert_eq!(label("x"), "{{other}}");
 }
+
+/// `web` is in both sources, `db` only in `two`, and `other` in none.
+fn mixed() -> (Oversight, FakeFactory, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("scenario.yaml");
+    std::fs::write(
+        &file,
+        "version: 1
+instance: { name: t, site: main }
+domain:
+  services:
+    - { name: web, relations: [{ to: db, required: true }, { to: other, required: true }] }
+    - { name: db }
+    - { name: other }
+infrastructure:
+  sources:
+    - { name: one, adapter: fake, mapping: { services: { web: web-one } } }
+    - { name: two, adapter: fake, mapping: { services: { web: web-two, db: db } } }
+",
+    )
+    .unwrap();
+    let sc = oversight_config::load_with(&file, &oversight_config::Options::default(), &|_| None)
+        .unwrap()
+        .scenario;
+    let fake = FakeFactory::default();
+    let registry = Registry::default().with(Box::new(fake.clone()));
+    let s = Oversight::new(
+        sc,
+        &registry,
+        Box::new(MemoryStateStore::default()),
+        Box::new(AllDevices),
+        false,
+    )
+    .unwrap();
+    (s, fake, dir)
+}
+
+#[test]
+fn a_service_in_several_sources_is_one_with_its_instances_in_each() {
+    let (s, fake, _d) = mixed();
+    let web = s.service("web", &Caller::local()).unwrap();
+    assert_eq!(web.workload.state, State::Running);
+    assert_eq!(web.workload.replicas.ready, 2);
+    let at: Vec<_> = web.instances.iter().map(|i| i.source.as_deref()).collect();
+    assert_eq!(at, [Some("one"), Some("two")]);
+    let sources: Vec<_> = web.sources.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(sources, ["one", "two"]);
+
+    // what is asked of it is asked in each one, by its name there
+    s.restart("web", &Caller::local()).unwrap();
+    let log = |name: &str| fake.world(name).unwrap().lock().unwrap().log.clone();
+    assert_eq!(log("one"), ["restart web-one"]);
+    assert_eq!(log("two"), ["restart web-two"]);
+
+    // gone from one of them, it isn't whole
+    fake.world("one")
+        .unwrap()
+        .lock()
+        .unwrap()
+        .workloads
+        .remove("web-one");
+    assert_eq!(state_of(&s, "web"), State::Degraded);
+}
+
+#[test]
+fn a_service_of_no_source_isnt_in_the_stage_nor_waited_for() {
+    let (s, _fake, _d) = mixed();
+    let other = s.service("other", &Caller::local()).unwrap();
+    assert!(!other.in_stage);
+    assert_eq!(
+        s.status(&Caller::local()).state,
+        oversight_application::InstanceState::Running
+    );
+    assert_eq!(state_of(&s, "web"), State::Running);
+    assert!(s.start("other", &Caller::local()).is_err());
+}

@@ -16,16 +16,17 @@ use std::time::Duration;
 
 use oversight_domain::catalog::place;
 use oversight_domain::{
-    About, Catalog, Layer, License, Node, NodeId, Order, Placement, Relation, Service, Site, Text,
-    VolumeUse,
+    About, Catalog, Layer, License, Node, NodeId, Order, Placement, Relation, Run, Service, Site,
+    Text, VolumeUse,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+pub use definition::{DEFAULT as DEFAULT_STAGE, SourceDoc, StageInfo, literal_secret, services_of};
 pub use interp::{expand, fill, known_placeholder, placeholders};
 pub use places::{NetworkInfo, VolumeInfo};
-pub use summary::{Definition, DeployToolInfo, SignalInfo};
+pub use summary::{Definition, SignalInfo, SourceInfo};
 pub use view::{ViewSource, parse_view, read_view, valid_name as valid_view_name};
 pub use yaml::parse as parse_yaml;
 
@@ -89,6 +90,8 @@ pub struct Options {
     pub telemetry_adapters: Option<Vec<String>>,
     pub credential_adapters: Option<Vec<String>>,
     pub extensions: Option<Vec<String>>,
+    /// The stage to load; none, the default one.
+    pub stage: Option<String>,
 }
 
 /// A problem in the scenario, with the key it is at.
@@ -113,6 +116,8 @@ impl std::fmt::Display for Problem {
 pub struct Failed {
     pub errors: Vec<Problem>,
     pub warnings: Vec<Problem>,
+    /// The credentials of the stage, when it was read far enough to know them.
+    pub auth: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -149,6 +154,8 @@ mod secs {
 pub struct Platform {
     pub adapter: String,
     pub default: bool,
+    /// The services it says it has, each with what it calls it.
+    pub services: Option<BTreeMap<String, Option<String>>>,
     pub settings: Map<String, Value>,
 }
 
@@ -185,16 +192,12 @@ pub struct Loaded {
     pub merged: Value,
     /// Key path → the file it came from.
     pub origins: BTreeMap<String, String>,
-    pub deploy_tool: DeployToolSource,
-}
-
-/// The deploy tool as it is written, to be changed (§4.9).
-#[derive(Clone, Debug, Default)]
-pub struct DeployToolSource {
-    /// Its adapter and its settings, with their `${…}`.
-    pub written: Option<Value>,
-    /// The file it is all in (`deployTool: { file: … }`), there or not.
-    pub file: Option<PathBuf>,
+    pub stage: StageInfo,
+    pub stages: Vec<StageInfo>,
+    /// Every source, of this stage or not, as written.
+    pub sources: BTreeMap<String, SourceDoc>,
+    /// The mappings by name, as written: a source may name one.
+    pub mappings: Map<String, Value>,
 }
 
 /// Settings with their `${…}` resolved as in the scenario: its vars (`Loaded.merged`), then the environment. Each variable that
@@ -237,6 +240,65 @@ pub fn load_with(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Loaded, Failed> {
     let mut p = Problems::default();
+    let Some((mut merged, origins, mut notes)) = read_all(path, options, &mut p) else {
+        return Err(p.into_failed());
+    };
+    let lowered = definition::lower(&mut merged, options.stage.as_deref(), &mut notes, &mut p);
+    let lowered = match lowered {
+        Some(l) if !p.failed() => l,
+        _ => {
+            p.rename(|path| notes.written(path));
+            return Err(p.into_failed());
+        }
+    };
+    resolve_vars(&mut merged, env, &mut p);
+    let auth = Some(merged.get("auth").cloned().unwrap_or(Value::Null));
+    if p.failed() {
+        p.rename(|path| notes.written(path));
+        let failed = p.into_failed();
+        return Err(Failed { auth, ..failed });
+    }
+    let scenario = build(&merged, options, &mut p).map(|mut s| {
+        let (volumes, networks) = places::attach(&merged, &mut s.catalog, &mut p);
+        s.definition = summary::definition(&s, &lowered);
+        s.definition.volumes = volumes;
+        s.definition.networks = networks;
+        s.views = read_views(&lowered.views, &notes.views, &s.catalog, env, &mut p);
+        s
+    });
+    p.rename(|path| notes.written(path));
+    match scenario {
+        Some(scenario) if !p.failed() => Ok(Loaded {
+            scenario,
+            warnings: p.warnings,
+            merged,
+            origins,
+            stage: lowered.stage,
+            stages: lowered.stages,
+            sources: lowered.sources,
+            mappings: lowered.mappings,
+        }),
+        _ => {
+            let failed = p.into_failed();
+            Err(Failed { auth, ..failed })
+        }
+    }
+}
+
+/// The stages a scenario has, the default one marked. Only that it can be read is checked: a stage that is wrong doesn't hide the
+/// others.
+pub fn stages(path: &Path, options: &Options) -> Result<Vec<StageInfo>, Failed> {
+    let mut p = Problems::default();
+    match read_all(path, options, &mut p) {
+        Some((merged, _, notes)) => Ok(definition::stages(&merged, &notes)),
+        None => Err(p.into_failed()),
+    }
+}
+
+type Merged = (Value, BTreeMap<String, String>, definition::Notes);
+
+/// A file with all it includes, merged.
+fn read_all(path: &Path, options: &Options, p: &mut Problems) -> Option<Merged> {
     let mut merged = Value::Object(Map::new());
     let mut origins = BTreeMap::new();
     let mut dirs = options.fragment_dirs.clone();
@@ -259,48 +321,16 @@ pub fn load_with(
         &mut merged,
         &mut origins,
         &mut notes,
-        &mut p,
+        p,
     );
     if p.failed() {
         p.rename(|path| notes.written(path));
-        return Err(p.into_failed());
+        return None;
     }
     if let Some(o) = merged.as_object_mut() {
         o.remove("include");
     }
-    let views = definition::lower(&mut merged, &mut notes, &mut p);
-    if p.failed() {
-        p.rename(|path| notes.written(path));
-        return Err(p.into_failed());
-    }
-    resolve_vars(&mut merged, env, &mut p);
-    if p.failed() {
-        p.rename(|path| notes.written(path));
-        return Err(p.into_failed());
-    }
-    let pending = notes.tool_file.is_some() && notes.tool.is_none();
-    let scenario = build(&merged, options, pending, &mut p).map(|mut s| {
-        let (volumes, networks) = places::attach(&merged, &mut s.catalog, &mut p);
-        s.definition = summary::definition(&s);
-        s.definition.volumes = volumes;
-        s.definition.networks = networks;
-        s.views = read_views(&views, &notes.views, &s.catalog, env, &mut p);
-        s
-    });
-    p.rename(|path| notes.written(path));
-    match scenario {
-        Some(scenario) if !p.failed() => Ok(Loaded {
-            scenario,
-            warnings: p.warnings,
-            merged,
-            origins,
-            deploy_tool: DeployToolSource {
-                written: notes.tool,
-                file: notes.tool_file,
-            },
-        }),
-        _ => Err(p.into_failed()),
-    }
+    Some((merged, origins, notes))
 }
 
 /// The merged document with the values of secret-looking keys hidden.
@@ -366,6 +396,7 @@ impl Problems {
     }
     fn into_failed(self) -> Failed {
         Failed {
+            auth: None,
             errors: self.errors,
             warnings: self.warnings,
         }
@@ -681,7 +712,7 @@ fn check_placeholders(v: &Value, path: &str, fatal: bool, in_auth: bool, p: &mut
 }
 
 #[allow(clippy::too_many_lines)]
-fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Option<Scenario> {
+fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
     if let Some(o) = doc.as_object() {
         for k in o.keys() {
             if k == "stages" {
@@ -739,7 +770,19 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
         {
             p.error(
                 format!("platforms.{name}.adapter"),
-                format!("no platform adapter `{}`", pd.adapter),
+                if options
+                    .telemetry_adapters
+                    .as_ref()
+                    .is_some_and(|t| t.contains(&pd.adapter))
+                {
+                    format!(
+                        "`{}` keeps logs, metrics or traces: it goes in `infrastructure.observability`",
+                        pd.adapter
+                    )
+                } else {
+                    let known = known.join(", ");
+                    format!("no platform adapter `{}` ({known})", pd.adapter)
+                },
             );
         }
         platforms.insert(
@@ -747,6 +790,7 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
             Platform {
                 adapter: pd.adapter,
                 default: pd.default,
+                services: pd.services,
                 settings: pd.settings,
             },
         );
@@ -759,11 +803,18 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
     if defaults.len() > 1 {
         p.error("platforms", "more than one platform is `default: true`");
     }
-    let default_platform = defaults.first().map(|s| (*s).clone()).or_else(|| {
-        (platforms.len() == 1)
-            .then(|| platforms.keys().next().cloned())
-            .flatten()
-    });
+    // the ones that don't say which services they have: any of them may have one
+    let open: Vec<String> = match defaults.first() {
+        Some(name) => vec![(*name).clone()],
+        None => platforms
+            .iter()
+            .filter(|(_, x)| x.services.is_none())
+            .map(|(k, _)| k.clone())
+            .collect(),
+    };
+    if platforms.is_empty() {
+        p.warn("platforms", "none: no service is supervised");
+    }
 
     // Sites, and what runs in each one.
     let mut sites = BTreeMap::new();
@@ -870,21 +921,15 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
                 p.error(&path, format!("`{id}` is declared twice"));
                 continue;
             }
-            let supervised = site == inst.site;
-            let platform = sd.platform.clone().or_else(|| default_platform.clone());
-            if supervised {
-                match &platform {
-                    // its tool is still to be configured: its state isn't known
-                    None if pending => {}
-                    None => p.error(&path, "no platform (and no default one)"),
-                    Some(pl) if !platforms.contains_key(pl) => {
-                        p.error(
-                            format!("{path}.platform"),
-                            format!("unknown platform `{pl}`"),
-                        );
-                    }
-                    _ => {}
-                }
+            let here = site == inst.site;
+            if let Some(pl) = &sd.platform
+                && here
+                && !platforms.contains_key(pl)
+            {
+                p.error(
+                    format!("{path}.platform"),
+                    format!("unknown platform `{pl}`"),
+                );
             }
             let values = |n: &str| match n {
                 "name" => Some(name.to_owned()),
@@ -896,6 +941,19 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
                     .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned)),
             };
             let workload = interp::fill(sd.workload.as_deref().unwrap_or("{{name}}"), &values);
+            let runs = if here {
+                runs_of(
+                    name,
+                    &id,
+                    sd.platform.as_deref(),
+                    &workload,
+                    &platforms,
+                    &open,
+                )
+            } else {
+                vec![]
+            };
+            let workload = runs.first().map_or(workload, |r| r.workload.clone());
             let wl = workload.clone();
             let with_workload = |n: &str| {
                 if n == "workload" {
@@ -954,7 +1012,9 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
                     attributes: sd.attributes,
                     protected: sd.protected,
                     optional: sd.optional,
-                    platform,
+                    supervised: !runs.is_empty(),
+                    in_stage: !(here && runs.is_empty()),
+                    runs,
                     workload,
                     scale: sd.scale,
                     ports: sd.ports,
@@ -985,12 +1045,25 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
                     relations: vec![],
                     observability: sd.observability,
                     expose: sd.expose,
-                    supervised,
                 },
             );
         }
     } else if doc.get("services").is_some_and(|v| !v.is_null()) {
         p.error("services", "a map");
+    }
+
+    for (name, platform) in &platforms {
+        for service in platform.services.iter().flat_map(BTreeMap::keys) {
+            let known = services
+                .keys()
+                .any(|id| id.name == *service || id.to_string() == *service);
+            if !known {
+                p.warn(
+                    format!("platforms.{name}.mapping.services.{service}"),
+                    "the domain has no such service",
+                );
+            }
+        }
     }
 
     // Nodes.
@@ -1270,6 +1343,42 @@ fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Opt
         definition: Definition::default(),
         views: vec![],
     })
+}
+
+/// Where a service runs: in the platform it names, else in every one that says it has it, else in the ones that don't say which
+/// they have.
+fn runs_of(
+    name: &str,
+    id: &NodeId,
+    own: Option<&str>,
+    workload: &str,
+    platforms: &BTreeMap<String, Platform>,
+    open: &[String],
+) -> Vec<Run> {
+    let run = |source: &str, workload: &str, found: bool| Run {
+        source: source.to_owned(),
+        workload: workload.to_owned(),
+        found,
+    };
+    if let Some(own) = own {
+        return vec![run(own, workload, false)];
+    }
+    let mapped: Vec<Run> = platforms
+        .iter()
+        .filter_map(|(source, p)| {
+            let services = p.services.as_ref()?;
+            let called = services
+                .get(name)
+                .or_else(|| services.get(&id.to_string()))?;
+            Some(run(source, called.as_deref().unwrap_or(workload), false))
+        })
+        .collect();
+    if !mapped.is_empty() {
+        return mapped;
+    }
+    open.iter()
+        .map(|source| run(source, workload, open.len() > 1))
+        .collect()
 }
 
 /// Telemetry never stops supervision: everything here is a warning.

@@ -5,11 +5,11 @@ import { type Data, type Kind, keyOf, type Row, rowOf, treeOf, visible } from '.
 
 const service = (name: string, state: string, more = {}) => ({ id: `lab/${name}`, name, workload: { state }, ...more })
 const data = {
-	status: { services: [service('db', 'stopped', { criticality: 'N1', description: { en: 'Orders', es: 'Órdenes' } }), service('api', 'running', { tags: ['rest'] }), service('alone', 'running')] },
+	status: { services: [service('db', 'stopped', { criticality: 'N1', description: { en: 'Orders', es: 'Órdenes' } }), service('api', 'running', { tags: ['rest'], ports: [{ port: 80, name: 'http', protocol: 'http' }] }), service('alone', 'running')] },
 	topology: { layers: [{ id: 'data', name: 'Data', order: 2 }, { id: 'apps', name: { en: 'Apps', es: 'Aplicaciones' }, order: 1 }, { id: 'none', name: 'Empty', order: 3 }],
 		nodes: [{ id: 'lab/api', layer: 'apps' }, { id: 'lab/db', layer: 'data' }, { id: 'lab/alone', layer: null }] },
 	views: [{ name: 'default', title: { en: 'All', es: 'Todo' }, default: true }],
-	definition: { site: 'lab', deployTool: { name: 'here', adapter: 'docker' },
+	definition: { site: 'lab', sources: [{ name: 'here', title: 'here', adapter: 'docker', services: null }, { name: 'later', title: 'later', adapter: null, services: null }],
 		observability: [{ signal: 'logs', name: 'loki', adapter: 'loki' }, { signal: 'metrics', name: 'vm', adapter: 'victoriametrics' }],
 		networks: [{ name: 'back', title: 'back', network: 'x_back', services: ['lab/db'] }], volumes: [{ name: 'data', title: 'data', services: [] }] },
 	hosts: { hosts: [{ platform: 'here', host: { name: 'pc', state: 'ready' } }], platformErrors: {} }
@@ -21,18 +21,20 @@ test('the tree: the domain with its services in one list, the infrastructure and
 	const rows = treeOf('c', data, 'es')
 	assert.deepEqual(tree(rows), [
 		['Dominio', [['Servicios', ['alone', 'api', 'db']], ['Volúmenes', ['data']]]],
-		['Infraestructura', ['Herramienta de despliegue', ['Observabilidad', ['Logs', 'Métricas']], ['Redes', ['back']], ['Hosts', ['pc']]]],
+		['Infraestructura', [['Sources', ['here', 'later']], ['Observabilidad', ['Logs', 'Métricas']], ['Redes', ['back']], ['Hosts', ['pc']]]],
 		['Vistas', ['Todo']]])
 	assert.equal(rows[0].children![0].note, '2/3')
 	const of = (kind: Kind, id?: string) => rowOf(rows, { conn: 'c', kind, id })
-	assert.deepEqual([of('service', 'lab/db')?.state, of('service', 'lab/db')?.note], ['stopped', 'N1'])
-	assert.equal(of('deployTool')?.note, 'docker')
+	assert.deepEqual([of('service', 'lab/db')?.state, of('service', 'lab/db')?.note], ['stopped', undefined])
+	// how it is opened is in its tab
+	assert.equal(of('service', 'lab/api')?.children, undefined)
+	assert.equal(of('source', 'here')?.note, 'docker')
 	assert.equal(of('signal', 'logs/loki')?.note, 'loki')
 	assert.equal(of('host', 'here/pc')?.state, 'running')
 })
 
 test('the machines of kubernetes are nodes', () => {
-	const definition = { ...data.definition!, deployTool: { name: 'here', adapter: 'kubernetes' } }
+	const definition = { ...data.definition!, sources: [{ name: 'here', title: 'here', adapter: 'kubernetes', services: null }] }
 	assert.equal(treeOf('c', { ...data, definition }, 'en')[1].children!.at(-1)!.label, 'Nodes')
 })
 
@@ -69,4 +71,11 @@ test('tabs: opened once, the next one shown when the active goes, restored only 
 	assert.deepEqual(restored(tabs, ['c']).list.map(x => x.id), ['a', 'b'])
 	assert.deepEqual(restored(null, ['c']), { list: [], active: undefined })
 	assert.deepEqual(restored({ list: [{ conn: 'c', kind: 'nope' }] }, ['c']).list, [])
+})
+
+test('a service of another stage is not counted, and it is not a failure', () => {
+	const services = [service('api', 'running', { inStage: true }), service('gone', 'unknown', { inStage: false })]
+	const all = treeOf('c', { status: { services } } as unknown as Data, 'en')[0].children![0]
+	assert.equal(all.note, '1/1')
+	assert.deepEqual([all.children![1].state, all.children![1].faint], [undefined, true])
 })

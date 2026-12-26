@@ -61,13 +61,7 @@ pub fn request_with(
         Endpoint::Unix(_) => "localhost",
         Endpoint::Tcp(a) => a.as_str(),
     };
-    let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: oversight\r\nAccept: application/json\r\n"
-    );
-    for (name, value) in headers.iter().filter(|(_, v)| !v.is_empty()) {
-        req.push_str(&format!("{name}: {value}\r\n"));
-    }
-    req.push_str("Connection: close\r\nContent-Length: 0\r\n\r\n");
+    let req = text(host, method, path, headers);
     let raw = match ep {
         #[cfg(unix)]
         Endpoint::Unix(p) => {
@@ -93,6 +87,26 @@ pub fn request_with(
         }
     };
     parse(&raw)
+}
+
+/// A request over a way of its own (a socket of another machine): `send` gives the bytes and reads the answer until its end.
+pub fn request_over(
+    method: &str,
+    path: &str,
+    send: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<Response, String> {
+    parse(&send(text("localhost", method, path, &[]).as_bytes())?)
+}
+
+fn text(host: &str, method: &str, path: &str, headers: &[(&str, &str)]) -> String {
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: oversight\r\nAccept: application/json\r\n"
+    );
+    for (name, value) in headers.iter().filter(|(_, v)| !v.is_empty()) {
+        req.push_str(&format!("{name}: {value}\r\n"));
+    }
+    req.push_str("Connection: close\r\nContent-Length: 0\r\n\r\n");
+    req
 }
 
 fn exchange(s: &mut (impl Read + Write), req: &str) -> Result<Vec<u8>, String> {

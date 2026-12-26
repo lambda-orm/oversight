@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use oversight_application::{Platform, PlatformFactory, Reached, ServiceRef};
+use oversight_application::{
+    AppError, AppResult, Platform, PlatformFactory, PlatformSnapshot, Reached, ServiceRef,
+    WorkloadReader,
+};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -289,6 +292,18 @@ impl Client {
 
 pub struct KubernetesFactory;
 
+/// This version tries the connection, and doesn't supervise by it: its services are unknown, and the ones of the other sources
+/// of the stage are seen all the same.
+struct Unread;
+
+impl WorkloadReader for Unread {
+    fn snapshot(&self) -> AppResult<PlatformSnapshot> {
+        Err(AppError::Platform(
+            "this version of oversight tries the connection to kubernetes, and doesn't supervise with it yet".into(),
+        ))
+    }
+}
+
 impl PlatformFactory for KubernetesFactory {
     fn adapter(&self) -> &'static str {
         "kubernetes"
@@ -296,11 +311,23 @@ impl PlatformFactory for KubernetesFactory {
 
     fn build(
         &self,
-        _name: &str,
-        _settings: &Map<String, Value>,
+        name: &str,
+        settings: &Map<String, Value>,
         _services: &[ServiceRef],
     ) -> Result<Platform, String> {
-        Err("this version of oversight tries the connection to kubernetes, and doesn't supervise with it yet".into())
+        // its keys are checked, as the ones of any other
+        let _: Settings =
+            serde_json::from_value(Value::Object(settings.clone())).map_err(|e| e.to_string())?;
+        Ok(Platform {
+            name: name.to_owned(),
+            adapter: "kubernetes".into(),
+            reader: Box::new(Unread),
+            control: None,
+            scaler: None,
+            hosts: None,
+            logs: None,
+            stats: None,
+        })
     }
 
     fn check(&self, settings: &Map<String, Value>) -> Result<Reached, String> {

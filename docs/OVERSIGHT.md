@@ -152,14 +152,14 @@ catalog of a few lines. The tests load every combination against example catalog
 
 ### 4.5 `platforms`
 
-What is written is `infrastructure.deployTool` (§4.9), one: inside, it is the only one of this map.
+What is written is `infrastructure.sources` (§4.9): inside, the ones of the stage are this map.
 
 A map name → platform. `adapter` picks the implementation, and the rest of the keys belong to that adapter, which validates
 them. `default: true` marks the one a service takes when it does not name one.
 
-| `docker` | `kubernetes` |
-|---|---|
-| `endpoint`, `compose.project` (label `com.docker.compose.project`), `compose.dir`/`envFile`/`source`/`noCache` (for `up`/`build`), `events`. | `kubeconfig`, `context`, `namespace`, `selector` (with `{{workload}}`), `kubectl` (streams), `watch`, `managedBy`, `allowStop` (§10.3). |
+| `docker` | `host` | `kubernetes` |
+|---|---|---|
+| `endpoint`, `ssh`, `compose.project` (label `com.docker.compose.project`), `compose.dir`/`envFile`/`source`/`noCache` (for `up`/`build`), `events`. | `ssh`, `sudo`, `scope` (`system`, `user`). | `kubeconfig`, `context`, `namespace`, `selector` (with `{{workload}}`), `kubectl` (streams), `watch`, `managedBy`, `allowStop` (§10.3). |
 
 ### 4.6 `defaults`
 
@@ -187,8 +187,9 @@ What every service inherits, key by key: `platform`, `workload: "{{name}}"`, `sc
 ### 4.9 The definition: `domain` and `infrastructure`
 
 The whole definition is YAML, organised as λORM's schema: the **domain** has every service and how they relate; the
-**infrastructure**, the deploy tool that runs them, where their telemetry is, the networks, the volumes and the views, each with its
-layers. One file is one configuration: another environment is another file, that includes what they share.
+**infrastructure**, the **sources** where they run, each with the ones it has; the **stages** (the environments), each with some of
+the sources; where their telemetry is, the networks, the volumes and the views, each with its layers. The views and the relations are
+of the domain: they are the same in every stage.
 
 ```yaml
 version: 1
@@ -204,9 +205,16 @@ domain:
     - { name: database, group: back, criticality: N1, volumes: [{ name: orders-data, path: /var/lib/postgresql/data }] }
   # and, if they are needed, nodes, sites, order, defaults
 infrastructure:
-  deployTool: { file: deploy/tool.yaml }   # docker or kubernetes, in a file of its own that the IDE edits; or written here
-  mappings:                        # what the metrics are called in a store (§7.1)
+  mappings:                        # what a source calls its services, and a store the metrics (§7.1)
+    - { name: cluster, services: { orders: shop-orders-api } }
     - { name: mine, entities: {…}, presets: {…}, hostPresets: {…} }
+  sources:                         # where the services run
+    - { name: local, adapter: docker, compose: { project: shop } }     # without a mapping: the ones it is found with
+    - { name: node1, file: sources/node1.yaml }                         # in a file of its own, that the IDE edits
+    - { name: cluster, adapter: kubernetes, namespace: shop, mapping: cluster }
+  stages:                          # the environments
+    - { name: default, title: Development, sources: [local] }
+    - { name: production, title: Production, sources: [cluster, node1], vars: { region: eu } }
   observability:                   # where the telemetry is, by signal
     logs: { adapter: loki, url: "${LOKI_URL}" }
     metrics: { adapter: prometheus, url: "${PROMETHEUS_URL}", mapping: mine }
@@ -222,27 +230,49 @@ infrastructure:
 ```
 
 ```yaml
-# deploy/tool.yaml
-adapter: docker                    # docker | kubernetes
-endpoint: "${DOCKER_ENDPOINT:unix:///var/run/docker.sock}"
-compose: { project: "${COMPOSE_PROJECT:shop}" }
+# sources/node1.yaml: a machine whose services are systemd units, reached by SSH
+adapter: host                      # docker | kubernetes | host
+ssh: { host: "${NODE1}", user: deploy, key: /etc/oversight/ssh/id_ed25519, fingerprint: "SHA256:…" }
+sudo: true
+mapping: { services: { database: postgresql } }
 ```
 
 - What has a name is written as a list (`- name: …`) or as a map by name. Lists are joined **by name** when files are merged, not
   replaced. `title` is what people read.
-- **`deployTool`** is what runs the services, one: `adapter` and its settings (§4.5). oversight deploys nothing: it connects by the
-  adapter to read their state and to act on them (§8). With `file`, it is in a file of its own, relative to the one that names it:
-  - it can then be tried and saved from the IDE (§12.1) or by the API, with permission `admin`. Saving writes the file and supervises
-    with it at once, without a restart; if it can't be loaded, the file stays as it was. oversight has to be able to write it;
-  - if the file isn't there yet, oversight starts with a warning, and the state of every service is `unknown` until it is saved;
+- **A source** is where services run: `adapter`, its settings (§4.5) and its `mapping`. oversight deploys nothing: it connects by the
+  adapter to read their state and to act on them (§8).
+- **The `mapping` of a source** says which services of the domain it has, and what it calls each one: the name of one of `mappings`, or
+  `{ services: { service: name there } }` in place; `{ services: [a, b] }`, if they are called the same. A source without one has, by their
+  own names, the services that no other source of the stage says it has.
+- **A service may be in several sources of a stage**: it is one, with its instances in several places. It is `running` if it is in all of
+  them, and what is asked of it (start, stop, restart) is asked in each one.
+- **A stage** has a name, its `sources`, by name, and its `vars`, over the ones of the scenario. Without `sources`, it has all of them. The
+  one called `default`, or the first, is what is shown when none is asked for; without `stages`, there is one, with everything.
+- **A service that no source of the stage has isn't a failure**: it isn't in that stage (`inStage: false`), isn't counted, and
+  isn't waited for by the ones that depend on it.
+- **One oversight serves every stage at once**, each one apart: its state, what was stopped on purpose (`stateDir/<stage>`; the default one,
+  in `stateDir`) and its permissions (§11.2). A source that doesn't answer leaves `unknown` what is only in it, and a stage that can't be
+  loaded says why and doesn't keep the others from being served (§11.1).
+- **With `file`**, a source is in a file of its own, relative to the one that names it:
+  - it can then be saved from the IDE (§12.1) or by the API, with permission `admin` in every stage, as a source is of all of them. Saving
+    writes the file and supervises with it at once, without a restart; if a stage that worked can't be loaded so, the file stays as it
+    was. oversight has to be able to write it;
+  - if the file isn't there yet, oversight starts with a warning, and the source has no services until it is saved;
   - it is kept as written, with its variables: `${NAME}` and `${NAME:default}` are of the scenario's `vars`, then of the environment of
     oversight (§4.3). Credentials belong there, not in the file.
 - **What each one needs.** `docker`: how to reach the engine (`endpoint`, a socket or `tcp://host:port`) and the compose project.
+  `host`: nothing more; its services are the units of systemd its mapping names, and the user needs the right to act on them (`sudo: true`
+  uses `sudo -n`; `scope: user`, the units of the user). In the image of oversight there is no systemd: a machine is reached with `ssh`.
   `kubernetes`: a kubeconfig (`kubeconfig`, by default `~/.kube/config`), with a token or a certificate (not a program that logs in),
-  and `context` and `namespace` if they aren't the kubeconfig's. **Of kubernetes, this version only tries the connection**: it can't be
-  saved nor supervised with yet.
+  and `context` and `namespace` if they aren't the kubeconfig's. **Of kubernetes, this version only tries the connection**: the state of
+  its services is `unknown`.
+- **`ssh`**, in `docker` and `host`, is how another machine is reached: `host`, `port` (22), `user`, and `key` (the path of the private key,
+  with its `passphrase`) or `password`. The two secrets are only taken from a variable. In `docker`, `endpoint` is then a socket of that
+  machine. **The machine has to be known**: its key is in `knownHosts` (by default `~/.ssh/known_hosts`) or is the `fingerprint`; if it
+  isn't, the test tells the one it shows, to be compared with the machine's own.
 - **`observability`** has one store by signal: `logs`, `metrics`, `traces`, `errors` and `ui`, each with its `adapter`, its connection
-  and the `mapping` of its metrics. An environment with two of a signal is two files.
+  and the `mapping` of its metrics. With several environments it is a list of sets with a `name`, and each stage names its own
+  (`observability: victoria`); without naming one, the set `default`, or the first.
 - The services of observability are services as any other: with a `group`, a view includes them (`services: [{ group: observability }]`).
 - **Volumes** are of the domain: `domain.volumes` (`name`, `title`, `description`), and in each service `volumes`, by name or
   `{ name, path, readOnly }`. What each one is on the platform is infrastructure: **`volumeMappings`** gives each one its source, or
@@ -251,10 +281,10 @@ compose: { project: "${COMPOSE_PROJECT:shop}" }
   it, chosen as in a view (§6.8); without them, all.
 - Volumes and networks **describe**: oversight creates none. The networks a container is in now are the ones of its instances.
 - **`placement`** says which groups run on which site, with several (§6.4).
-- **There are no `platforms`, `sources` nor `stages`** as 0.7.0 had: they are an error that says what to write. What was a stage is a file
-  of its own, that includes the common one; `--stage` and `OVERSIGHT_STAGE` are gone, and what is chosen is `--config`.
+- **`platforms`**, that 0.7.0 had apart, are `sources` now, and the stores of telemetry that were in `sources` are `observability`: a file
+  of 0.7.0 is an error that says what to write.
 - A store, a mapping or a view that is wrong is left out with a warning (§4.7).
-- **What there is** is told by `GET /v1/definition` (`read`): the deploy tool, the observability, the networks and the volumes. No
+- **What there is** is told by `GET /v1/definition` (`read`): the stage, its sources, the observability, the networks and the volumes. No
   credential is in it; where a store is, only with `telemetry`.
 - `config check --show` prints the scenario by sections (§4.1). [`examples/definition`](../packages/oversight/examples/definition)
   is a whole one, and [`lab/oversight`](../lab/oversight) has a file for each of its five labs.
@@ -567,6 +597,10 @@ Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit,
   and `--scale`.
 - **K1: Kubernetes through the REST API** (`ureq` + rustls, sync). Streams are run by `kubectl` from the CLI. Built: trying the
   connection (§4.9); supervising by it comes next.
+- **H1: `host` through `systemctl` and `journalctl`**, each service a unit: state, start, stop, restart, logs and what it uses. It has no
+  events nor scaling.
+- **S1: another machine, by SSH** (`russh`): docker's socket through a channel, and the commands of `host` in it. No tunnel is left open
+  in the machine, no `ssh` program is needed, and a machine that isn't known is refused (§4.9).
 - **`fake`: an in-memory platform**, configured with scripted states and events. It is used for the tests of the
   application, the contract and the UI, and for the `oversight-ui` example app without Docker. It proves the core does not
   depend on docker.
@@ -578,7 +612,8 @@ Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit,
 - `oversight-domain`: nodes, services, workloads, instances, relations, layers, sites, capabilities, pure rules.
 - `oversight-config`: scenario, fragments, merge, interpolation, validation.
 - `oversight-application`: ports, use cases, Facade with its guard (§11).
-- `oversight-platform-docker`, `oversight-platform-kubernetes` (feature).
+- `oversight-platform-docker`, `oversight-platform-host`, `oversight-platform-kubernetes`; `oversight-ssh`, the way of the first two to
+  another machine.
 - `oversight-telemetry-lambdaorm`: the telemetry adapters, by λORM (§7.3); only `oversight-ops` has it. `oversight-telemetry`
   is the former ones (PromQL, LogQL and TraceQL by hand): only what the tests compare with, in no binary.
 - `oversight-federation`: peer client.
@@ -686,9 +721,12 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `GET /v1/topology` | Nodes, relations, layers, sites, with state and capabilities | `read` |
 | `GET /v1/topology/status` | States only, filtered by what is exposed to the caller (peers) | `read` |
 | `GET /v1/hosts`, `GET /v1/hosts/{id}` | Hosts or nodes, with their state and their instances (§6.6) | `read` |
-| `GET /v1/definition` | Deploy tool, observability, networks and volumes (§4.9) | `read` |
-| `GET\|PUT /v1/config/deploy-tool` | The deploy tool as written, its file and whether it can be saved; saving it, and supervising with it at once (§4.9) | `admin` |
-| `POST /v1/config/deploy-tool/test` | Tries the one of the body, without saving: version, hosts, and which services it has or not. An error names the variables, not their values | `admin` |
+| `GET /v1/definition` | The stage, its sources, observability, networks and volumes (§4.9) | `read` |
+| `GET /v1/stages` | The stages this credential may read, and which one couldn't be loaded | `read` in some of them |
+| `/stages/{stage}/…` | Everything here, of that stage: `/stages/production/v1/status`, `/stages/production/mcp`. Without it, of the default one. A stage that couldn't be loaded answers `503` | the ones of that stage (§11.2) |
+| `GET /v1/config/sources` | Every source, of any stage | `admin` in every stage |
+| `GET\|PUT /v1/config/sources/{name}` | A source as written, its file and whether it can be saved; saving it, and supervising with it at once (§4.9) | `admin` in every stage |
+| `POST /v1/config/sources/{name}/test` | Tries the one of the body, without saving, with the variables of the stage: version, hosts, what it runs, and which services it has or not. An error names the variables, not their values | `admin` in every stage |
 | `GET /v1/events` | Live state changes (Server-Sent Events: `node`, `relation`, `peer`, `config`). The UI uses it and reads `/v1/topology` again if it drops. | `read` |
 | `GET /health/live`, `GET /health/ready` | Health of oversight itself (`ready`: it loaded the scenario and read each platform at least once) | no credential, state only |
 | `POST /v1/nodes/{id}/{start\|stop\|restart}` | Control | `control` |
@@ -728,6 +766,9 @@ auth:
       scope: { attributes: { tenant: home-1 } }
 ```
 
+- **By stage:** in a credential, `stages: { production: [read] }` is what it may do there, in the place of its `grant`. A rule of
+  `permissions` may have `stages` too; if the credential says something of a stage, only the rules that name it count there. The name of a
+  stage that isn't defined is a fatal error: it would be a permission nobody meant.
 - Each node's `capabilities` is computed with the caller's permissions.
 - `access` is never granted over HTTP, unless the configuration says so explicitly.
 - A failed verification is `401`; something not allowed, `403`. On a verification error (for example the JWKS cannot be
@@ -773,7 +814,8 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `topology_get`, `views_list`, `hosts_list` | `GET /v1/topology`, `GET /v1/views`, `GET /v1/hosts` | |
 | `service_start`, `service_stop`, `service_restart` | `POST /v1/services/{id}/{start\|stop\|restart}` | `control` |
 | `definition_get` | `GET /v1/definition` | |
-| `deploy_tool_get`, `deploy_tool_test`, `deploy_tool_save` | `GET /v1/config/deploy-tool`, `POST …/test`, `PUT` | `admin` |
+| `stages_list` | `GET /v1/stages`; the server of another stage is `/stages/{stage}/mcp` | |
+| `source_list`, `source_get`, `source_test`, `source_save` | `GET /v1/config/sources`, `GET …/{name}`, `POST …/{name}/test`, `PUT …/{name}` | `admin` in every stage |
 | `layout_get` | `GET /v1/layouts/{view}` | |
 | `layout_put`, `layout_delete` | `PUT`, `DELETE /v1/layouts/{view}` | `layout` |
 
@@ -842,14 +884,17 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
 
 - **Bar:** the menu of the application (preferences, about), show or hide the tree, **`+`: a new connection**, and what the tab shown
   offers (the diagram's tools, refresh, search).
+- **Connection:** its address, its token and the **stage** it works with: another stage is another connection.
 - **Tree:** each connection with its **domain** (its services in one list, with a search by name, description, criticality, tag, group or
-  protocol; and its volumes), its **infrastructure** (the deploy tool, the observability by signal, the networks, and the hosts of
+  protocol; and its volumes), its **infrastructure** (the sources, the observability by signal, the networks, and the hosts of
   docker or the nodes of kubernetes) and its **views**.
-- **Deploy tool:** its tab chooses docker or kubernetes, has what each one needs (§4.9), with variables, and **Test** and **Save**. It
-  is oversight that connects, not the browser. It needs `admin`, and to be saved, a `file` of its own.
+- **Source:** its tab chooses docker, kubernetes or host, and if it is in another machine, by SSH; has what each one needs (§4.9), with
+  variables, which services it has and what it calls them; and **Test** and **Save**. It is oversight that connects, not the browser. It
+  needs `admin`, and to be saved, a `file` of its own. Sources and stages are added in the YAML.
 - **Observability:** the tab of the logs, metrics or traces has **Test**, by the oversight-ops of the connection. Its stores are edited in
   the YAML.
-- **A service by each protocol it speaks**, under it in the tree: **HTTP** (a request and its answer, chosen from its OpenAPI if
+- **A service** is its name in the tree; where it runs, its ports and how it is reached are in its tab.
+- **A service by each protocol it speaks**, from its tab (Access): **HTTP** (a request and its answer, chosen from its OpenAPI if
   `docs` says where it is), **SSE** (its events), **WebSocket** (messages both ways) and **MCP** (tools, resources and prompts). They are its
   `endpoints`; without any, its ports at its name. Another protocol (a database's) isn't opened.
 - **Credential:** the token of the connection, another one or none; it is chosen in the tab, and nothing is sent before asking for it

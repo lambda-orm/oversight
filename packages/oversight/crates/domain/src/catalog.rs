@@ -94,9 +94,9 @@ pub struct Service {
     pub attributes: BTreeMap<String, Value>,
     pub protected: bool,
     pub optional: bool,
-    /// The platform it runs on (supervised ones always have one).
-    pub platform: Option<String>,
-    /// Its name on the platform.
+    /// Where it runs in this stage: in one source, or in several at once.
+    pub runs: Vec<Run>,
+    /// Its name on the platform (on the first one, if it runs in several).
     pub workload: String,
     pub scale: Scale,
     pub ports: BTreeMap<u16, PortNote>,
@@ -113,8 +113,21 @@ pub struct Service {
     pub observability: Value,
     /// To which peers its state is exposed (§6.5).
     pub expose: Value,
-    /// Whether this instance supervises it (its site is the instance's).
+    /// Whether this instance supervises it: its site is the instance's, and it runs somewhere in this stage.
     pub supervised: bool,
+    /// False, of a service of this site that no source of the stage has.
+    pub in_stage: bool,
+}
+
+/// A source that has a service.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Run {
+    /// The source, by its name.
+    pub source: String,
+    /// What it calls the service.
+    pub workload: String,
+    /// The source doesn't say which services it has: it has it if it is found there.
+    pub found: bool,
 }
 
 /// A volume of the domain, as a service uses it.
@@ -395,7 +408,8 @@ mod tests {
             attributes: BTreeMap::new(),
             protected: false,
             optional: false,
-            platform: None,
+            runs: vec![],
+            in_stage: true,
             workload: name.into(),
             scale: Scale::default(),
             ports: BTreeMap::new(),

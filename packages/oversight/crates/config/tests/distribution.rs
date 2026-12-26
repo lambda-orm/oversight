@@ -52,7 +52,12 @@ pub const TELEMETRY: [&str; 20] = [
 fn options() -> Options {
     Options {
         fragment_dirs: vec![root().join("fragments")],
-        platform_adapters: Some(vec!["docker".into(), "kubernetes".into(), "fake".into()]),
+        platform_adapters: Some(vec![
+            "docker".into(),
+            "host".into(),
+            "kubernetes".into(),
+            "fake".into(),
+        ]),
         telemetry_adapters: Some(TELEMETRY.iter().map(|s| (*s).to_owned()).collect()),
         ..Options::default()
     }

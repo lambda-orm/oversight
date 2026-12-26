@@ -25,7 +25,7 @@ They are looked up next to the scenario and, if not there, in `instance.fragment
 | `stacks/sentry.yaml` | `sentryUrl`, `sentryOrg` | `SENTRY_TOKEN` |
 | `stacks/glitchtip.yaml` | `glitchtipUrl`, `glitchtipOrg` | `GLITCHTIP_TOKEN` |
 
-A platform is the `infrastructure.deployTool` and a stack the `infrastructure.observability` of docs/OVERSIGHT.md §4.9: `logs`,
+A platform is one of `infrastructure.sources` and a stack the `infrastructure.observability` of docs/OVERSIGHT.md §4.9: `logs`,
 `metrics`, `traces` (and `errors`, and `ui` for the links). A scenario that includes one changes a part of it by saying only that
 part (`observability: { logs: { url: … } }`); with another `adapter`, that signal is all its own. Without `logs`, the ones of
 the platform are shown. `mappings/otel.yaml` has the names of the metrics that `victoria` and `lgtm` share: it is included by them.

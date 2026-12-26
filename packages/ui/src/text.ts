@@ -12,7 +12,8 @@ export const textOf = (text: Text | null | undefined, lang = 'en'): string => {
 /** How many services are in each state */
 export const countByState = (status: Status): Partial<Record<State, number>> => {
 	const counts: Partial<Record<State, number>> = {}
-	for (const s of status.services) counts[s.workload.state] = (counts[s.workload.state] ?? 0) + 1
+	// one that this stage doesn't have isn't in any state
+	for (const s of status.services.filter(s => s.inStage !== false)) counts[s.workload.state] = (counts[s.workload.state] ?? 0) + 1
 	return counts
 }
 

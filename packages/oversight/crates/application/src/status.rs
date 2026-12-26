@@ -70,7 +70,12 @@ pub struct ServiceStatus {
     pub protected: bool,
     pub optional: bool,
     pub supervised: bool,
+    /// False, when no source of the stage has it: its state isn't known, and that isn't a fault.
+    pub in_stage: bool,
+    /// The first of its `sources`, as the UI up to 0.6 reads it.
     pub platform: Option<PlatformRef>,
+    /// Where it runs, each with what is seen there.
+    pub sources: Vec<SourceStatus>,
     pub workload: WorkloadStatus,
     pub instances: Vec<Instance>,
     pub ports: Vec<PortStatus>,
@@ -94,6 +99,16 @@ pub struct ServiceStatus {
 pub struct PlatformRef {
     pub name: String,
     pub adapter: String,
+}
+
+/// A service in one of its sources.
+#[derive(Clone, Debug, Serialize)]
+pub struct SourceStatus {
+    pub name: String,
+    pub adapter: String,
+    /// What the source calls it.
+    pub workload: String,
+    pub state: State,
 }
 
 #[derive(Clone, Debug, Serialize)]

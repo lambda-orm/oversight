@@ -2,20 +2,27 @@
 
 ### Unreleased
 
-- **Breaking: `infrastructure` has no `platforms`, `sources` nor `stages`.** In their place, `deployTool` (docker or kubernetes, one) and
-  `observability` (one store by signal: `logs`, `metrics`, `traces`, `errors`, `ui`). What was a stage is a file of its own that includes the
-  common one, and `--config` chooses it: `--stage`, `OVERSIGHT_STAGE`, `instance.stages`, `stages` and `crossings` are gone, and which group
-  runs on which site is `placement`. A file of 0.7.0 is refused with what to write instead. In `/v1/status`, `stages` is always
-  empty (docs/OVERSIGHT.md §4.9, §6.4).
-- **The deploy tool in a file of its own** (`deployTool: { file }`) is tried and saved by the API and the MCP, with permission `admin`:
-  `GET|PUT /v1/config/deploy-tool`, `POST /v1/config/deploy-tool/test`; `deploy_tool_get`, `deploy_tool_test`, `deploy_tool_save`. It takes
-  effect without a restart, and keeps its variables as written.
+- **Breaking: `infrastructure.sources` are where the services run**, each with its adapter (docker, kubernetes, host) and the `mapping` that
+  says which services it has and what it calls them. They take the place of `platforms`; where the telemetry is, that was in `sources`, is
+  `observability`, one store by signal (`logs`, `metrics`, `traces`, `errors`, `ui`). A **stage** is a list of sources, with its
+  `observability` and its `vars`; which group runs on which site is `placement`. A file of 0.7.0 is refused with what to write
+  instead (docs/OVERSIGHT.md §4.9, §6.4).
+- **A stage mixes sources**: some services in a docker, others on a host and others in another machine. A service may be in several at once.
+  One that no source of the stage has isn't a failure (`inStage` in `/v1/status`), and `sources` says where each one runs.
+- **Every stage is served at once**: `/stages/{stage}/v1/…` and `/stages/{stage}/mcp`, also in `ops serve`; `GET /v1/stages`; `stages` in a
+  credential, what it may do in each one. `--stage` is of `status` and `config check`, that looks at all of them; `serve --stage` and
+  `OVERSIGHT_STAGE` are gone.
+- **`host`: a machine as a platform**, with its systemd units: state, start, stop, restart, logs, use.
+- **`ssh`: docker and hosts of another machine**, with a key or a password, and only if the machine is known.
+- **A source in a file of its own** (`{ name, file }`) is tried and saved by the API and the MCP, with permission `admin` in every stage:
+  `/v1/config/sources`; `stages_list`, `source_list`, `source_get`, `source_test`, `source_save`. It takes effect without a restart, and
+  keeps its variables as written.
 - **Kubernetes: the connection can be tried**, by a kubeconfig. It can't be supervised with yet.
 - `GET /v1/telemetry/{signal}/{name}/test` of `ops serve`, and `telemetry_test`: whether a store answers.
 - **Volumes and networks**: `domain.volumes`, and in a service the `volumes` it uses; `infrastructure.volumeMappings`, what each one is on the
   platform; `infrastructure.networks`, which services belong to each one. In `/v1/status`, `volumes` and
   `networks` of each service.
-- `GET /v1/definition` and the MCP's `definition_get`: the deploy tool, the observability, the networks and the volumes, without credentials.
+- `GET /v1/definition` and the MCP's `definition_get`: the stage, its sources, the observability, the networks and the volumes, without credentials.
 - `endpoints` of a service: `protocol` and `docs`, so the IDE opens it.
 - `/v1/status`: a service's `description` in all its languages, instead of only in English, and `layerName`, what its layer is called.
 - **What a service is**: `repositoryUrl`, `siteUrl`, `wikiUrl`, `license` (`name`, `url`) and `protocols`, next to its `tags`; all optional. They are in

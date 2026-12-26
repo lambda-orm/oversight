@@ -61,7 +61,7 @@ impl Views {
         self
     }
 
-    /// The deploy tool, where each signal is, the networks and the volumes. Where a signal is, only to who may read the telemetry.
+    /// The stage and its sources, where each signal is, the networks and the volumes. Where a signal is, only to who may read the telemetry.
     pub fn definition(&self, caller: &Caller) -> AppResult<Definition> {
         may(caller)?;
         let mut definition = self.definition.clone();

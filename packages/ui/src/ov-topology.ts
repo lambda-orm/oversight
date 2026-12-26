@@ -376,10 +376,10 @@ export class OvTopology extends LitElement {
 			const selected = n.id === sel
 			el.attr({
 				root: { cursor: this.editing ? 'move' : 'pointer', title: n.id },
-				body: { fill: selected ? `color-mix(in srgb, ${accent} 12%, ${surface})` : surface, stroke: selected ? accent : bad ? this.stateColor(state) : border, strokeWidth: selected ? 2.4 : 1.4, opacity: n.supervised ? 1 : 0.6 },
+				body: { fill: selected ? `color-mix(in srgb, ${accent} 12%, ${surface})` : surface, stroke: selected ? accent : bad ? this.stateColor(state) : border, strokeWidth: selected ? 2.4 : 1.4, opacity: n.inStage === false ? 0.35 : n.supervised ? 1 : 0.6 },
 				label: { fill: fg },
-				sub: { fill: bad ? this.stateColor(state) : muted, text: state ? t(this.lang, state) : (n.kind !== 'service' ? n.kind : '') },
-				led: { fill: this.stateColor(state), stroke: surface },
+				sub: { fill: bad ? this.stateColor(state) : muted, text: n.inStage === false ? t(this.lang, 'notInStage') : state ? t(this.lang, state) : (n.kind !== 'service' ? n.kind : '') },
+				led: { opacity: n.inStage === false ? 0 : 1, fill: this.stateColor(state), stroke: surface },
 				classBg: { display: n.criticality ? null : 'none', fill: surface, stroke: muted },
 				classText: { display: n.criticality ? null : 'none', text: n.criticality ?? '', fill: muted }
 			})

@@ -1,28 +1,33 @@
-//! What the daemon serves, as its scenario says, and its change without a restart: the deploy tool is read, tried and saved in
-//! its own file (`infrastructure.deployTool: { file: … }`, docs/OVERSIGHT.md §4.9), and the scenario is loaded again with it.
-use std::collections::BTreeMap;
+//! What the daemon serves, as its scenario says, stage by stage: it puts together the use cases with what they need of this
+//! process, and loads them again when the definition changes (docs/OVERSIGHT.md §4.9).
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use oversight_application::{
-    AppError, AppResult, Caller, FileStateStore, LayoutStore, Layouts, MemoryStateStore, Oversight,
-    Reached, StateStore, ViewLayoutStore, Views, emit_yaml,
+    AppError, AppResult, FileStateStore, LayoutStore, Layouts, MemoryStateStore, Oversight,
+    SourceAdmin, SourceFiles, Sources, StageSources, StateStore, Supervision, Variables,
+    ViewLayoutStore, Views,
 };
-use oversight_config::DeployToolSource;
-use serde_json::{Map, Value, json};
+use oversight_config::StageInfo;
+use serde_json::{Value, json};
 
 use crate::auth::Auth;
 use crate::serve::audit;
+use crate::stages::{Broken, Guarded, Stages};
 
-/// What one load of the scenario gives.
+/// What one load of a stage gives.
 pub struct App {
     pub oversight: Oversight,
     pub views: Arc<Views>,
     pub layouts: Layouts,
     pub auth: Auth,
-    tool: DeployToolSource,
-    /// The vars of the scenario, resolved: a deploy tool may name them.
-    vars: Value,
+    pub sources: StageSources,
+}
+
+impl Guarded for App {
+    fn auth(&self) -> &Auth {
+        &self.auth
+    }
 }
 
 pub struct Live {
@@ -30,15 +35,9 @@ pub struct Live {
     read_only: bool,
     state: Option<PathBuf>,
     layouts: Arc<dyn LayoutStore>,
-    app: RwLock<Arc<App>>,
-    /// One change at a time.
-    changing: Mutex<()>,
+    stages: RwLock<Arc<Stages<App>>>,
+    sources: Sources,
 }
-
-/// A deploy tool is a few keys.
-const MAX_BYTES: usize = 16 * 1024;
-
-const HEADER: &str = "# What runs the services (docs/OVERSIGHT.md §4.9). The IDE of oversight writes it; it can be edited by hand too, and then\n# oversight is restarted. ${NAME} and ${NAME:default} are variables of the scenario or of the environment of oversight.\n";
 
 impl Live {
     pub fn open(
@@ -47,239 +46,188 @@ impl Live {
         state: Option<&Path>,
         layouts: Arc<dyn LayoutStore>,
     ) -> Result<Self, Vec<String>> {
-        let store: Box<dyn StateStore> = match state {
-            Some(dir) => Box::new(FileStateStore::new(dir)),
-            None => Box::new(MemoryStateStore::default()),
-        };
-        let app = load(config, read_only, store, &layouts)?;
+        let stages = load(config, read_only, state, &layouts, None)?;
         Ok(Self {
             config: config.to_owned(),
             read_only,
             state: state.map(Path::to_owned),
             layouts,
-            app: RwLock::new(Arc::new(app)),
-            changing: Mutex::new(()),
+            stages: RwLock::new(Arc::new(stages)),
+            sources: Sources::new(
+                Box::new(Disk),
+                Box::new(Environment),
+                Box::new(crate::registry()),
+                read_only,
+            ),
         })
     }
 
     /// What is served now: a request keeps the one it started with.
-    pub fn app(&self) -> Arc<App> {
-        Arc::clone(&self.app.read().unwrap_or_else(PoisonError::into_inner))
+    pub fn stages(&self) -> Arc<Stages<App>> {
+        Arc::clone(&self.stages.read().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Loads the scenario again. What the person asked of the services is kept.
+    pub fn sources(&self) -> &Sources {
+        &self.sources
+    }
+
+    pub fn test(
+        &self,
+        app: &App,
+        name: &str,
+        source: &Value,
+        who: &SourceAdmin,
+    ) -> AppResult<Value> {
+        let catalog = app.oversight.catalog();
+        self.sources.test(&app.sources, catalog, name, source, who)
+    }
+
+    /// Saves a source, audited.
+    pub fn save(
+        &self,
+        app: &App,
+        name: &str,
+        source: &Value,
+        who: &SourceAdmin,
+        via: &str,
+    ) -> AppResult<Value> {
+        let done = self.sources.save(&app.sources, name, source, who, self);
+        audit("source_save", name, who.caller, via, &done);
+        done.map(|()| json!({ "ok": true, "source": name }))
+    }
+}
+
+impl Supervision for Live {
+    /// Loads the scenario again, unless a stage that worked doesn't any more. What the person asked of the services is kept.
     fn reload(&self) -> Result<(), Vec<String>> {
-        let store: Box<dyn StateStore> = match &self.state {
-            Some(dir) => Box::new(FileStateStore::new(dir)),
-            None => {
-                let store = MemoryStateStore::default();
-                let desired = self.app().oversight.desired();
-                store.save(&desired).map_err(|e| vec![e.to_string()])?;
-                Box::new(store)
-            }
-        };
-        let app = Arc::new(load(&self.config, self.read_only, store, &self.layouts)?);
-        *self.app.write().unwrap_or_else(PoisonError::into_inner) = app;
+        let now = self.stages();
+        let new = load(
+            &self.config,
+            self.read_only,
+            self.state.as_deref(),
+            &self.layouts,
+            Some(&now),
+        )?;
+        let lost: Vec<String> = new
+            .errors()
+            .into_iter()
+            .filter(|(stage, _)| now.get(Some(stage)).is_ok())
+            .map(|(stage, e)| format!("stage {stage}: {e}"))
+            .collect();
+        if !lost.is_empty() {
+            return Err(lost);
+        }
+        *self.stages.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(new);
         Ok(())
     }
+}
 
-    /// The deploy tool as it is written, and whether it can be saved.
-    pub fn deploy_tool(&self, caller: &Caller) -> AppResult<Value> {
-        may(caller)?;
-        let tool = &self.app().tool;
-        let why = if self.read_only {
-            Some("this oversight is read-only")
-        } else if tool.file.is_none() {
-            Some(
-                "the definition has it among the rest: with `deployTool: { file: deploy-tool.yaml }`, it is saved in that file",
-            )
+/// The files, in this machine.
+struct Disk;
+
+impl Disk {
+    fn failed(file: &Path, e: &std::io::Error) -> AppError {
+        AppError::Storage(format!("{}: {e}", file.display()))
+    }
+}
+
+impl SourceFiles for Disk {
+    fn read(&self, file: &Path) -> AppResult<Option<Vec<u8>>> {
+        match std::fs::read(file) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Self::failed(file, &e)),
+        }
+    }
+
+    /// In its place: its owner and its permissions stay.
+    fn write(&self, file: &Path, text: &[u8]) -> AppResult<()> {
+        std::fs::write(file, text).map_err(|e| Self::failed(file, &e))
+    }
+
+    fn remove(&self, file: &Path) -> AppResult<()> {
+        std::fs::remove_file(file).map_err(|e| Self::failed(file, &e))
+    }
+}
+
+/// The variables, of this process.
+struct Environment;
+
+impl Variables for Environment {
+    fn get(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+}
+
+/// Where a stage keeps what the person asked of its services: the default one, where it always was.
+fn store(
+    state: Option<&Path>,
+    stage: &StageInfo,
+    before: Option<&Stages<App>>,
+) -> Result<Box<dyn StateStore>, Vec<String>> {
+    if let Some(dir) = state {
+        let dir = if stage.default {
+            dir.to_owned()
         } else {
-            None
+            dir.join(&stage.name)
         };
-        Ok(json!({
-            "deployTool": tool.written,
-            "file": tool.file,
-            "editable": why.is_none(),
-            "why": why
-        }))
+        return Ok(Box::new(FileStateStore::new(dir)));
     }
-
-    /// Tries the connection of a deploy tool, saved or not, changing nothing.
-    pub fn test(&self, tool: &Value, caller: &Caller) -> AppResult<Value> {
-        may(caller)?;
-        let app = self.app();
-        checked(tool)?;
-        let mut used = BTreeMap::new();
-        let env = |name: &str| std::env::var(name).ok();
-        let reached = oversight_config::expand_settings(tool, &app.vars, &env, &mut used)
-            .and_then(|resolved| {
-                let (adapter, settings) = checked(&resolved).map_err(|e| e.to_string())?;
-                crate::registry().check(&adapter, &settings)
-            })
-            // what a variable has isn't told
-            .map_err(|e| hidden(e, &used));
-        let reached = match reached {
-            Ok(r) => r,
-            Err(e) => return Ok(told(false, Some(e), Reached::default(), 0, vec![])),
-        };
-        let mut services: Vec<&str> = app
-            .oversight
-            .catalog()
-            .supervised()
-            .map(|s| s.workload.as_str())
-            .collect();
-        services.sort_unstable();
-        let missing = services
-            .iter()
-            .filter(|s| !reached.workloads.iter().any(|w| w == *s))
-            .map(|s| (*s).to_owned())
-            .collect();
-        Ok(told(true, None, reached, services.len(), missing))
+    let store = MemoryStateStore::default();
+    if let Some(Ok(app)) = before.map(|b| b.get(Some(&stage.name))) {
+        store
+            .save(&app.oversight.desired())
+            .map_err(|e| vec![e.to_string()])?;
     }
-
-    /// Saves the deploy tool in its file and supervises with it. If the scenario can't be loaded so, the file is left as it was.
-    pub fn save(&self, tool: &Value, caller: &Caller, via: &str) -> AppResult<Value> {
-        let done = self.write(tool, caller);
-        let adapter = tool.get("adapter").and_then(Value::as_str);
-        audit(
-            "deploy_tool_save",
-            adapter.unwrap_or_default(),
-            caller,
-            via,
-            &done,
-        );
-        done.map(|()| json!({ "ok": true }))
-    }
-
-    fn write(&self, tool: &Value, caller: &Caller) -> AppResult<()> {
-        may(caller)?;
-        checked(tool)?;
-        let _guard = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.read_only {
-            return Err(AppError::Conflict(
-                "read-only: the deploy tool isn't saved".into(),
-            ));
-        }
-        let Some(file) = self.app().tool.file.clone() else {
-            return Err(AppError::Conflict(
-                "the definition has the deploy tool among the rest: with `deployTool: { file: deploy-tool.yaml }`, it is saved in that file".into(),
-            ));
-        };
-        let failed = |e: std::io::Error| AppError::Storage(format!("{}: {e}", file.display()));
-        let before = match std::fs::read(&file) {
-            Ok(text) => Some(text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(failed(e)),
-        };
-        let restore = || match &before {
-            Some(text) => std::fs::write(&file, text),
-            None => std::fs::remove_file(&file),
-        };
-        let empty = Map::new();
-        let text = format!("{HEADER}{}", emit_yaml(tool.as_object().unwrap_or(&empty)));
-        // in its place: its owner and its permissions stay
-        if let Err(e) = std::fs::write(&file, text) {
-            let _ = restore();
-            return Err(failed(e));
-        }
-        self.reload().map_err(|errors| {
-            let mut said = errors.join("; ");
-            if let Err(e) = restore() {
-                said.push_str(&format!(" (and {} wasn't restored: {e})", file.display()));
-            }
-            AppError::Invalid(said)
-        })
-    }
+    Ok(Box::new(store))
 }
 
 fn load(
     config: &Path,
     read_only: bool,
-    store: Box<dyn StateStore>,
+    state: Option<&Path>,
     layouts: &Arc<dyn LayoutStore>,
-) -> Result<App, Vec<String>> {
-    let built = crate::assemble(config, read_only, store)?;
-    let views = Arc::new(built.views);
-    let layouts = ViewLayoutStore::new(Arc::clone(&views), Box::new(Arc::clone(layouts)));
-    Ok(App {
-        oversight: built.oversight,
-        layouts: Layouts::new(Box::new(layouts), read_only),
-        views,
-        auth: Auth::from(&built.auth).map_err(|e| vec![e.to_string()])?,
-        tool: built.tool,
-        vars: built.vars,
+    before: Option<&Stages<App>>,
+) -> Result<Stages<App>, Vec<String>> {
+    Stages::load(config, |stage| {
+        let store = store(state, stage, before)?;
+        let built = crate::assemble(config, Some(&stage.name), read_only, store)?;
+        let views = Arc::new(built.views);
+        let layouts = ViewLayoutStore::new(Arc::clone(&views), Box::new(Arc::clone(layouts)));
+        let app = App {
+            oversight: built.oversight,
+            layouts: Layouts::new(Box::new(layouts), read_only),
+            views,
+            auth: Auth::from(&built.auth).map_err(|e| Broken::from(vec![e]))?,
+            sources: built.sources,
+        };
+        Ok((app, built.warnings))
     })
-}
-
-/// How a test ended, always with every field.
-fn told(
-    ok: bool,
-    error: Option<String>,
-    r: Reached,
-    services: usize,
-    missing: Vec<String>,
-) -> Value {
-    json!({
-        "ok": ok,
-        "error": error,
-        "version": r.version,
-        "hosts": r.hosts,
-        "workloads": r.workloads,
-        "services": services,
-        "missing": missing,
-        "notes": r.notes
-    })
-}
-
-fn may(caller: &Caller) -> AppResult<()> {
-    if caller.local || caller.may("admin") {
-        Ok(())
-    } else {
-        Err(AppError::Forbidden(
-            "the deploy tool: permission `admin`".into(),
-        ))
-    }
-}
-
-/// The adapter and the settings of a deploy tool.
-fn checked(tool: &Value) -> AppResult<(String, Map<String, Value>)> {
-    let wrong = |e: &str| AppError::Invalid(format!("the deploy tool: {e}"));
-    let mut settings = tool
-        .as_object()
-        .cloned()
-        .ok_or_else(|| wrong("a map with its adapter"))?;
-    if tool.to_string().len() > MAX_BYTES {
-        return Err(wrong("too big"));
-    }
-    if settings.contains_key("file") {
-        return Err(wrong("`file` is of the definition"));
-    }
-    let adapter = settings.remove("adapter");
-    settings.remove("name");
-    match adapter.as_ref().and_then(Value::as_str) {
-        Some(a) if !a.is_empty() => Ok((a.to_owned(), settings)),
-        _ => Err(wrong("without its adapter")),
-    }
-}
-
-/// An error with the name of each variable in the place of its value, the longest first.
-fn hidden(mut error: String, used: &BTreeMap<String, String>) -> String {
-    let mut all: Vec<_> = used.iter().filter(|(_, v)| v.len() > 2).collect();
-    all.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
-    for (name, value) in all {
-        error = error.replace(value.as_str(), &format!("${{{name}}}"));
-    }
-    error
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use oversight_application::MemoryLayoutStore;
+    use oversight_application::{Caller, MemoryLayoutStore};
 
     use super::*;
 
-    const MAIN: &str = "version: 1\ninstance: { name: t, site: main }\nvars: { project: shop }\ndomain: { services: [web, db] }\ninfrastructure: { deployTool: { file: tool.yaml } }\n";
+    const MAIN: &str = "version: 1\ninstance: { name: t, site: main }\nvars: { project: shop }\ndomain: { services: [web, db] }\ninfrastructure: { sources: [{ name: here, file: here.yaml }] }\n";
+    const TWO: &str = r#"
+version: 1
+instance: { name: t, site: main }
+auth: { credentials: { a: { adapter: token, token: a, grant: [read, admin] }, d: { adapter: token, token: d, grant: [read, admin], stages: { production: [read] } }, p: { adapter: token, token: p, grant: [], stages: { production: [read] } } } }
+domain: { services: [web, db] }
+infrastructure:
+  sources:
+    - { name: local, adapter: fake }
+    - { name: node1, file: node1.yaml }
+    - { name: cloud, adapter: fake, mapping: { services: { web: shop-web } } }
+  stages:
+    - { name: default, sources: [local] }
+    - { name: production, sources: [cloud, node1] }
+    - { name: broken, sources: [nope] }
+"#;
 
     fn live(dir: &Path, main: &str, read_only: bool) -> Live {
         let config = dir.join("main.yaml");
@@ -288,91 +236,185 @@ mod tests {
         Live::open(&config, read_only, None, layouts).unwrap()
     }
 
+    fn app(live: &Live, stage: Option<&str>) -> Arc<App> {
+        live.stages().get(stage).ok().unwrap()
+    }
+
+    fn who(caller: &Caller, everywhere: bool) -> SourceAdmin<'_> {
+        SourceAdmin { caller, everywhere }
+    }
+
+    fn state(live: &Live, stage: Option<&str>, service: &str) -> String {
+        let status = app(live, stage).oversight.status(&Caller::local());
+        let s = status.services.iter().find(|s| s.id == service).unwrap();
+        format!("{:?}", s.workload.state)
+    }
+
     #[test]
     fn it_is_tried_saved_and_supervises_without_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let live = live(dir.path(), MAIN, false);
         let admin = Caller::remote(&["read", "admin"]);
-        // there is none yet
-        let told = live.deploy_tool(&admin).unwrap();
-        assert_eq!(told["deployTool"], Value::Null);
-        assert_eq!(told["editable"], true);
-        let state = || {
-            let status = live.app().oversight.status(&Caller::local());
-            format!("{:?}", status.services[0].workload.state)
+        let admin = who(&admin, true);
+        let read = || {
+            live.sources()
+                .get(&app(&live, None).sources, "here", &admin)
+                .unwrap()
         };
-        assert_ne!(state(), "Running");
+        // there is none yet
+        assert_eq!(read()["source"], Value::Null);
+        assert_eq!(read()["editable"], true);
+        assert_ne!(state(&live, None, "main/web"), "Running");
 
         let fake = json!({ "adapter": "fake" });
-        assert_eq!(live.test(&fake, &admin).unwrap()["ok"], true);
-        live.save(&fake, &admin, "test").unwrap();
-        assert_eq!(state(), "Running");
-        let file = dir.path().join("tool.yaml");
+        let test = |s: &Value| live.test(&app(&live, None), "here", s, &admin).unwrap();
+        let save = |s: &Value| live.save(&app(&live, None), "here", s, &admin, "test");
+        assert_eq!(
+            (&test(&fake)["ok"], &test(&fake)["services"]),
+            (&json!(true), &json!(2))
+        );
+        save(&fake).unwrap();
+        assert_eq!(state(&live, None, "main/web"), "Running");
+        let file = dir.path().join("here.yaml");
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
                 .ends_with("adapter: fake\n")
         );
 
+        // what isn't of the domain, and what it doesn't have
+        let mapped =
+            json!({ "adapter": "fake", "mapping": { "services": { "web": "x", "other": null } } });
+        let tried = test(&mapped);
+        assert_eq!(tried["missing"], json!(["main/web"]), "{tried}");
+        assert!(tried["notes"][0].as_str().unwrap().contains("other"));
+
         // variables are kept as written
         let docker = json!({ "adapter": "docker", "endpoint": "${NOT_THERE_ENDPOINT:unix:///nope.sock}", "compose": { "project": "${project}" } });
-        live.save(&docker, &admin, "test").unwrap();
-        assert_eq!(live.deploy_tool(&admin).unwrap()["deployTool"], docker);
+        save(&docker).unwrap();
+        assert_eq!(read()["source"], docker);
 
         // what can't be loaded leaves it as it was
         let kept = std::fs::read(&file).unwrap();
         for wrong in [
             json!({ "adapter": "docker" }),
             json!({ "adapter": "docker", "compose": { "project": "${NOT_THERE}" } }),
-            json!({ "adapter": "kubernetes" }),
+            json!({ "adapter": "kubernetes", "colour": "red" }),
             json!({ "adapter": "nope" }),
+            json!({ "adapter": "host", "ssh": { "host": "h", "user": "u", "password": "x" } }),
         ] {
-            let e = live.save(&wrong, &admin, "test").unwrap_err();
+            let e = save(&wrong).unwrap_err();
             assert!(matches!(e, AppError::Invalid(_)), "{wrong}: {e}");
             assert_eq!(std::fs::read(&file).unwrap(), kept);
-            assert_eq!(live.deploy_tool(&admin).unwrap()["deployTool"], docker);
+            assert_eq!(read()["source"], docker);
         }
         // what a variable has isn't told
-        let e = live.test(&docker, &admin).unwrap();
-        assert_eq!(e["ok"], false);
+        assert_eq!(test(&docker)["ok"], false);
         let missing = json!({ "adapter": "docker", "endpoint": "${NOT_THERE}" });
-        let e = live.test(&missing, &admin).unwrap();
+        let e = test(&missing);
         assert!(e["error"].as_str().unwrap().contains("NOT_THERE"), "{e}");
     }
 
     #[test]
     fn only_an_admin_and_only_in_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        let inline = MAIN.replace("{ file: tool.yaml }", "{ adapter: fake }");
+        let inline = MAIN.replace("file: here.yaml", "adapter: fake");
         let of_definition = live(dir.path(), &inline, false);
         let admin = Caller::remote(&["read", "admin"]);
+        let admin = who(&admin, true);
         let fake = json!({ "adapter": "fake" });
-        let told = of_definition.deploy_tool(&admin).unwrap();
-        assert_eq!(
-            (&told["editable"], &told["deployTool"]),
-            (&json!(false), &fake)
-        );
-        assert!(of_definition.save(&fake, &admin, "test").is_err());
+        let served = app(&of_definition, None);
+        let told = of_definition
+            .sources()
+            .get(&served.sources, "here", &admin)
+            .unwrap();
+        assert_eq!((&told["editable"], &told["source"]), (&json!(false), &fake));
         assert!(
-            live(dir.path(), MAIN, true)
-                .save(&fake, &admin, "test")
+            of_definition
+                .save(&served, "here", &fake, &admin, "test")
                 .is_err()
         );
-        let other = Caller::remote(&["read", "control", "layout"]);
+        assert!(matches!(
+            of_definition.sources().get(&served.sources, "nope", &admin),
+            Err(AppError::NotFound(_))
+        ));
+        let fixed = live(dir.path(), MAIN, true);
+        assert!(
+            fixed
+                .save(&app(&fixed, None), "here", &fake, &admin, "test")
+                .is_err()
+        );
+        // `admin` in this stage and not in another
+        let other = Caller::remote(&["read", "admin"]);
+        let other = who(&other, false);
         let live = live(dir.path(), MAIN, false);
-        assert!(live.deploy_tool(&other).is_err());
-        assert!(live.test(&fake, &other).is_err());
-        assert!(live.save(&fake, &other, "test").is_err());
+        let served = app(&live, None);
+        assert!(live.sources().list(&served.sources, &other).is_err());
+        assert!(live.sources().get(&served.sources, "here", &other).is_err());
+        assert!(live.test(&served, "here", &fake, &other).is_err());
+        assert!(live.save(&served, "here", &fake, &other, "test").is_err());
     }
 
     #[test]
-    fn an_error_says_the_variable_and_not_what_it_has() {
-        let used = [("HOST", "10.0.0.1"), ("PORT", "10.0.0.1:2375"), ("N", "1")]
-            .map(|(k, v)| (k.to_owned(), v.to_owned()));
-        let e = hidden(
-            "10.0.0.1:2375 and 10.0.0.1: refused (1)".into(),
-            &used.into(),
-        );
-        assert_eq!(e, "${PORT} and ${HOST}: refused (1)");
+    fn each_stage_is_served_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = live(dir.path(), TWO, false);
+        assert_eq!(state(&live, None, "main/db"), "Running");
+        assert_eq!(state(&live, Some("production"), "main/web"), "Running");
+        let production = app(&live, Some("production"));
+        let status = production.oversight.status(&Caller::local());
+        let db = status.services.iter().find(|s| s.id == "main/db").unwrap();
+        assert!(!db.in_stage && !db.supervised);
+        // what is asked in one isn't asked in the other
+        app(&live, None)
+            .oversight
+            .stop("web", &Caller::local())
+            .unwrap();
+        assert!(production.oversight.desired().stopped.is_empty());
+
+        // one that can't be loaded doesn't stop the others, and says why only to who may know
+        let stages = live.stages();
+        assert_eq!(stages.get(Some("broken")).err().unwrap().0, 503);
+        assert_eq!(stages.get(Some("nope")).err().unwrap().0, 404);
+        let names = |token: &str| {
+            let (_, told) = stages.told(Some(&format!("Bearer {token}")));
+            let all = told["stages"].as_array().cloned().unwrap_or_default();
+            all.iter()
+                .map(|s| s["name"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("d"), ["default", "production"]);
+        assert_eq!(names("p"), ["production"]);
+        assert_eq!(stages.told(None).0, 401);
+        // the credentials of `broken` weren't read: it isn't known whether one may there
+        assert!(!stages.admin(Some("Bearer a")));
+    }
+
+    #[test]
+    fn a_source_is_of_every_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = TWO.replace("    - { name: broken, sources: [nope] }\n", "");
+        let live = live(dir.path(), &text, false);
+        assert!(live.stages().admin(Some("Bearer a")));
+        assert!(!live.stages().admin(Some("Bearer d")));
+        let admin = Caller::remote(&["read", "admin"]);
+        let admin = who(&admin, true);
+        let served = app(&live, None);
+        let told = live
+            .sources()
+            .get(&served.sources, "node1", &admin)
+            .unwrap();
+        assert_eq!(told["stages"], json!(["production"]));
+        // it is wrong in another stage than the one it is asked in
+        let wrong = json!({ "adapter": "nope" });
+        let e = live
+            .save(&served, "node1", &wrong, &admin, "test")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("stage production"), "{e}");
+        assert!(!dir.path().join("node1.yaml").exists());
+        let db = json!({ "adapter": "fake", "mapping": { "services": { "db": "postgresql" } } });
+        live.save(&served, "node1", &db, &admin, "test").unwrap();
+        assert_eq!(state(&live, Some("production"), "main/db"), "Running");
     }
 }

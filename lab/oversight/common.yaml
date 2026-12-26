@@ -110,8 +110,10 @@ domain:
       relations: [{ to: oversight, label: REST }, { to: oversight-ops, label: REST }]
 
 infrastructure:
-  # the containers of this compose project, by their name in compose.yaml. The IDE of oversight tries it and saves it there
-  deployTool: { file: deploy/tool.yaml }
+  # where the services run: the containers of this compose project, by their name in compose.yaml. It is in a file of its own, so
+  # the IDE of oversight can try it and save it
+  sources:
+    - { name: local, file: sources/local.yaml }
   networks:
     - { name: lab, title: { en: The network of the lab, es: La red del laboratorio }, network: "${composeProject}_default" }
   # what each volume is in docker

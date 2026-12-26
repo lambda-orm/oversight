@@ -17,6 +17,7 @@
 //!   (each asked of its own source, in parallel; each series labelled `service`; `errors`: who couldn't answer).
 //! - `GET /v1/hosts/{id}/metrics`, `GET /v1/hosts/{id}/metrics/{preset}?range=SECS&step=SECS`: the same of a host
 //!   (`hostPresets` of the default metrics source; the host's `system.*` metrics, by `host.name` = the host's id).
+//! - `GET /v1/stages`, and all of this of another stage under `/stages/{stage}`, as in `serve`.
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
 //! Permission `telemetry` (§6.3); the credentials are the scenario's `auth`, as for `serve`.
@@ -29,7 +30,8 @@ use serde_json::{Value, json};
 
 use crate::auth::Auth;
 use crate::mcp::{self, Mode, telemetry::TelemetryMcp};
-use crate::serve::{code, decode, is_mcp, listen_on, param, to_json};
+use crate::serve::{code, decode, health_route, is_mcp, listen_on, param, to_json};
+use crate::stages::{self, Broken, Guarded, Stages};
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9481";
 
@@ -45,25 +47,26 @@ pub fn registry() -> TelemetryRegistry {
         .with(Box::new(StoreFactory::influxdb()))
 }
 
-/// Loads the scenario and builds its telemetry sources.
-pub fn build(config: &std::path::Path) -> Option<(Telemetry, Value)> {
-    let loaded = match oversight_config::load(config, &super::options()) {
-        Ok(l) => l,
-        Err(f) => {
-            for e in &f.errors {
-                eprintln!("error: {e}");
-            }
-            return None;
-        }
-    };
-    for w in &loaded.warnings {
-        eprintln!("warning: {w}");
+/// The telemetry of a stage.
+pub struct Ops {
+    pub telemetry: Telemetry,
+    auth: Auth,
+}
+
+impl Guarded for Ops {
+    fn auth(&self) -> &Auth {
+        &self.auth
     }
-    let (telemetry, warnings) = Telemetry::new(&loaded.scenario, &registry());
-    for w in warnings {
-        eprintln!("warning: {w}");
-    }
-    Some((telemetry, loaded.scenario.auth.clone()))
+}
+
+/// Loads a stage and builds its telemetry sources.
+pub fn build(config: &std::path::Path, stage: Option<&str>) -> Result<(Ops, Vec<String>), Broken> {
+    let loaded = oversight_config::load(config, &super::of_stage(stage))?;
+    let mut warnings: Vec<String> = loaded.warnings.iter().map(ToString::to_string).collect();
+    let (telemetry, more) = Telemetry::new(&loaded.scenario, &registry());
+    warnings.extend(more.iter().map(ToString::to_string));
+    let auth = Auth::from(&loaded.scenario.auth).map_err(|e| Broken::from(vec![e]))?;
+    Ok((Ops { telemetry, auth }, warnings))
 }
 
 /// Tries a source of the telemetry: that it doesn't answer is what is told, not an error of the request.
@@ -117,23 +120,29 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return usage(&e),
     };
-    let Some((telemetry, auth)) = build(&config) else {
-        return ExitCode::FAILURE;
-    };
-    let auth = match Auth::from(&auth) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
+    let stages = match Stages::load(&config, |stage| build(&config, Some(&stage.name))) {
+        Ok(stages) => stages,
+        Err(errors) => return super::failed(&errors),
     };
     eprintln!("oversight ops: {} on http://{listen}", config.display());
     listen_on(&listen, move |method, url, authorization, body| {
-        if is_mcp(url) && mode != Mode::Off {
-            let server = TelemetryMcp(&telemetry);
-            return mcp::http(&server, &auth, None, method, authorization, body);
+        let (stage, url) = stages::split(url);
+        let path = url.split('?').next().unwrap_or(url);
+        if path == "/v1/stages" && *method == tiny_http::Method::Get {
+            return stages.told(authorization);
         }
-        route(&telemetry, &auth, method, url, authorization)
+        if stage.is_none() && path.starts_with("/health/") {
+            return health_route(path, method);
+        }
+        let ops = match stages.get(stage.as_deref()) {
+            Ok(ops) => ops,
+            Err(answer) => return answer,
+        };
+        if is_mcp(url) && mode != Mode::Off {
+            let server = TelemetryMcp(&ops.telemetry);
+            return mcp::http(&server, &ops.auth, None, method, authorization, body);
+        }
+        route(&ops.telemetry, &ops.auth, method, url, authorization)
     })
 }
 
@@ -268,7 +277,7 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        build(&path).unwrap().0
+        build(&path, None).ok().unwrap().0.telemetry
     }
 
     #[test]

@@ -117,13 +117,16 @@ fn shells() -> Vec<String> {
     vec!["/bin/bash".into(), "/bin/sh".into()]
 }
 
-/// A platform: its adapter, whether it's the default, and the adapter's own
+/// A platform: its adapter, whether it's the default, the services it has and the adapter's own
 /// keys (its factory checks them).
 #[derive(Debug, Deserialize)]
 pub struct PlatformDoc {
     pub adapter: String,
     #[serde(default)]
     pub default: bool,
+    /// Each one with what the platform calls it (none: its `workload`). Without them, it has the ones it is found with.
+    #[serde(default)]
+    pub services: Option<BTreeMap<String, Option<String>>>,
     #[serde(flatten)]
     pub settings: Map<String, Value>,
 }
