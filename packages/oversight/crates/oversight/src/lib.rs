@@ -89,7 +89,7 @@ pub fn cli() -> ExitCode {
 const PLATFORMS: [&str; 4] = ["docker", "host", "kubernetes", "fake"];
 
 /// The telemetry adapters of §7.3 (A7, A8).
-const TELEMETRY: [&str; 20] = [
+const TELEMETRY: [&str; 29] = [
     "victoriametrics",
     "prometheus",
     "elasticsearch",
@@ -100,6 +100,13 @@ const TELEMETRY: [&str; 20] = [
     "victoriatraces",
     "jaeger",
     "tempo",
+    "quickwit",
+    "greptimedb",
+    "openobserve",
+    "signoz",
+    "alertmanager",
+    "netdata",
+    "zabbix",
     "sentry",
     "zipkin",
     "grafana",
@@ -109,6 +116,8 @@ const TELEMETRY: [&str; 20] = [
     "kibana",
     "opensearch-dashboards",
     "sentry-ui",
+    "openobserve-ui",
+    "signoz-ui",
     "platform",
 ];
 

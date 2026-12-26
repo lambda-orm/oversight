@@ -1,4 +1,4 @@
-//! Traces in a store of rows, a row by span: `opensearch` (`index`, default `ss4o_traces-*`: what the Collector's
+//! Traces in a store of rows, a row by span: `openobserve` (`stream`, default `default`; `organization`), `opensearch` (`index`, default `ss4o_traces-*`: what the Collector's
 //! `opensearch` exporter writes), `elasticsearch` (`index`, default `telemetry-traces`: what the Collector's
 //! exporter writes with `mapping: { mode: none, dedot: false }`) and `influxdb` (`table`, default `spans`: Telegraf's
 //! `opentelemetry` input). A search finds the latest spans of the service and reads the traces they are of. Elasticsearch
@@ -12,7 +12,9 @@ use oversight_application::{
 };
 use serde_json::{Map, Value as Json, json};
 
-use crate::{Entity, Naming, Property, ROW, Source, ago_text, instant, number, text, texts};
+use crate::{
+    Entity, Naming, Property, ROW, Source, ago_text, apart, instant, is_of, number, text, texts,
+};
 
 /// The latest spans a search looks at.
 const LOOKED: u32 = 3000;
@@ -84,6 +86,23 @@ const OPENSEARCH: Columns = Columns {
     attributes: None,
 };
 
+const OPENOBSERVE: Columns = Columns {
+    trace: "trace_id",
+    span: "span_id",
+    parent: "reference_parent_span_id",
+    start: "_timestamp",
+    end: End::Nanos("end_time"),
+    service: "service_name",
+    name: "operation_name",
+    kind: "span_kind",
+    duration: Some("duration"),
+    unit: 1e3,
+    status: "span_status",
+    failed: "'ERROR'",
+    message: "status_message",
+    attributes: None,
+};
+
 const INFLUXDB: Columns = Columns {
     trace: "trace_id",
     span: "span_id",
@@ -130,6 +149,17 @@ impl SpansFactory {
             naming: Naming::Resource,
             table: ("index", "ss4o_traces-*"),
             columns: &OPENSEARCH,
+        }
+    }
+
+    pub fn openobserve() -> Self {
+        Self {
+            adapter: "openobserve",
+            dialect: "OpenObserve",
+            url: "http://openobserve:5080",
+            naming: Naming::Service,
+            table: ("stream", "default"),
+            columns: &OPENOBSERVE,
         }
     }
 
@@ -188,12 +218,6 @@ impl SpansFactory {
             properties.push(Property::new("attributes", "json", column));
             map.push_str(", attributes: p.attributes");
         } else {
-            // as the resource's: `Resource.` goes with `Attributes.`
-            let prefix = if c.service.starts_with('R') {
-                "Attributes"
-            } else {
-                "attributes"
-            };
             let listed = s.get("attributes").and_then(Json::as_array);
             for (i, a) in listed
                 .into_iter()
@@ -202,7 +226,7 @@ impl SpansFactory {
                 .enumerate()
             {
                 let name = format!("a{i}");
-                properties.push(Property::new(&name, "string", &format!("{prefix}.{a}")));
+                properties.push(Property::new(&name, "string", &self.naming.attribute(a)));
                 map.push_str(&format!(", {name}: p.{name}"));
                 attributes.insert(name, a.to_owned());
             }
@@ -274,7 +298,14 @@ impl Spans {
             service: text(row, "service").unwrap_or_default(),
             name: text(row, "name").unwrap_or_default(),
             kind: text(row, "kind")
-                .map(|k| k.trim_start_matches("SPAN_KIND_").to_lowercase())
+                .map(|k| match k.as_str() {
+                    "1" => "internal".to_owned(),
+                    "2" => "server".to_owned(),
+                    "3" => "client".to_owned(),
+                    "4" => "producer".to_owned(),
+                    "5" => "consumer".to_owned(),
+                    k => k.trim_start_matches("SPAN_KIND_").to_lowercase(),
+                })
                 .unwrap_or_default(),
             start_ms,
             duration_ms,
@@ -308,7 +339,12 @@ impl Spans {
 
 impl TraceSource for Spans {
     fn search(&self, q: &TraceQuery) -> AppResult<Vec<TraceSummary>> {
-        let mut identity = self.source.identity(&q.selector);
+        let (selector, rest) = if self.columns.attributes.is_some() {
+            apart(&q.selector)
+        } else {
+            (q.selector.clone(), BTreeMap::new())
+        };
+        let mut identity = self.source.identity(&selector);
         identity
             .data
             .insert("from".into(), json!(ago_text(q.since_secs)));
@@ -328,15 +364,20 @@ impl TraceSource for Spans {
             .min_duration_ms
             .filter(|_| self.columns.duration.is_none());
         let query = format!(
-            "Spans.filter(p => {}).map(p => {{ {} }}).sort(p => desc(p.start)).page(1, {LOOKED})",
+            "Spans.filter(p => {}).map(p => {{ {}{} }}).sort(p => desc(p.start)).page(1, {LOOKED})",
             filter.join(" && "),
             if by_hand.is_some() {
                 "traceId: p.traceId, name: p.name, startText: p.startText, endText: p.endText"
             } else {
                 "traceId: p.traceId, name: p.name"
             },
+            if rest.is_empty() {
+                ""
+            } else {
+                ", attributes: p.attributes"
+            },
         );
-        let rows = self.source.read(&q.selector, &query, identity.data)?;
+        let rows = self.source.read(&selector, &query, identity.data)?;
         // these stores tell upper from lower case: the operation is looked for here
         let operation = q.operation.as_ref().map(|o| o.to_lowercase());
         let mut seen = HashSet::new();
@@ -347,6 +388,7 @@ impl TraceSource for Spans {
                     text(r, "name").is_some_and(|n| n.to_lowercase().contains(o.as_str()))
                 })
             })
+            .filter(|r| is_of(r, "attributes", &rest))
             .filter(|r| by_hand.is_none_or(|ms| self.span(r).duration_ms >= ms as f64))
             .filter_map(|r| text(r, "traceId"))
             .filter(|id| seen.insert(id.clone()))

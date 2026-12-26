@@ -568,24 +568,33 @@ impl oversight_application::TelemetryFactory for TwoTracesFactory {
     }
 }
 
-#[test]
-fn the_traces_of_several_services_are_told_once_with_who_calls_whom() {
+/// `web`, `db` and `other`, with this observability.
+fn web_and_db(observability: &str) -> (oversight_config::Scenario, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("scenario.yaml");
     std::fs::write(
         &file,
-        "version: 1
-instance: { name: t, site: main }
-domain: { services: [{ name: web }, { name: db }, { name: other }] }
+        format!(
+            "version: 1
+instance: {{ name: t, site: main }}
+domain: {{ services: [{{ name: web }}, {{ name: db }}, {{ name: other }}] }}
 infrastructure:
-  sources: [{ name: one, adapter: fake }]
-  observability: { traces: { adapter: tempo } }
-",
+  sources: [{{ name: one, adapter: fake }}]
+  observability: {{ {observability} }}
+"
+        ),
     )
     .unwrap();
-    let sc = oversight_config::load_with(&file, &oversight_config::Options::default(), &|_| None)
+    let options = oversight_config::Options::default();
+    let sc = oversight_config::load_with(&file, &options, &|_| None)
         .unwrap()
         .scenario;
+    (sc, dir)
+}
+
+#[test]
+fn the_traces_of_several_services_are_told_once_with_who_calls_whom() {
+    let (sc, _dir) = web_and_db("traces: { adapter: tempo }");
     let registry =
         oversight_application::TelemetryRegistry::default().with(Box::new(TwoTracesFactory));
     let (telemetry, _) = oversight_application::Telemetry::new(&sc, &registry);
@@ -614,4 +623,82 @@ infrastructure:
         of(true, &Caller::remote(&["read"])),
         Err(AppError::Forbidden(_))
     ));
+}
+
+struct Firing;
+impl oversight_application::AlertSource for Firing {
+    fn alerts(&self) -> oversight_application::AppResult<Vec<oversight_application::Fired>> {
+        let fired = |name: &str, severity: &str, silenced, label: (&str, &str)| {
+            oversight_application::Fired {
+                name: name.into(),
+                severity: Some(severity.into()),
+                silenced,
+                labels: [(label.0.to_owned(), label.1.to_owned())].into(),
+                ..Default::default()
+            }
+        };
+        Ok(vec![
+            fired("quiet", "critical", true, ("service_name", "db")),
+            fired("disk", "warning", false, ("instance", "h1:9100")),
+            fired("errors", "page", false, ("job", "shop/web")),
+        ])
+    }
+}
+struct Down;
+impl oversight_application::AlertSource for Down {
+    fn alerts(&self) -> oversight_application::AppResult<Vec<oversight_application::Fired>> {
+        Err(AppError::Platform("refused".into()))
+    }
+}
+struct AlertsFactory;
+impl oversight_application::TelemetryFactory for AlertsFactory {
+    fn adapter(&self) -> &'static str {
+        "alertmanager"
+    }
+    fn alerts(
+        &self,
+        name: &str,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<Result<Box<dyn oversight_application::AlertSource>, String>> {
+        Some(Ok(if name == "down" {
+            Box::new(Down)
+        } else {
+            Box::new(Firing)
+        }))
+    }
+}
+
+#[test]
+fn the_alerts_are_of_a_service_the_most_serious_first() {
+    let (sc, _dir) = web_and_db("alerts: { adapter: alertmanager }");
+    let mut sc = sc;
+    sc.observability["alerts"]["down"] = serde_json::json!({ "adapter": "alertmanager" });
+    let registry =
+        oversight_application::TelemetryRegistry::default().with(Box::new(AlertsFactory));
+    let (telemetry, warnings) = oversight_application::Telemetry::new(&sc, &registry);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let all = telemetry.alerts(None, &Caller::local()).unwrap();
+    let told: Vec<_> = all
+        .alerts
+        .iter()
+        .map(|a| {
+            (
+                a.fired.name.as_str(),
+                a.service_id.as_deref(),
+                a.host.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("errors", Some("main/web"), None),
+            ("disk", None, Some("h1")),
+            ("quiet", Some("main/db"), None)
+        ]
+    );
+    assert_eq!(all.errors.keys().collect::<Vec<_>>(), ["down"]);
+    let of_web = telemetry.alerts(Some(&["web".to_owned()]), &Caller::local());
+    assert_eq!(of_web.unwrap().alerts.len(), 1);
+    assert!(telemetry.alerts(None, &Caller::remote(&["read"])).is_err());
 }

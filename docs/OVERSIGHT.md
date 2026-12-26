@@ -479,7 +479,7 @@ layout:                            # how it is drawn (§12)
 
 ### 7.1 Sources
 
-`observability` has a map per **signal** (`metrics`, `logs`, `traces`, `errors`), plus `ui` and `presets`. Each entry is an
+`observability` has a map per **signal** (`metrics`, `logs`, `traces`, `errors`, `alerts`), plus `ui` and `presets`. Each entry is an
 adapter with its connection.
 
 - **Connection:** `url`, `headers` (credentials through `${…}`), `timeout`, limits and the adapter's own keys.
@@ -541,12 +541,14 @@ in the backends.
 | metrics | `influxdb` (v3 SQL/InfluxQL, v2 Flux) | TIG |
 | logs | `victorialogs`, `loki`, `elasticsearch`, `opensearch`, `influxdb` | Victoria, LGTM, ELK, TIG |
 | traces | `victoriatraces`, `jaeger`, `tempo`, `elasticsearch`, `opensearch`, `sentry`, `zipkin` | Victoria, LGTM, ELK, Sentry |
+| metrics, of hosts | `netdata` (also of containers), `zabbix` | Netdata, Zabbix |
+| alerts | `alertmanager` (Alertmanager, Grafana, Mimir), `signoz`, `netdata`, `zabbix` | next to any |
 | errors | `sentry` (`flavor: sentry \| glitchtip`) | Sentry / GlitchTip |
 | ui | `grafana`, `vmui`, `victorialogs-ui`, `jaeger-ui`, `kibana`, `opensearch-dashboards`, `sentry-ui` | — |
 | logs, stats (platform) | from the daemon (`docker logs`, `pods/log`, stats) | all |
 
-Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo`, `victoriatraces`, `elasticsearch`, `opensearch` and `influxdb` (v3; the
-three signals each), **by λORM** (crate
+Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo`, `victoriatraces`, `elasticsearch`, `opensearch`, `influxdb` (v3; the
+three signals each), `openobserve` (logs and traces), `quickwit` and `greptimedb` (logs), **by λORM** (crate
 `oversight-telemetry-lambdaorm`): one domain and one query for every backend, whose dialect writes PromQL, LogQL, TraceQL or
 LogsQL. Elasticsearch and SQL too. Values are parameters, never text of a query. `victoriatraces` doesn't give the spans of the last 30 seconds (its
 `-search.latencyOffset`), and VictoriaMetrics needs `-opentelemetry.usePrometheusNaming` for the names of `entities`. `elasticsearch` reads what the
@@ -554,7 +556,7 @@ Collector's `elasticsearch` exporter writes, and `influxdb`, what Telegraf's `op
 set is in its fragment, and `lab/stacks/elk` and `lab/stacks/tig` have it working. A search of traces there looks at the
 service's latest 3000 spans.
 
-**`jaeger`** (crate `oversight-telemetry-jaeger`) isn't by λORM: it is an API without a language. It speaks its two forms, the classic one
+**`jaeger`** (crate `oversight-telemetry-rest`) isn't by λORM: it is an API without a language. It speaks its two forms, the classic one
 (`/api/traces`) and v3, the only one Jaeger 2 searches with, and finds out which one there is. By it are read the traces of:
 
 | Store | `url` |
@@ -563,9 +565,29 @@ service's latest 3000 spans.
 | GreptimeDB | `http://greptimedb:4000/v1/jaeger` |
 | Quickwit | `http://quickwit:7280/api/v1/<index>/jaeger` |
 
-`opensearch` reads what the Collector's `opensearch` exporter writes, once OpenSearch has the pipeline of `fragments/setup/opensearch`: that
-exporter leaves the service inside of an object, and λORM reads columns. That exporter writes no metrics: they are of another store. **GreptimeDB** has its metrics by
-`prometheus` (`/v1/prometheus`); its logs aren't read yet. What the rest of the tools need is in [OBSERVABILITY_ADAPTERS.md](OBSERVABILITY_ADAPTERS.md).
+Four stores speak several APIs, and a stack takes each signal by its own (`fragments/stacks`):
+
+| Store | Metrics | Logs | Traces |
+|---|---|---|---|
+| OpenObserve | `prometheus` (`/api/<org>/prometheus`) | `openobserve` | `openobserve` |
+| GreptimeDB | `prometheus` (`/v1/prometheus`) | `greptimedb` | `jaeger` |
+| Quickwit | it has none | `quickwit` | `jaeger` |
+| SigNoz | `prometheus` (`/prometheus`) | `signoz` | `signoz` |
+
+`opensearch` reads what the Collector's `opensearch` exporter writes, that has no metrics: they are of another store. In the logs of Quickwit a text is looked
+for by whole words. What the rest of the tools need is in [OBSERVABILITY_ADAPTERS.md](OBSERVABILITY_ADAPTERS.md).
+
+**`signoz`** (the same crate) reads logs and traces by its API v5. What is looked for goes in the variables of its query, never in the text of its filter. A search of
+traces looks at the service's latest 3000 spans.
+
+**`netdata`** and **`zabbix`** (the same crate) know of hosts. Their metrics are always called the same, so their presets are in the adapter, not in a mapping.
+
+- **`netdata`** has the eight presets of a host and, of a service, the four of its container: `container` says how it is called
+  (`shop-{service.name}-*`; by default, as the service). One of a host or a parent with many: `host.name` is the node. The ones of Kubernetes
+  aren't read.
+- **`zabbix`** has, of a host, `cpu`, `load`, `memory`, `memoryUsed`, `swap`, `filesystem` and `network`, by the keys of the items of its templates for the
+  agent (Linux); its templates don't say the bytes of the disks. The host is found by its technical or its visible name. Of a day before, it answers by the hour, by
+  the trends. By service it has no metrics.
 
 Families with the same API share code:
 - `prometheus` / `victoriametrics`;
@@ -602,6 +624,24 @@ The adapters only speak each backend's HTTP API: they do not link or distribute 
 
 Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit, uPlot — §12), except JointJS
 (MPL-2.0, copyleft per file), used unmodified, and λORM (ELv2, as oversight).
+
+### 7.6 Alerts
+
+`GET /v1/alerts` of `oversight-ops` has the alerts **that fire now** in every source of `alerts`; with `?services=a,b`, only the ones of those services.
+oversight reads them: the rules, the silences and who is told stay in each tool.
+
+- **Of which service** one is, by its labels: `service.name` or `service_name`, the identity of its telemetry (§7.2); if not, `service`, `job`,
+  `container`, `app` or `deployment`, when it is a name the service has. One that is of none is told too, without `serviceId`, with its `host` if it says it.
+- **`level`** is `critical`, `warning` or `info`, whatever its tool calls it (`severity`). What isn't known is a `warning`.
+- The most serious come first, and the silenced ones last.
+- A source that can't be read is in `errors`, with the reason: that nothing fires and that it isn't known aren't the same.
+
+| Adapter | `url` | The service of an alert |
+|---|---|---|
+| `alertmanager` | `http://alertmanager:9093`; Grafana, `http://grafana:3000/api/alertmanager/grafana` | the labels of the rule |
+| `netdata` | `http://netdata:19999` | the container of the chart, by `container` |
+| `signoz` | `http://signoz:8080` | the labels of the rule |
+| `zabbix` | `http://zabbix-web:8080` | the tag `service.name` or `service` of the trigger |
 
 ## 8. Platforms
 
@@ -889,7 +929,7 @@ portal**, whatever its framework.
     `{ x, y, w, h?, direction: horizontal | vertical }`; `h` only to give it more height than its services need);
   - `<ov-nodes>`: list and cards, search and filters by layer, site, tags and state;
   - `<ov-node>`: detail with state, instances, ports, endpoints, links, dependencies and actions;
-  - `<ov-logs>`, `<ov-metrics>`, `<ov-traces>`, `<ov-errors>`;
+  - `<ov-logs>`, `<ov-metrics>`, `<ov-traces>`, `<ov-alerts>`, `<ov-errors>`;
   - `<ov-hosts>`, `<ov-host>`: hosts or nodes, their resources and their instances (§6.6);
   - `<ov-access>`: shows the port-forward and console commands to copy.
 - **Integration with the portal** through properties, without coupling to it:

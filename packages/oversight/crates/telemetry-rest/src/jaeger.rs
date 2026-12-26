@@ -4,8 +4,6 @@
 //!
 //! There are two forms of it: the classic one (`/api/traces`), and v3 (`/api/v3/traces`), the only one Jaeger 2 searches
 //! with. The first answer says which one there is.
-//!
-//! The keys of its block: `url` (default `http://jaeger:16686`), `headers` (an empty value is left out) and `timeout` (default 10 s).
 mod read;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +14,7 @@ use oversight_application::{
 };
 use serde_json::{Map, Value};
 
+use crate::rest::Rest;
 use read::{Found, Traces};
 
 /// The API doesn't say the latest first: how many traces are asked for, by each one wanted, and at the least and the most.
@@ -23,7 +22,6 @@ const LOOKED: (u32, u32, u32) = (5, 200, 1000);
 /// How many traces are read whole at once.
 const AT_ONCE: usize = 8;
 
-#[derive(Default)]
 pub struct JaegerFactory;
 
 impl TelemetryFactory for JaegerFactory {
@@ -36,15 +34,17 @@ impl TelemetryFactory for JaegerFactory {
         name: &str,
         s: &Map<String, Value>,
     ) -> Option<Result<Box<dyn TraceSource>, String>> {
-        Some(Jaeger::from(name, s).map(|j| Box::new(j) as Box<dyn TraceSource>))
+        let rest = Rest::from(name, s, "http://jaeger:16686", &[]);
+        let jaeger = rest.map(|rest| Jaeger {
+            rest,
+            v3: AtomicBool::new(false),
+        });
+        Some(jaeger.map(|j| Box::new(j) as Box<dyn TraceSource>))
     }
 }
 
 struct Jaeger {
-    name: String,
-    url: String,
-    headers: Vec<(String, String)>,
-    agent: ureq::Agent,
+    rest: Rest,
     /// It only has v3.
     v3: AtomicBool,
 }
@@ -58,75 +58,17 @@ enum Answer {
 }
 
 impl Jaeger {
-    fn from(name: &str, s: &Map<String, Value>) -> Result<Self, String> {
-        for key in s.keys() {
-            if !["adapter", "url", "headers", "timeout", "default"].contains(&key.as_str()) {
-                return Err(format!("`{key}`: it has url, headers and timeout"));
-            }
-        }
-        let url = s
-            .get("url")
-            .and_then(Value::as_str)
-            .unwrap_or("http://jaeger:16686");
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err(format!("url `{url}`: http://host:port"));
-        }
-        let timeout = match s.get("timeout") {
-            None => Duration::from_secs(10),
-            Some(v) => oversight_application::duration(v)
-                .ok_or_else(|| format!("timeout `{v}`: 10s, 1m"))?,
-        };
-        let headers = s
-            .get("headers")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-            .filter(|(_, v)| !v.is_empty())
-            .collect();
-        Ok(Self {
-            name: name.to_owned(),
-            url: url.trim_end_matches('/').to_owned(),
-            headers,
-            agent: ureq::Agent::config_builder()
-                .timeout_global(Some(timeout))
-                .http_status_as_error(false)
-                .build()
-                .into(),
-            v3: AtomicBool::new(false),
-        })
-    }
-
-    fn failed(&self, why: &str) -> AppError {
-        let why: String = why.chars().take(300).collect();
-        AppError::Platform(format!("{}: {}", self.name, why.trim()))
-    }
-
     fn get(&self, path: &str, query: &[(&str, String)]) -> AppResult<Answer> {
-        let mut request = self.agent.get(format!("{}{path}", self.url));
-        for (k, v) in &self.headers {
-            request = request.header(k, v);
-        }
-        for (k, v) in query {
-            request = request.query(k, v);
-        }
-        let mut answer = request.call().map_err(|e| self.failed(&e.to_string()))?;
-        let status = answer.status().as_u16();
-        let body = answer
-            .body_mut()
-            .with_config()
-            .limit(256 << 20)
-            .read_to_string()
-            .map_err(|e| self.failed(&e.to_string()))?;
+        let answer = self.rest.get(path, query)?;
         // v3 may answer in several parts
-        let parts: Result<Vec<Value>, _> = serde_json::Deserializer::from_str(&body)
+        let parts: Result<Vec<Value>, _> = serde_json::Deserializer::from_str(&answer.body)
             .into_iter()
             .collect();
-        match (status, parts) {
+        match (answer.status, parts) {
             (200, Ok(parts)) => Ok(Answer::Json(parts)),
             (404, Ok(parts)) if parts.iter().any(Value::is_object) => Ok(Answer::None),
             (404, _) => Ok(Answer::NoPath),
-            _ => Err(self.failed(&format!("{status} {body}"))),
+            (status, _) => Err(self.rest.failed(&format!("{status} {}", answer.body))),
         }
     }
 
@@ -152,9 +94,9 @@ impl Jaeger {
                 Ok(Some(read::otlp(parts.iter())))
             }
             Answer::None => Ok(None),
-            Answer::NoPath => {
-                Err(self.failed("it isn't the API of Jaeger: no /api/traces nor /api/v3/traces"))
-            }
+            Answer::NoPath => Err(self
+                .rest
+                .failed("it isn't the API of Jaeger: no /api/traces nor /api/v3/traces")),
         }
     }
 

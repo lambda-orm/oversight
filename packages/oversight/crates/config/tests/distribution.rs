@@ -26,11 +26,15 @@ fn env(name: &str) -> Option<String> {
         .then(|| "secret".to_owned())
 }
 
-pub const TELEMETRY: [&str; 20] = [
+pub const TELEMETRY: [&str; 29] = [
     "victoriametrics",
     "prometheus",
     "elasticsearch",
     "opensearch",
+    "openobserve",
+    "openobserve-ui",
+    "quickwit",
+    "greptimedb",
     "influxdb",
     "victorialogs",
     "loki",
@@ -46,6 +50,11 @@ pub const TELEMETRY: [&str; 20] = [
     "kibana",
     "opensearch-dashboards",
     "sentry-ui",
+    "alertmanager",
+    "netdata",
+    "zabbix",
+    "signoz",
+    "signoz-ui",
     "platform",
 ];
 
@@ -113,7 +122,34 @@ fn every_combination_loads() {
             }
         }
     }
-    assert_eq!(n, 3 * 8 * 3);
+    assert_eq!(n, 3 * 13 * 3);
+}
+
+/// The alerts go next to any stack, and leave its signals as they are.
+#[test]
+fn the_alerts_go_next_to_a_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    for alerts in names("alerts") {
+        let file = dir.path().join(&alerts);
+        let catalog = root().join("examples/shop/catalog.yaml");
+        std::fs::write(
+            &file,
+            format!(
+                "version: 1\ninclude: [platforms/docker-compose.yaml, stacks/victoria.yaml, alerts/{alerts}, {}]\n\
+                 vars: {{ composeProject: demo }}\ninstance: {{ name: t, site: main }}\n",
+                catalog.display()
+            ),
+        )
+        .unwrap();
+        let obs = check(&file).scenario.observability;
+        let adapters = |signal: &str| -> Vec<String> {
+            let of = obs[signal].as_object().unwrap().values();
+            of.map(|s| s["adapter"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(adapters("metrics"), ["victoriametrics"], "{alerts}");
+        assert_eq!(adapters("alerts").len(), 1, "{alerts}");
+    }
 }
 
 #[test]
@@ -138,7 +174,7 @@ fn every_platform_and_stack_scenario_loads() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     scenarios.sort();
-    assert_eq!(scenarios.len(), 2 * 8, "{scenarios:?}");
+    assert_eq!(scenarios.len(), 2 * 13, "{scenarios:?}");
     for f in scenarios {
         let loaded = check(&root().join("examples/scenarios").join(&f));
         let c = &loaded.scenario.catalog;

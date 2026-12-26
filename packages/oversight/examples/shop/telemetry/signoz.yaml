@@ -1,0 +1,16 @@
+# The services of the SigNoz stack, next to the shop: its Collector, ClickHouse, where everything is, and SigNoz.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  signoz-otel-collector:
+    description: { en: Receives OTLP and writes to ClickHouse, es: Recibe OTLP y escribe en ClickHouse }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    relations: [{ to: clickhouse, kind: writes, required: true }]
+  clickhouse: { description: "Metrics, logs and traces", group: observability, protected: true, ports: { 9000: { name: native, protocol: tcp } } }
+  signoz:
+    description: { en: "Its page, its API and its alerts", es: "Su página, su API y sus alertas" }
+    group: observability
+    ports: { 8080: { name: http, protocol: http } }
+    relations: [{ to: clickhouse, kind: reads, required: true }]

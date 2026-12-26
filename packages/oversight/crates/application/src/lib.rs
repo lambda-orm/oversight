@@ -1,6 +1,7 @@
 //! Oversight's use cases over its ports (docs/OVERSIGHT.md §9):
 //! status of what is supervised, control, scale, desired state and its
 //! reconciliation, hosts. No transport, no adapter: those plug in.
+pub mod alerts;
 pub mod desired;
 pub mod error;
 pub mod layouts;
@@ -12,6 +13,7 @@ pub mod telemetry;
 pub mod traces;
 pub mod views;
 
+pub use alerts::{Alert, Alerts, Level};
 pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
 pub use error::{AppError, AppResult};
 pub use layouts::{
@@ -21,11 +23,11 @@ pub use oversight::{
     Action, AllStats, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,
 };
 pub use ports::{
-    Devices, HEALTH, Host, HostDevices, HostReader, Instance, InstanceStats, LogLine, LogQuery,
-    LogReader, LogSource, MetricModel, MetricQuery, MetricSource, NetworkAddress, Platform,
-    PlatformFactory, PlatformSnapshot, Reached, Scaler, Selector, Series, ServiceRef, Span,
-    StateStore, StatsReader, TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource,
-    TraceSummary, Workload, WorkloadControl, WorkloadReader, duration,
+    AlertSource, Devices, Fired, HEALTH, Host, HostDevices, HostReader, Instance, InstanceStats,
+    LogLine, LogQuery, LogReader, LogSource, MetricModel, MetricQuery, MetricSource,
+    NetworkAddress, Platform, PlatformFactory, PlatformSnapshot, Reached, Scaler, Selector, Series,
+    ServiceRef, Span, StateStore, StatsReader, TelemetryFactory, TelemetryLog, Trace, TraceQuery,
+    TraceSource, TraceSummary, Workload, WorkloadControl, WorkloadReader, duration,
 };
 pub use sources::{
     PlatformProbe, SourceAdmin, SourceFiles, Sources, StageSources, Supervision, Variables,

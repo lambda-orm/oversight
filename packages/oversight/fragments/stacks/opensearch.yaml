@@ -1,6 +1,5 @@
 # OpenSearch + OpenSearch Dashboards for the logs and the traces, as the Collector's `opensearch` exporter writes them, and
-# Prometheus for the metrics, that this exporter doesn't write (§7). Before the first document, OpenSearch needs the pipeline and the
-# template of ../setup/opensearch (fragments/README.md). Apache-2.0.
+# Prometheus for the metrics, that this exporter doesn't write (§7). Apache-2.0.
 include: [mappings/otel.yaml]
 infrastructure:
   observability:

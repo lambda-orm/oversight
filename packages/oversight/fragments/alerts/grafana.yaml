@@ -1,0 +1,9 @@
+# The alerts that fire in Grafana, its own rules', by its API of Alertmanager (§7.6). Next to any stack. The credential is `Bearer <token>` of a service
+# account that can view. AGPL-3.0: oversight only calls its API.
+infrastructure:
+  observability:
+    alerts:
+      adapter: alertmanager
+      url: ${grafanaUrl:http://grafana:3000}/api/alertmanager/grafana
+      headers: { Authorization: "${grafanaAuthorization:}" }
+      timeout: 5s

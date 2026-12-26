@@ -1,0 +1,11 @@
+# The services of the OpenObserve stack, next to the shop: an OpenTelemetry Collector and OpenObserve.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  otel-collector:
+    description: { en: Receives OTLP and writes to the stores, es: Recibe OTLP y escribe en los stores }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    relations: [{ to: openobserve, kind: writes, required: true }]
+  openobserve: { description: "Metrics, logs and traces", group: observability, protected: true, ports: { 5080: { name: http, protocol: http } } }

@@ -1,5 +1,10 @@
 # Changelog
 
+### Unreleased
+
+- **The alerts that fire now**, in a tab of the services and of each view, and in the one of each service: of Alertmanager, Grafana, SigNoz, Netdata or
+  Zabbix. A button to try each store of alerts. It needs oversight 0.9.0.
+
 ### 0.5.0 (2026-12-26)
 
 - oversight-ui 0.7.0. It needs oversight 0.8.0 for the stages, the sources and the traces between services.

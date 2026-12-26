@@ -1,0 +1,12 @@
+# The services of the Quickwit stack, next to the shop: an OpenTelemetry Collector, Quickwit, and Prometheus for the metrics.
+layers:
+  observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
+
+services:
+  otel-collector:
+    description: { en: Receives OTLP and writes to the stores, es: Recibe OTLP y escribe en los stores }
+    group: observability
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    relations: [{ to: quickwit, kind: writes, required: true }, { to: prometheus, kind: writes }]
+  quickwit: { description: "Logs and traces", group: observability, protected: true, ports: { 7280: { name: http, protocol: http } } }
+  prometheus: { description: Metrics, group: observability, ports: { 9090: { name: http, protocol: http } } }

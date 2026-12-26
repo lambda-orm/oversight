@@ -46,7 +46,7 @@ pub const PERMISSIONS: [&str; 8] = [
 ];
 
 /// What the telemetry is about. The last two: a tracker of errors, and where the links to the dashboards go.
-const SIGNALS: [&str; 5] = ["logs", "metrics", "traces", "errors", "ui"];
+const SIGNALS: [&str; 6] = ["logs", "metrics", "traces", "errors", "alerts", "ui"];
 
 const SECTIONS: [&str; 19] = [
     "version",

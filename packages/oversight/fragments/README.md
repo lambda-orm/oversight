@@ -22,12 +22,20 @@ They are looked up next to the scenario and, if not there, in `instance.fragment
 | `stacks/elk.yaml` | `elasticsearchUrl`, `kibanaUrl`, `elasticsearchUser` (empty) | `elasticsearchPassword` or `elasticsearchApiKey` (empty) |
 | `stacks/opensearch.yaml` | `opensearchUrl`, `prometheusUrl`, `dashboardsUrl`, `opensearchUser` (empty) | `opensearchPassword` (empty) |
 | `stacks/greptimedb.yaml` | `greptimedbUrl` | `greptimedbAuthorization` (empty: `Basic …`) |
+| `stacks/openobserve.yaml` | `openobserveUrl`, `openobserveOrg` (`default`) | `openobserveAuthorization` (`Basic …`) |
+| `stacks/quickwit.yaml` | `quickwitUrl`, `prometheusUrl`, `quickwitLogs`, `quickwitTraces` (its indexes) | — |
+| `stacks/signoz.yaml` | `signozUrl` | `signozApiKey` (empty) |
+| `stacks/netdata.yaml` | `netdataUrl`, `netdataBefore`, `netdataAfter` (empty: what the name of a container has besides its service's: `shop-`, `-*`) | `netdataAuthorization` (empty) |
+| `stacks/zabbix.yaml` | `zabbixUrl` | `zabbixAuthorization` (`Bearer …`) |
+| `alerts/alertmanager.yaml` | `alertmanagerUrl` | `alertmanagerAuthorization` (empty) |
+| `alerts/grafana.yaml` | `grafanaUrl` | `grafanaAuthorization` (`Bearer …`) |
+| `alerts/netdata.yaml`, `alerts/zabbix.yaml` | as their stack | as their stack |
 | `stacks/tig.yaml` | `influxdbUrl`, `influxdbDatabase` (`telemetry`), `grafanaUrl` | `influxdbToken` (empty) |
 | `stacks/sentry.yaml` | `sentryUrl`, `sentryOrg` | `SENTRY_TOKEN` |
 | `stacks/glitchtip.yaml` | `glitchtipUrl`, `glitchtipOrg` | `GLITCHTIP_TOKEN` |
 
 A platform is one of `infrastructure.sources` and a stack the `infrastructure.observability` of docs/OVERSIGHT.md §4.9: `logs`,
-`metrics`, `traces` (and `errors`, and `ui` for the links). A scenario that includes one changes a part of it by saying only that
+`metrics`, `traces` (and `alerts`, `errors`, and `ui` for the links). One of `alerts/` goes next to any stack. A scenario that includes one changes a part of it by saying only that
 part (`observability: { logs: { url: … } }`); with another `adapter`, that signal is all its own. Without `logs`, the ones of
 the platform are shown. `mappings/otel.yaml` has the names of the metrics that `victoria` and `lgtm` share: it is included by them.
 
@@ -38,16 +46,6 @@ backend. In `lgtm` and `victoria` the presets are λORM queries over `entities`,
 stacks without an adapter yet, the backend's language with `{{filter}}` (KQL, SQL) and `{{window}}`.
 
 ## What a store needs before
-
-**OpenSearch**, once, before the first document (`setup/opensearch`): a pipeline that also writes what is inside of `resource`, `attributes`,
-`status` and `severity` as columns, and gives each span its time; and the template that uses it. The document keeps what it had.
-
-```bash
-curl -XPUT $OPENSEARCH/_ingest/pipeline/oversight -H 'content-type: application/json' -d @setup/opensearch/pipeline.json
-curl -XPUT $OPENSEARCH/_index_template/oversight  -H 'content-type: application/json' -d @setup/opensearch/template.json
-```
-
-An index there was before isn't changed: it is seen from its next one on.
 
 **GreptimeDB**, in the headers of the Collector's exporters:
 

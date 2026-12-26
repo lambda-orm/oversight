@@ -735,9 +735,7 @@ dependencies = [
 
 [[package]]
 name = "expr3"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3499cf85615a7a660c3c3e7b3634a908969a1792a38eb0eec5698d31c2b0703"
+version = "0.3.3"
 dependencies = [
  "fastrand",
  "foldhash",
@@ -996,9 +994,7 @@ dependencies = [
 
 [[package]]
 name = "h3lp"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04798c5e5aff5337de09d6e14810671f8d970a0ef3ebcf048f3b48254f346a2f"
+version = "0.3.3"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.2",
@@ -1484,9 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "lambdaorm"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "869e4045890ffc1f9585b52aeec6d556b3ef9822aefdbb7212bb642b7dbd0015"
+version = "0.3.3"
 dependencies = [
  "aes 0.8.4",
  "cbc 0.1.2",
@@ -1522,9 +1516,7 @@ dependencies = [
 
 [[package]]
 name = "lambdaorm-base"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "637c62b06d1765029527bad7888f428aeac5057badfe7a15638d6ac819f267b1"
+version = "0.3.3"
 dependencies = [
  "expr3",
  "foldhash",
@@ -1730,8 +1722,8 @@ dependencies = [
  "oversight-platform-fake",
  "oversight-platform-host",
  "oversight-platform-kubernetes",
- "oversight-telemetry-jaeger",
  "oversight-telemetry-lambdaorm",
+ "oversight-telemetry-rest",
  "serde",
  "serde_json",
  "signal-hook",
@@ -1837,16 +1829,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oversight-telemetry-jaeger"
-version = "0.8.0"
-dependencies = [
- "jiff",
- "oversight-application",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "oversight-telemetry-lambdaorm"
 version = "0.8.0"
 dependencies = [
@@ -1860,6 +1842,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "oversight-telemetry-rest"
+version = "0.8.0"
+dependencies = [
+ "jiff",
+ "oversight-application",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -3369,9 +3361,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "typ3s"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc077b8144f5fd380601ba613cfeb7094637d0076684f5a69fd2046dcca32679"
+version = "0.3.3"
 dependencies = [
  "foldhash",
  "h3lp",

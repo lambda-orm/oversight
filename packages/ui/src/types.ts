@@ -160,6 +160,34 @@ export interface TelemetrySources {
 	defaultMetrics?: string | null
 	traces?: string[]
 	defaultTraces?: string | null
+	/** oversight-ops 0.9.0 */
+	alerts?: string[]
+}
+
+/** An alert that fires now (GET /v1/alerts of oversight-ops 0.9.0) */
+export interface Alert {
+	id: string
+	name: string
+	level: 'critical' | 'warning' | 'info'
+	/** As its tool calls it */
+	severity?: string | null
+	silenced: boolean
+	/** RFC 3339 */
+	since: string
+	summary?: string | null
+	url?: string | null
+	/** The tool it comes from */
+	source: string
+	/** The service of the domain it is of, if it is known */
+	serviceId?: string | null
+	host?: string | null
+	labels: Record<string, string>
+}
+
+export interface Alerts {
+	alerts: Alert[]
+	/** The tools that couldn't be read, and why */
+	errors: Record<string, string>
 }
 
 /** One trace of a search (GET /v1/services/{id}/traces of oversight-ops) */
@@ -325,9 +353,9 @@ export interface SourceTest {
 	notes: string[]
 }
 
-/** Where a signal is read from: `logs`, `metrics`, `traces`, `errors`, or `ui` (where the links go) */
+/** Where a signal is read from: `logs`, `metrics`, `traces`, `errors`, `alerts`, or `ui` (where the links go) */
 export interface SignalInfo {
-	signal: 'logs' | 'metrics' | 'traces' | 'errors' | 'ui'
+	signal: 'logs' | 'metrics' | 'traces' | 'errors' | 'alerts' | 'ui'
 	name: string
 	adapter: string
 	/** Only to who may read the telemetry */

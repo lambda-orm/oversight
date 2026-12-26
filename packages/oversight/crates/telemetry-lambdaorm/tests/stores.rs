@@ -7,9 +7,11 @@ mod fragments;
 use std::collections::BTreeMap;
 
 use oversight_application::{
-    LogQuery, MetricModel, MetricQuery, Selector, TelemetryFactory, TraceQuery,
+    LogQuery, MetricModel, MetricQuery, MetricSource, Selector, TelemetryFactory, TraceQuery,
 };
-use oversight_telemetry_lambdaorm::{MetricsFactory, StoreFactory};
+use oversight_telemetry_lambdaorm::{
+    LogsFactory, MetricsFactory, OpenObserveFactory, StoreFactory,
+};
 use serde_json::{Map, Value, json};
 
 fn stack(name: &str, url: &str) -> (Value, MetricModel) {
@@ -19,6 +21,9 @@ fn stack(name: &str, url: &str) -> (Value, MetricModel) {
             "influxdbUrl",
             "opensearchUrl",
             "greptimedbUrl",
+            "quickwitUrl",
+            "openobserveUrl",
+            "signozUrl",
         ]
         .contains(&var)
         .then(|| url.to_owned())
@@ -157,7 +162,12 @@ fn the_stores_answer() {
     }
 }
 
-fn logs_and_traces(name: &str, adapter: &str, v: &Value, factory: &StoreFactory) {
+fn logs_and_traces(name: &str, adapter: &str, v: &Value, factory: &dyn TelemetryFactory) {
+    logs(name, adapter, v, factory);
+    traces(name, adapter, v, factory);
+}
+
+fn logs(name: &str, adapter: &str, v: &Value, factory: &dyn TelemetryFactory) {
     let l = factory.logs("l", &of(v, "logs", adapter)).unwrap().unwrap();
     let mut q = LogQuery {
         selector: by("service.name", "api"),
@@ -177,6 +187,24 @@ fn logs_and_traces(name: &str, adapter: &str, v: &Value, factory: &StoreFactory)
     println!("{name} {:?}", lines[1]);
     q.contains = Some("say \"hi\" \\ there".into());
     assert_eq!(l.logs(&q).unwrap().len(), 38, "{name}: contains");
+    q.contains = Some("ñandú 100%".into());
+    assert_eq!(l.logs(&q).unwrap().len(), 37, "{name}: a % is a %");
+    q.contains = None;
+    q.limit = 5;
+    let latest = l.logs(&q).unwrap();
+    assert_eq!(latest.len(), 5, "{name}");
+    assert_eq!(latest[4].text, lines[299].text, "{name}: the latest ones");
+    let namespace = |of: &str| {
+        let mut q = q.clone();
+        q.selector
+            .attributes
+            .insert("service.namespace".into(), of.into());
+        l.logs(&q).unwrap().len()
+    };
+    assert_eq!((namespace("shop"), namespace("other")), (5, 0), "{name}");
+}
+
+fn traces(name: &str, adapter: &str, v: &Value, factory: &dyn TelemetryFactory) {
     let t = factory
         .traces("t", &of(v, "traces", adapter))
         .unwrap()
@@ -220,6 +248,18 @@ fn logs_and_traces(name: &str, adapter: &str, v: &Value, factory: &StoreFactory)
             .all(|t| t.root_name == "POST /cart")
     );
     assert!(t.trace("0").is_err());
+    q.operation = None;
+    let mut namespace = |of: &str| {
+        q.selector
+            .attributes
+            .insert("service.namespace".into(), of.into());
+        t.search(&q).unwrap().len()
+    };
+    assert_eq!(
+        (namespace("shop"), namespace("other")),
+        (without, 0),
+        "{name}"
+    );
 }
 
 #[test]
@@ -253,6 +293,53 @@ fn greptimedb_answers() {
     let (v, model) = stack("greptimedb", "http://127.0.0.1:57400");
     let m = MetricsFactory::prometheus().metrics("m", &of(&v, "metrics", "prometheus"), &model);
     let m = m.unwrap().unwrap();
+    metrics("greptimedb", &*m);
+    logs("greptimedb", "greptimedb", &v, &LogsFactory::greptimedb());
+}
+
+#[test]
+#[ignore = "needs tests/stacks/open.yaml, fed"]
+fn openobserve_answers() {
+    let (mut v, model) = stack("openobserve", "http://127.0.0.1:57508");
+    // test@example.com:Complexpass-123, the one of open.yaml
+    let credential =
+        json!({ "Authorization": "Basic dGVzdEBleGFtcGxlLmNvbTpDb21wbGV4cGFzcy0xMjM=" });
+    for signal in [
+        "logs/openobserve",
+        "metrics/prometheus",
+        "traces/openobserve",
+    ] {
+        let block = v.pointer_mut(&format!("/observability/{signal}")).unwrap();
+        block["headers"] = credential.clone();
+    }
+    let m = MetricsFactory::prometheus().metrics("m", &of(&v, "metrics", "prometheus"), &model);
+    metrics("openobserve", &*m.unwrap().unwrap());
+    logs_and_traces(
+        "openobserve",
+        "openobserve",
+        &v,
+        &OpenObserveFactory::default(),
+    );
+}
+
+#[test]
+#[ignore = "needs telemetry-rest/tests/stacks/signoz.yaml, fed"]
+fn signoz_answers() {
+    let (v, model) = stack("signoz", "http://127.0.0.1:57880");
+    let m = MetricsFactory::prometheus().metrics("m", &of(&v, "metrics", "prometheus"), &model);
+    metrics("signoz", &*m.unwrap().unwrap());
+}
+
+#[test]
+#[ignore = "needs tests/stacks/open.yaml, fed"]
+fn quickwit_answers() {
+    let (v, _) = stack("quickwit", "http://127.0.0.1:57728");
+    logs("quickwit", "quickwit", &v, &LogsFactory::quickwit());
+}
+
+/// Every preset has data, and the errors by second are the ones feed.py sends.
+#[allow(clippy::panic)] // a helper of tests
+fn metrics(name: &str, m: &dyn MetricSource) {
     for host in [false, true] {
         for preset in if host { m.host_presets() } else { m.presets() } {
             let q = MetricQuery {
@@ -266,13 +353,15 @@ fn greptimedb_answers() {
                 range_secs: 7200,
                 step_secs: 60,
             };
-            let series = m.query(&q).unwrap_or_else(|e| panic!("{preset}: {e}"));
-            assert!(!series.is_empty(), "{host} {preset}: nothing");
+            let series = m
+                .query(&q)
+                .unwrap_or_else(|e| panic!("{name} {preset}: {e}"));
+            assert!(!series.is_empty(), "{name} {host} {preset}: nothing");
             if preset == "httpErrors" && !host {
                 let mut all: Vec<f64> = series[0].points.iter().map(|p| p.1).collect();
                 all.sort_by(f64::total_cmp);
                 let middle = all[all.len() / 2];
-                assert!((middle - 3.0).abs() < 0.05, "{middle}");
+                assert!((middle - 3.0).abs() < 0.05, "{name}: {middle}");
             }
         }
     }

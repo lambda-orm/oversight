@@ -1,12 +1,12 @@
 //! The API of Jaeger in Jaeger 2, Quickwit and GreptimeDB, with what telemetry-lambdaorm/tests/stacks/open.yaml has (fed by
-//! `feed.py 57319`): `cargo test -p oversight-telemetry-jaeger -- --ignored`.
+//! `feed.py 57319`): `cargo test -p oversight-telemetry-rest -- --ignored`.
 #![allow(clippy::unwrap_used)]
 use std::collections::BTreeMap;
 
 use oversight_application::{
     AppError, Selector, TelemetryFactory, TraceQuery, TraceSource, TraceSummary,
 };
-use oversight_telemetry_jaeger::JaegerFactory;
+use oversight_telemetry_rest::JaegerFactory;
 use serde_json::json;
 
 fn source(url: &str) -> Box<dyn TraceSource> {

@@ -13,9 +13,10 @@ use oversight_domain::{Catalog, Service};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::alerts::{Alerts, told};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector, Series,
+    AlertSource, LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector, Series,
     TelemetryFactory, TelemetryLog, TraceQuery, TraceSource, TraceSummary,
 };
 use crate::status::Caller;
@@ -32,6 +33,11 @@ impl TelemetryRegistry {
         self.factories.insert(factory.adapter(), factory);
         self
     }
+
+    /// The adapters there are.
+    pub fn adapters(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.factories.keys().copied()
+    }
 }
 
 /// The sources this instance has, for the UI (`GET /v1/telemetry`).
@@ -46,6 +52,7 @@ pub struct Sources {
     pub default_metrics: Option<String>,
     pub traces: Vec<String>,
     pub default_traces: Option<String>,
+    pub alerts: Vec<String>,
 }
 
 pub struct Telemetry {
@@ -54,6 +61,7 @@ pub struct Telemetry {
     logs: BTreeMap<String, Box<dyn LogSource>>,
     metrics: BTreeMap<String, Box<dyn MetricSource>>,
     traces: BTreeMap<String, Box<dyn TraceSource>>,
+    alerts: BTreeMap<String, Box<dyn AlertSource>>,
     default_logs: Option<String>,
     default_metrics: Option<String>,
     default_traces: Option<String>,
@@ -103,8 +111,9 @@ impl Telemetry {
         let mut logs = BTreeMap::new();
         let mut metrics = BTreeMap::new();
         let mut traces = BTreeMap::new();
+        let mut alerts = BTreeMap::new();
         let (mut default_logs, mut default_metrics, mut default_traces) = (None, None, None);
-        for signal in ["logs", "metrics", "traces"] {
+        for signal in ["logs", "metrics", "traces", "alerts"] {
             let Some(sources) = obs.get(signal).and_then(Value::as_object) else {
                 continue;
             };
@@ -138,6 +147,12 @@ impl Telemetry {
                             traces.insert(name.clone(), s);
                         })
                     })
+                } else if signal == "alerts" {
+                    factory.alerts(name, settings).map(|r| {
+                        r.map(|s| {
+                            alerts.insert(name.clone(), s);
+                        })
+                    })
                 } else {
                     // the entities of its own mapping, when there are several (§7.1)
                     let mut settings = settings.clone();
@@ -164,7 +179,7 @@ impl Telemetry {
                             default_logs = Some(name.clone());
                         } else if signal == "traces" {
                             default_traces = Some(name.clone());
-                        } else {
+                        } else if signal == "metrics" {
                             default_metrics = Some(name.clone());
                         }
                     }
@@ -188,6 +203,7 @@ impl Telemetry {
                 logs,
                 metrics,
                 traces,
+                alerts,
                 default_logs,
                 default_metrics,
                 default_traces,
@@ -226,7 +242,18 @@ impl Telemetry {
             "metrics" => {
                 let source = self.metrics.get(name).ok_or_else(unknown)?;
                 let presets = source.presets();
-                let preset = presets.iter().find(|p| *p == "up").or(presets.first());
+                let hosts = source.host_presets();
+                // one that knows only of hosts is asked for one: that it isn't there is an answer too
+                let host = presets.is_empty();
+                let selector = if host {
+                    Selector {
+                        attributes: BTreeMap::from([("host.name".into(), "oversight".into())]),
+                    }
+                } else {
+                    selector
+                };
+                let named = presets.iter().find(|p| *p == "up");
+                let preset = named.or(presets.first()).or(hosts.first());
                 let Some(preset) = preset.cloned() else {
                     return Err(AppError::Invalid(format!(
                         "{name}: it has no presets: a `mapping` says what its metrics are called"
@@ -236,11 +263,15 @@ impl Telemetry {
                     .query(&MetricQuery {
                         selector,
                         preset,
-                        host: false,
+                        host,
                         range_secs: since_secs,
                         step_secs: 60,
                     })
                     .map(|s| s.len())
+            }
+            "alerts" => {
+                let source = self.alerts.get(name).ok_or_else(unknown)?;
+                source.alerts().map(|a| a.len())
             }
             "traces" => self
                 .traces
@@ -274,6 +305,7 @@ impl Telemetry {
             default_metrics: self.default_metrics.clone(),
             traces: self.traces.keys().cloned().collect(),
             default_traces: self.default_traces.clone(),
+            alerts: self.alerts.keys().cloned().collect(),
         })
     }
 
@@ -398,6 +430,27 @@ impl Telemetry {
         Ok(Traces {
             calls: together(traces.iter()),
             traces,
+            errors,
+        })
+    }
+
+    /// The alerts that fire now in every source, each with its service; `ids`: only the ones of these. A source that can't be read is
+    /// told, never hides the others.
+    pub fn alerts(&self, ids: Option<&[String]>, caller: &Caller) -> AppResult<Alerts> {
+        may(caller)?;
+        let only = ids
+            .map(|ids| {
+                let named = ids.iter().map(|id| self.service(id));
+                named.map(|s| s.map(|s| s.id.to_string())).collect()
+            })
+            .transpose()?;
+        let names: Vec<String> = self.alerts.keys().cloned().collect();
+        let (found, errors) = each(&names, |name| match self.alerts.get(name) {
+            Some(source) => source.alerts(),
+            None => Err(unsupported("alerts", name)),
+        });
+        Ok(Alerts {
+            alerts: told(found, &self.directory, only.as_ref()),
             errors,
         })
     }

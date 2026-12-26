@@ -1,6 +1,6 @@
 [package]
-name = "oversight-telemetry-jaeger"
-description = "Traces by the HTTP API of Jaeger: Jaeger's own, and the ones of Quickwit and GreptimeDB."
+name = "oversight-telemetry-rest"
+description = "The stores and the tools of telemetry whose API has no language: Jaeger's, Alertmanager's…"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

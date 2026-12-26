@@ -1,10 +1,17 @@
 # GreptimeDB, fed by an OpenTelemetry Collector by OTLP (§7): the metrics by its API of Prometheus, whose names are the ones of
 # mappings/otel.yaml (with the header `x-greptime-otlp-metric-promote-resource-attrs`, that `host.name` has to be in), and the traces by its API of Jaeger, written with the header `x-greptime-pipeline-name: greptime_trace_v1`.
-# Its logs aren't read yet: the platform's are shown. Nor is the network of the containers: its PromQL can't add up the rates of several
-# metrics as it is asked for. Apache-2.0.
+# The network of the containers isn't read: its PromQL can't add up the rates of several metrics as it is asked for. Apache-2.0.
 include: [mappings/otel.yaml]
 infrastructure:
   observability:
+    logs:
+      adapter: greptimedb
+      url: ${greptimedbUrl:http://greptimedb:4000}
+      headers: { Authorization: "${greptimedbAuthorization:}" }
+      table: opentelemetry_logs
+      timeout: 10s
+      maxLines: 5000
+      fields: { severity: severity_text, trace.id: trace_id }
     metrics:
       adapter: prometheus
       url: ${greptimedbUrl:http://greptimedb:4000}/v1/prometheus
