@@ -31,7 +31,7 @@ services:
   # ── the gateway ───────────────────────────────────────────────────────────────────────────────────────────────────
   data-gateway:
     <<: *restart
-    image: flaviorita/data-gateway:9.39.0
+    image: flaviorita/data-gateway:9.39.1
     # the owner of the folder of the lab: what the IDE saves is written in gateway/workspace
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     environment:
