@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.7.0 (2026-12-26)
 
 - **The whole definition in YAML, by `domain` and `infrastructure`**, as λORM's schema: the services and how they relate; and the
   platforms, the telemetry's `sources` with their `mappings`, the `stages` and the `views` (docs/OVERSIGHT.md §4.9). The
