@@ -1,43 +1,60 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { close, open, restored } from '../src/tabs.ts'
-import { type Data, keyOf, rowOf, treeOf, visible } from '../src/tree.ts'
+import { type Data, type Kind, keyOf, type Row, rowOf, treeOf, visible } from '../src/tree.ts'
 
-const service = (name: string, state: string) => ({ id: `lab/${name}`, name, workload: { state } })
+const service = (name: string, state: string, more = {}) => ({ id: `lab/${name}`, name, workload: { state }, ...more })
 const data = {
-	status: { services: [service('api', 'running'), service('db', 'stopped'), service('alone', 'running')] },
+	status: { services: [service('db', 'stopped', { criticality: 'N1', description: { en: 'Orders', es: 'Órdenes' } }), service('api', 'running', { tags: ['rest'] }), service('alone', 'running')] },
 	topology: { layers: [{ id: 'data', name: 'Data', order: 2 }, { id: 'apps', name: { en: 'Apps', es: 'Aplicaciones' }, order: 1 }, { id: 'none', name: 'Empty', order: 3 }],
 		nodes: [{ id: 'lab/api', layer: 'apps' }, { id: 'lab/db', layer: 'data' }, { id: 'lab/alone', layer: null }] },
 	views: [{ name: 'default', title: { en: 'All', es: 'Todo' }, default: true }],
-	definition: { site: 'lab', platforms: [{ name: 'here', adapter: 'docker' }, { name: 'cluster', adapter: 'kubernetes' }],
-		sources: [{ name: 'loki', adapter: 'loki', kind: 'observability', signals: ['logs'], defaults: [], active: false }, { name: 'vm', adapter: 'victoriametrics', kind: 'observability', signals: ['metrics'], defaults: ['metrics'], active: true }, { name: 'here', adapter: 'docker', kind: 'deployment', signals: [], defaults: [], active: true }],
-		stages: [{ name: 'default', title: 'default', active: true, sources: ['vm'] }],
+	definition: { site: 'lab', deployTool: { name: 'here', adapter: 'docker' },
+		observability: [{ signal: 'logs', name: 'loki', adapter: 'loki' }, { signal: 'metrics', name: 'vm', adapter: 'victoriametrics' }],
 		networks: [{ name: 'back', title: 'back', network: 'x_back', services: ['lab/db'] }], volumes: [{ name: 'data', title: 'data', services: [] }] },
-	hosts: { hosts: [{ platform: 'here', host: { name: 'pc', state: 'ready' } }, { platform: 'cluster', host: { name: 'n1', state: 'notReady' } }], platformErrors: {} }
+	hosts: { hosts: [{ platform: 'here', host: { name: 'pc', state: 'ready' } }], platformErrors: {} }
 } as unknown as Data
 
-test('the tree: services by layer, views, sources, stages, and hosts apart from nodes', () => {
+const tree = (rows: Row[]): unknown[] => rows.map(r => r.children?.length ? [r.label, tree(r.children)] : r.label)
+
+test('the tree: the domain with its services in one list, the infrastructure and the views', () => {
 	const rows = treeOf('c', data, 'es')
-	assert.deepEqual(rows.map(r => r.label), ['Servicios', 'Vistas', 'Sources', 'Stages', 'Redes', 'Volúmenes', 'Hosts', 'Nodos'])
-	assert.equal(rows[0].note, '2/3')
-	assert.deepEqual(rows[0].children!.map(r => [r.label, r.children?.map(x => x.label)]), [['Aplicaciones', ['api']], ['Data', ['db']], ['alone', []]])
-	assert.deepEqual(rows[2].children!.map(g => [g.label, g.children!.map(r => [r.label, r.faint])]), [['Despliegue', [['here', false]]], ['Observabilidad', [['vm', false], ['loki', true]]]])
-	assert.deepEqual([rows[6], rows[7]].map(r => r.children!.map(x => [x.target!.id, x.state])), [[['here/pc', 'running']], [['cluster/n1', 'blocked']]])
-	assert.equal(rowOf(rows, { conn: 'c', kind: 'service', id: 'lab/db' })?.state, 'stopped')
+	assert.deepEqual(tree(rows), [
+		['Dominio', [['Servicios', ['alone', 'api', 'db']], ['Volúmenes', ['data']]]],
+		['Infraestructura', ['Herramienta de despliegue', ['Observabilidad', ['Logs', 'Métricas']], ['Redes', ['back']], ['Hosts', ['pc']]]],
+		['Vistas', ['Todo']]])
+	assert.equal(rows[0].children![0].note, '2/3')
+	const of = (kind: Kind, id?: string) => rowOf(rows, { conn: 'c', kind, id })
+	assert.deepEqual([of('service', 'lab/db')?.state, of('service', 'lab/db')?.note], ['stopped', 'N1'])
+	assert.equal(of('deployTool')?.note, 'docker')
+	assert.equal(of('signal', 'logs/loki')?.note, 'loki')
+	assert.equal(of('host', 'here/pc')?.state, 'running')
+})
+
+test('the machines of kubernetes are nodes', () => {
+	const definition = { ...data.definition!, deployTool: { name: 'here', adapter: 'kubernetes' } }
+	assert.equal(treeOf('c', { ...data, definition }, 'en')[1].children!.at(-1)!.label, 'Nodes')
+})
+
+test('the services are found by any of their words, and the search stays when none is', () => {
+	const services = (search: string) => treeOf('c', data, 'es', search)[0].children![0]
+	const names = (search: string) => services(search).children!.map(r => r.label)
+	assert.deepEqual(names(' '), ['alone', 'api', 'db'])
+	assert.deepEqual([names('REST'), names('ordenes n1'), names('n1 rest')], [['api'], ['db'], []])
+	assert.equal(services('nope').note, '2/3')
+	assert.equal(visible([services('nope')], {})[0].open, true)
 })
 
 test('an oversight that tells only its services has only them', () => {
-	const rows = treeOf('c', { status: data.status }, 'en')
-	assert.deepEqual(rows.map(r => r.label), ['Services'])
-	assert.equal(rows[0].children!.length, 3)
+	assert.deepEqual(tree(treeOf('c', { status: data.status }, 'en')), [['Domain', [['Services', ['alone', 'api', 'db']]]]])
 })
 
 test('what is folded is not seen, and what the person did wins', () => {
 	const rows = treeOf('c', data, 'en')
 	const seen = (folded: Record<string, boolean>) => visible(rows, folded).map(x => x.row.label)
-	assert.ok(seen({}).includes('api') && !seen({}).includes('vm'))
+	assert.ok(seen({}).includes('api') && !seen({}).includes('back'))
 	assert.ok(!seen({ 'c|services': true }).includes('api'))
-	assert.ok(seen({ 'c|sources': false }).includes('vm'))
+	assert.ok(seen({ 'c|networks': false }).includes('back'))
 })
 
 test('tabs: opened once, the next one shown when the active goes, restored only of what there is', () => {

@@ -61,12 +61,12 @@ impl Views {
         self
     }
 
-    /// The stages, the sources and the platforms. Where a source is, only to who may read the telemetry.
+    /// The deploy tool, where each signal is, the networks and the volumes. Where a signal is, only to who may read the telemetry.
     pub fn definition(&self, caller: &Caller) -> AppResult<Definition> {
         may(caller)?;
         let mut definition = self.definition.clone();
         if !(caller.local || caller.may("telemetry")) {
-            for source in &mut definition.sources {
+            for source in &mut definition.observability {
                 source.url = None;
             }
         }

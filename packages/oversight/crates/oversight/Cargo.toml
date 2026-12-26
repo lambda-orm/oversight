@@ -22,6 +22,7 @@ oversight-domain.workspace = true
 oversight-application.workspace = true
 oversight-platform-fake.workspace = true
 oversight-platform-docker.workspace = true
+oversight-platform-kubernetes.workspace = true
 oversight-telemetry-lambdaorm.workspace = true
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 serde.workspace = true

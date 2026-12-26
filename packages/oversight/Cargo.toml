@@ -2,7 +2,7 @@
 # crate graph is the dependency rule: domain ← config ← application ← platforms, telemetry (over http) ← the binary.
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/config", "crates/application", "crates/http", "crates/platform-fake", "crates/platform-docker", "crates/telemetry", "crates/telemetry-lambdaorm",
+members = ["crates/domain", "crates/config", "crates/application", "crates/http", "crates/platform-fake", "crates/platform-docker", "crates/platform-kubernetes", "crates/telemetry", "crates/telemetry-lambdaorm",
     "crates/oversight"]
 
 [workspace.package]
@@ -19,6 +19,7 @@ oversight-config = { path = "crates/config" }
 oversight-application = { path = "crates/application" }
 oversight-platform-fake = { path = "crates/platform-fake" }
 oversight-platform-docker = { path = "crates/platform-docker" }
+oversight-platform-kubernetes = { path = "crates/platform-kubernetes" }
 oversight-http = { path = "crates/http" }
 oversight-telemetry = { path = "crates/telemetry" }
 oversight-telemetry-lambdaorm = { path = "crates/telemetry-lambdaorm" }

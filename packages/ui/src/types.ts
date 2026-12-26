@@ -95,7 +95,8 @@ export interface ServiceStatus {
 
 export interface Status {
 	site: string
-	stages: string[]
+	/** Always empty since oversight 0.8.0 */
+	stages?: string[]
 	state: State
 	services: ServiceStatus[]
 	undeclared: { platform: string, workload: string, kind: string }[]
@@ -214,9 +215,9 @@ export interface View {
 /** What the scenario defines besides its services and views (`GET /v1/definition`, oversight 0.8.0) */
 export interface Definition {
 	site: string
-	stages: StageInfo[]
-	sources: SourceInfo[]
-	platforms: { name: string, adapter: string, default: boolean }[]
+	/** What runs the services: docker or kubernetes */
+	deployTool?: { name: string, adapter: string } | null
+	observability: SignalInfo[]
 	networks: NetworkInfo[]
 	volumes: VolumeInfo[]
 }
@@ -229,29 +230,40 @@ export interface VolumeInfo { name: string, title: Text, description?: Text, map
 
 export interface VolumeTarget { type?: string, source: string }
 
-/** A configuration of the same services: the active one is the one it runs with */
-export interface StageInfo {
-	name: string
-	title: Text
-	description?: Text
-	active: boolean
-	sources: string[]
+/** What runs the services, with its settings: any text may have `${NAME}` or `${NAME:default}` */
+export interface DeployTool { adapter: string, [setting: string]: unknown }
+
+/** `GET /v1/config/deploy-tool` */
+export interface DeployToolConfig {
+	deployTool: DeployTool | null
+	/** The file it is saved in, if it has its own */
+	file: string | null
+	editable: boolean
+	/** Why it isn't */
+	why: string | null
 }
 
-/** Where the services run (deployment), or where some telemetry is read from (observability) */
-export interface SourceInfo {
+/** `POST /v1/config/deploy-tool/test` */
+export interface DeployToolTest {
+	ok: boolean
+	error: string | null
+	version: string | null
+	hosts: string[]
+	workloads: string[]
+	/** How many services are supervised, and which ones it doesn't have */
+	services: number
+	missing: string[]
+	/** What it doesn't let read */
+	notes: string[]
+}
+
+/** Where a signal is read from: `logs`, `metrics`, `traces`, `errors`, or `ui` (where the links go) */
+export interface SignalInfo {
+	signal: 'logs' | 'metrics' | 'traces' | 'errors' | 'ui'
 	name: string
 	adapter: string
-	kind: 'deployment' | 'observability'
-	/** metrics, logs, traces, errors, ui */
-	signals: string[]
-	/** The signals it is the default source of */
-	defaults: string[]
-	mapping?: string
-	/** Only of the ones in use, to who may read the telemetry */
+	/** Only to who may read the telemetry */
 	url?: string
-	/** Whether the active stage uses it */
-	active: boolean
 }
 
 /** What the graph draws (`GET /v1/topology`) */

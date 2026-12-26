@@ -3,10 +3,11 @@
 // drawn by the elements of @lambdaorm/oversight-ui. Over all of it, the bar (<ov-toolbar>): the menu of the application, the
 // tree, the + of the connections and what the tab shown offers.
 import '@lambdaorm/oversight-ui'
-import { COLORS, createClient, type OvToolbar } from '@lambdaorm/oversight-ui'
+import { COLORS, createClient, createOpsClient, type OvToolbar } from '@lambdaorm/oversight-ui'
 import { html, nothing, render, type TemplateResult } from 'lit'
 import { repeat } from 'lit/directives/repeat.js'
 import './app.css'
+import './deploy-tool.ts'
 import { type Connection, forget, loadConnections, saveConnections, setToken, tokenOf } from './connections.ts'
 import { icon } from './icons.ts'
 import './open-service.ts'
@@ -100,7 +101,7 @@ const make = (target: Target): HTMLElement => {
 	const go = (id: string) => show({ conn: c.id, kind: 'service', id })
 	switch (target.kind) {
 		case 'services':
-			return Object.assign(document.createElement('ov-services'), common, { tabs: ['services', 'diagram', 'current', 'history'] })
+			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history'] })
 		case 'view':
 			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history'], tab: 'diagram', view: target.id, pinned: true })
 		case 'service': {
@@ -111,6 +112,11 @@ const make = (target: Target): HTMLElement => {
 		}
 		case 'hosts': case 'host':
 			return Object.assign(document.createElement('ov-hosts'), common, target.kind === 'host' ? { host: target.id } : {})
+		case 'deployTool': {
+			const page = Object.assign(document.createElement('ov-deploy-tool'), { lang: L(), api: common.api, getToken: common.getToken })
+			page.addEventListener('ov-saved', () => readAll(c))
+			return page
+		}
 		case 'open':
 			return Object.assign(document.createElement('ov-open-service'), { lang: L(), getToken: () => tokenOf(c) })
 		default: {
@@ -167,45 +173,46 @@ const refreshPages = (conn: string) => {
 	if (page?.classList.contains('info')) render(info(target!), page)
 }
 
-/** A source, a stage, a network or a volume: what the scenario says of it */
+type Tested = { ok: boolean, error?: string | null, found: number, ms: number } | 'busy'
+/** How the last test of each signal ended, by the key of its tab */
+const tested = new Map<string, Tested>()
+
+const signalTest = (target: Target, signal: 'logs' | 'metrics' | 'traces', name: string) => {
+	const c = connection(target.conn)
+	if (!c?.opsUrl) return html`<p class="muted">${tr('noOps')}</p>`
+	const last = tested.get(keyOf(target))
+	const run = async () => {
+		const set = (value: Tested) => { tested.set(keyOf(target), value); refreshPages(target.conn) }
+		set('busy')
+		try { set(await createOpsClient(viaProxy(c.opsUrl!), () => tokenOf(c)).test(signal, name)) } catch (e) { set({ ok: false, error: (e as Error).message, found: 0, ms: 0 }) }
+	}
+	return html`<p><button type="button" ?disabled=${last === 'busy'} @click=${run}>${tr(last === 'busy' ? 'testing' : 'test')}</button></p>
+		${!last || last === 'busy' ? nothing : html`<div class="result ${last.ok ? '' : 'bad'}" role=${last.ok ? 'status' : 'alert'}><strong>${tr(last.ok ? 'answers' : 'notReached')}</strong>${last.ok ? html` · ${last.ms} ms${last.found ? nothing : html`<p class="muted">${tr('found')}: 0</p>`}` : html`<p>${last.error}</p>`}</div>`}`
+}
+
+/** A signal, a network or a volume: what the scenario says of it */
 const info = (target: Target): TemplateResult => {
 	const d = data[target.conn]?.definition
 	if (!d) return html`<p class="muted">${data[target.conn]?.error ?? tr('loading')}</p>`
 	const chip = (text: string, on = false, to?: Target) => to ? html`<button class="chip" @click=${() => show(to)}>${text}</button>` : html`<span class="chip ${on ? 'on' : ''}">${text}</span>`
 	const row = (label: TextKey, value: unknown) => value ? html`<dt>${tr(label)}</dt><dd>${value}</dd>` : nothing
-	if (target.kind === 'source') {
-		const s = d.sources.find(x => x.name === target.id)
+	if (target.kind === 'signal') {
+		const s = d.observability.find(x => `${x.signal}/${x.name}` === target.id)
 		if (!s) return html`<p class="muted">${tr('gone')}</p>`
-		const users = d.stages.filter(x => x.sources.includes(s.name))
-		return html`<h2>${icon('source', 18)}${s.name}${chip(s.active ? tr('inUse') : tr('notInStage'), s.active)}</h2><dl>
-			${row('kind', tr(s.kind))}${row('adapter', s.adapter)}
-			${row('signals', s.signals.length && s.signals.map(x => chip(s.defaults.includes(x) ? `${x} · ${tr('byDefault')}` : x, s.defaults.includes(x))))}
-			${row('mapping', s.mapping)}
-			${row('address', s.url && (/^https?:\/\//.test(s.url) && s.signals.includes('ui') && !s.url.includes('{{') ? html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.url}</a>` : html`<code>${s.url}</code>`))}
-			${row('usedBy', users.length ? users.map(x => chip(x.name, false, { conn: target.conn, kind: 'stage', id: x.name })) : undefined)}</dl>`
+		return html`<h2>${icon('signal', 18)}${tr(s.signal)}</h2><dl>
+			${row('store', s.name)}${row('adapter', chip(s.adapter, true))}
+			${row('address', s.url && (/^https?:\/\//.test(s.url) && s.signal === 'ui' && !s.url.includes('{{') ? html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.url}</a>` : html`<code>${s.url}</code>`))}</dl>${s.signal === 'logs' || s.signal === 'metrics' || s.signal === 'traces' ? signalTest(target, s.signal, s.name) : nothing}`
 	}
-	if (target.kind === 'network' || target.kind === 'volume') {
-		const network = d.networks?.find(x => target.kind === 'network' && x.name === target.id)
-		const volume = d.volumes?.find(x => target.kind === 'volume' && x.name === target.id)
-		const x = network ?? volume
-		if (!x) return html`<p class="muted">${tr('gone')}</p>`
-		const mapped = volume?.mapped
-		const title = words(x.title, L())
-		return html`<h2>${icon(target.kind, 18)}${x.name}</h2><dl>
-			${row('title', title !== x.name ? title : undefined)}${row('description', words(x.description, L()))}
-			${row('onPlatform', network ? html`<code>${network.network}</code>` : mapped && html`<code>${mapped.source}</code>${mapped.type ? chip(mapped.type) : nothing}`)}
-			${row('services', x.services.length ? x.services.map(id => chip(id.split('/').at(-1)!, false, { conn: target.conn, kind: 'service', id })) : undefined)}</dl>`
-	}
-	const s = d.stages.find(x => x.name === target.id)
-	if (!s) return html`<p class="muted">${tr('gone')}</p>`
-	const title = words(s.title, L())
-	return html`<h2>${icon('stage', 18)}${s.name}${s.active ? chip(tr('active'), true) : nothing}</h2><dl>
-		${row('title', title !== s.name ? title : undefined)}${row('description', words(s.description, L()))}
-		${(['deployment', 'observability'] as const).map(kind => {
-			const its = s.sources.filter(x => d.sources.find(y => y.name === x)?.kind === kind)
-			return row(kind, its.length ? its.map(x => chip(x, false, { conn: target.conn, kind: 'source', id: x })) : undefined)
-		})}</dl>
-		<p class="muted">${tr('stageHint')}</p>`
+	const network = d.networks?.find(x => target.kind === 'network' && x.name === target.id)
+	const volume = d.volumes?.find(x => target.kind === 'volume' && x.name === target.id)
+	const x = network ?? volume
+	if (!x) return html`<p class="muted">${tr('gone')}</p>`
+	const mapped = volume?.mapped
+	const title = words(x.title, L())
+	return html`<h2>${icon(network ? 'network' : 'volume', 18)}${x.name}</h2><dl>
+		${row('title', title !== x.name ? title : undefined)}${row('description', words(x.description, L()))}
+		${row('onPlatform', network ? html`<code>${network.network}</code>` : mapped && html`<code>${mapped.source}</code>${mapped.type ? chip(mapped.type) : nothing}`)}
+		${row('services', x.services.length ? x.services.map(id => chip(id.split('/').at(-1)!, false, { conn: target.conn, kind: 'service', id })) : undefined)}</dl>`
 }
 
 // ---- the dialogs
@@ -296,7 +303,14 @@ const treeKey = (e: KeyboardEvent, row: Row, isOpen: boolean | undefined, act: (
 	e.preventDefault()
 }
 
-const treeRow = ({ row, level, open: isOpen }: ReturnType<typeof visible>[number]) => {
+/** What is typed to find a service, by connection */
+const searches: Record<string, string> = {}
+const rowsOf = (conn: string) => treeOf(conn, data[conn] ?? {}, L(), searches[conn])
+
+const searchBox = (conn: string, level: number, none: boolean) => html`<div class="search" style="padding-left:${6 + level * 14}px"><input type="search" aria-label=${tr('searchServices')} placeholder=${tr('searchServices')} .value=${searches[conn] ?? ''}
+	@input=${(e: Event) => { searches[conn] = (e.target as HTMLInputElement).value; draw() }}>${none && searches[conn] ? html`<p class="muted">${tr('noneFound')}</p>` : nothing}</div>`
+
+const treeRow = (conn: string) => ({ row, level, open: isOpen }: ReturnType<typeof visible>[number]) => {
 	const on = !!row.target && keyOf(row.target) === tabs.active
 	const act = () => {
 		if (row.target) { if (isOpen === false) fold(row.key, false); show(row.target) }
@@ -305,7 +319,7 @@ const treeRow = ({ row, level, open: isOpen }: ReturnType<typeof visible>[number
 	return html`<div class="row ${on ? 'on' : ''} ${row.faint ? 'faint' : ''}" role="treeitem" tabindex="0" aria-level=${level + 1} aria-selected=${on ? 'true' : 'false'} aria-expanded=${isOpen === undefined ? nothing : String(isOpen)}
 		style="padding-left:${6 + level * 14}px" title=${row.title ?? row.label} @click=${act} @keydown=${(e: KeyboardEvent) => treeKey(e, row, isOpen, act)}>
 		<span class="chevron ${isOpen ? 'open' : ''}" @click=${(e: Event) => { if (isOpen === undefined) return; e.stopPropagation(); fold(row.key, isOpen) }}>${isOpen === undefined ? nothing : icon('chevron', 14)}</span>
-		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.state ? dot(row.state) : nothing}</div>`
+		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.state ? dot(row.state) : nothing}</div>${row.search && isOpen ? searchBox(conn, level + 1, !row.children?.length) : nothing}`
 }
 
 const card = (c: Connection) => {
@@ -318,7 +332,7 @@ const card = (c: Connection) => {
 			<span class="icon accent">${icon('connection', 15)}</span><strong>${c.name}</strong><small>${c.url}</small></button>
 			${small('edit', 'editConnection', () => askConnection(c))}${small('trash', 'remove', () => askRemove(c))}${small('refresh', 'refresh', () => readAll(c))}</header>
 		${!isOpen ? nothing : html`${d.error ? html`<p class="error" role="alert">${d.error}</p>` : nothing}
-			${d.status ? html`<div role="tree" aria-label=${c.name}>${repeat(visible(treeOf(c.id, d, L()), folded), x => x.row.key, treeRow)}</div>` : d.error ? nothing : html`<p class="muted">${tr('loading')}</p>`}`}
+			${d.status ? html`<div role="tree" aria-label=${c.name}>${repeat(visible(rowsOf(c.id), folded), x => x.row.key, treeRow(c.id))}</div>` : d.error ? nothing : html`<p class="muted">${tr('loading')}</p>`}`}
 	</section>`
 }
 

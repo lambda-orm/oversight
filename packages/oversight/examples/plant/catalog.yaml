@@ -1,5 +1,5 @@
-# Example catalog, two sites and three stages (docs/OVERSIGHT.md §6.4, §14 A0): a plant whose machines are
-# watched on site; what else runs on site or in the cloud depends on the stage.
+# Example catalog, two sites (docs/OVERSIGHT.md §6.4, §14 A0): a plant whose machines are watched on site, with vision next
+# to them; analytics and data are in the cloud.
 sites:
   plant: { name: { en: Plant, es: Planta }, description: The machine on the plant floor }
   cloud: { name: Cloud, description: The cluster shared by every plant }
@@ -11,30 +11,9 @@ layers:
   data: { name: { en: Data, es: Datos }, order: 4, groups: [data] }
   facing: { name: { en: Portals, es: Portales }, order: 5, groups: [facing] }
 
-stages:
-  full:
-    name: { en: Full, es: Completo }
-    description: Everything on site but the portals
-    placement:
-      groups: { edge: plant, vision: plant, analytics: plant, data: plant, facing: cloud }
-    crossings:
-      - { from: plant/gateway, to: cloud/portal, via: tunnel }
-  lite:
-    name: Lite
-    description: Vision on site, analytics and data in the cloud
-    placement:
-      groups: { edge: plant, vision: plant, analytics: cloud, data: cloud, facing: cloud }
-    crossings:
-      - { from: plant/gateway, to: cloud/historian, via: tunnel }
-  edge:
-    name: Edge
-    description: Only the machine bus on site
-    placement:
-      groups: { edge: plant, vision: cloud, analytics: cloud, data: cloud, facing: cloud }
-      # The broker stays on site in every stage, even with its group elsewhere.
-      services: { broker: plant }
-    crossings:
-      - { from: plant/gateway, to: cloud/historian, via: tunnel }
+# where each group runs; a service can say its own (`services: { broker: plant }`)
+placement:
+  groups: { edge: plant, vision: plant, analytics: cloud, data: cloud, facing: cloud }
 
 defaults:
   observability:

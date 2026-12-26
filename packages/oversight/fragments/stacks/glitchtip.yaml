@@ -1,15 +1,13 @@
 # GlitchTip (MIT) for errors (§7): Sentry's API, so the same adapter with flavor glitchtip. No traces.
 infrastructure:
-  sources:
-    - name: glitchtip
+  observability:
+    errors:
+      name: glitchtip
       adapter: sentry
-      default: true
       flavor: glitchtip
       url: ${glitchtipUrl:http://glitchtip:8000}
       organization: ${glitchtipOrg:glitchtip}
       headers: { Authorization: "Bearer ${GLITCHTIP_TOKEN}" }
       timeout: 10s
       fields: { service.name: project }
-      signals: [errors]
-    - { name: platform, adapter: platform, default: true }
-    - { name: glitchtip-ui, adapter: sentry-ui, default: true, url: "${glitchtipUrl:http://glitchtip:8000}", organization: "${glitchtipOrg:glitchtip}" }
+    ui: { adapter: sentry-ui, url: "${glitchtipUrl:http://glitchtip:8000}", organization: "${glitchtipOrg:glitchtip}" }

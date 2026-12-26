@@ -34,16 +34,14 @@ fn errors(r: Result<Loaded, Failed>) -> Vec<String> {
 
 const BASE: &str = r#"
 version: 1
-instance: { name: test, site: cloud, stages: [full] }
+instance: { name: test, site: cloud }
 platforms:
   docker: { adapter: docker, project: demo }
 sites: { cloud: {}, home: {} }
 layers:
   apps: { order: 1, groups: [apps] }
   data: { order: 2, groups: [data] }
-stages:
-  full: { placement: { groups: { apps: cloud, data: cloud } } }
-  lite: { placement: { groups: { data: home } } }
+placement: { groups: { apps: cloud, data: cloud } }
 "#;
 
 #[test]
@@ -120,7 +118,7 @@ fn a_missing_variable_without_default_is_fatal() {
 }
 
 #[test]
-fn placement_by_stage_and_only_the_instance_site_is_supervised() {
+fn placement_by_group_and_only_the_instance_site_is_supervised() {
     let text = format!(
         "{BASE}services:\n  api: {{ group: apps }}\n  db: {{ group: data }}\n  edge: {{ site: home }}\n"
     );
@@ -131,7 +129,7 @@ fn placement_by_stage_and_only_the_instance_site_is_supervised() {
     assert!(!edge.supervised);
     assert_eq!(c.supervised().count(), 2);
 
-    let lite = text.replace("stages: [full]", "stages: [lite]");
+    let lite = text.replace("data: cloud", "data: home");
     let c = load_text(&[("s.yaml", &lite)]).unwrap().scenario.catalog;
     assert!(c.services.contains_key(&NodeId::new("home", "db")));
     assert!(c.services.contains_key(&NodeId::new("cloud", "api")));

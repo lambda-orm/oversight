@@ -6,7 +6,10 @@
 - `<ov-node>`: in Details, the service's volumes and the networks of the scenario it belongs to.
 - `<ov-hosts>`: `host`, only that one (`<platform>/<name>`).
 - `<ov-status>`: the layers by their title and the services' descriptions in the language of the page (oversight 0.8.0).
-- The client: `definition()`; types `Definition`, `SourceInfo`, `StageInfo`, `Endpoint` and `View`.
+- `<ov-status>`, `<ov-services>`: `flat`, the services in one list, without grouping; and their criticality in a column, if they have it. The
+  search finds by group and criticality too.
+- The client: `definition()`, `deployTool()`, `testDeployTool()`, `saveDeployTool()`, and `test()` in the one of oversight-ops; types
+  `Definition`, `SignalInfo`, `DeployTool`, `DeployToolConfig`, `DeployToolTest`, `Endpoint` and `View`.
 - `<ov-node>`: the tab Details begins with the service's information: repository, web site, wiki, license, protocols and tags, the ones it
   has (oversight 0.8.0). The search of the list finds by protocol too.
 

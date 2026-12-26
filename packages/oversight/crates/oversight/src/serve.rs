@@ -17,7 +17,10 @@
 //! - `GET /v1/views`: the views (§6.8, `read`). `?view=NAME` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what that view
 //!   shows, by its layers. The layout of a view with a file is kept in it.
 //!
-//! - `GET /v1/definition`: the stages, the telemetry's sources and the platforms (§4.9, `read`; where a source is, `telemetry`).
+//! - `GET /v1/definition`: the deploy tool, where each signal is, the networks and the volumes (§4.9, `read`; the URL of a signal, `telemetry`).
+//!
+//! - `GET|PUT /v1/config/deploy-tool`, `POST /v1/config/deploy-tool/test`: what runs the services, read, saved in its file and tried
+//!   (src/live.rs, `admin`).
 //!
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
@@ -32,10 +35,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Caller, Layouts, Oversight, ViewLayoutStore, Views};
+use oversight_application::{AppError, Caller, Layouts, Oversight, Views};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
+use crate::live::Live;
 use crate::mcp::{self, Mode, supervision::Supervision};
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9480";
@@ -43,7 +47,6 @@ const THREADS: usize = 4;
 
 pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
-    let mut stage = super::default_stage();
     let mut listen =
         std::env::var("OVERSIGHT_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let mut read_only = false;
@@ -62,10 +65,6 @@ pub fn run(args: &[String]) -> ExitCode {
             "--config" => match it.next() {
                 Some(f) => config = PathBuf::from(f),
                 None => return super::usage("--config needs a file"),
-            },
-            "--stage" => match it.next() {
-                Some(s) => stage = Some(s.clone()),
-                None => return super::usage("--stage needs a name"),
             },
             "--listen" => match it.next() {
                 Some(l) => listen = l.clone(),
@@ -91,43 +90,51 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return super::usage(&e),
     };
-    let Some((oversight, views, auth)) = super::build(&config, stage, read_only, state.as_deref())
-    else {
-        return ExitCode::FAILURE;
+    let store: Arc<dyn oversight_application::LayoutStore> = match (&layout, &state) {
+        (Some(file), _) => Arc::new(oversight_application::FileLayoutStore::at(file)),
+        (None, Some(dir)) => Arc::new(oversight_application::FileLayoutStore::new(dir)),
+        (None, None) => Arc::new(oversight_application::MemoryLayoutStore::default()),
     };
-    let auth = match Auth::from(&auth) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
+    let live = match Live::open(&config, read_only, state.as_deref(), store) {
+        Ok(live) => live,
+        Err(errors) => return super::failed(&errors),
     };
     eprintln!(
         "oversight: {} on http://{listen}{}",
         config.display(),
         if read_only { " (read-only)" } else { "" }
     );
-    let store: Box<dyn oversight_application::LayoutStore> = match (&layout, &state) {
-        (Some(file), _) => Box::new(oversight_application::FileLayoutStore::at(file)),
-        (None, Some(dir)) => Box::new(oversight_application::FileLayoutStore::new(dir)),
-        (None, None) => Box::new(oversight_application::MemoryLayoutStore::default()),
-    };
-    let views = Arc::new(views);
-    let store = Box::new(ViewLayoutStore::new(Arc::clone(&views), store));
-    let layouts = Layouts::new(store, read_only);
     listen_on(&listen, move |method, url, authorization, body| {
+        let app = live.app();
         if is_mcp(url) && mode != Mode::Off {
             let server = Supervision {
-                oversight: &oversight,
-                layouts: &layouts,
-                views: &views,
+                live: &live,
+                oversight: &app.oversight,
+                layouts: &app.layouts,
+                views: &app.views,
                 writes: mode == Mode::Write && !read_only,
             };
-            mcp::http(&server, &auth, Some("read"), method, authorization, body)
+            mcp::http(
+                &server,
+                &app.auth,
+                Some("read"),
+                method,
+                authorization,
+                body,
+            )
         } else if url.starts_with("/v1/layouts/") {
-            layout_route(&layouts, &auth, method, url, authorization, body)
+            layout_route(&app.layouts, &app.auth, method, url, authorization, body)
+        } else if url.starts_with("/v1/config/") {
+            config_route(&live, method, url, authorization, body)
         } else {
-            route(&oversight, &views, &auth, method, url, authorization)
+            route(
+                &app.oversight,
+                &app.views,
+                &app.auth,
+                method,
+                url,
+                authorization,
+            )
         }
     })
 }
@@ -436,6 +443,41 @@ fn layout_route(
     }
 }
 
+/// `GET|PUT /v1/config/deploy-tool` and `POST /v1/config/deploy-tool/test`: what runs the services, read, saved and tried (`admin`).
+fn config_route(
+    live: &Live,
+    method: &tiny_http::Method,
+    url: &str,
+    authorization: Option<&str>,
+    body: &[u8],
+) -> (u16, Value) {
+    let caller = match live.app().auth.caller(authorization) {
+        Ok(c) => c,
+        Err(r) => return (r.0, json!({ "error": r.1 })),
+    };
+    let tool = || {
+        serde_json::from_slice::<Value>(body)
+            .map_err(|e| AppError::Invalid(format!("the deploy tool isn't JSON: {e}")))
+    };
+    let result = match (url.split('?').next().unwrap_or(url), method) {
+        ("/v1/config/deploy-tool", tiny_http::Method::Get) => live.deploy_tool(&caller),
+        ("/v1/config/deploy-tool", tiny_http::Method::Put) => {
+            tool().and_then(|t| live.save(&t, &caller, "http"))
+        }
+        ("/v1/config/deploy-tool/test", tiny_http::Method::Post) => {
+            tool().and_then(|t| live.test(&t, &caller))
+        }
+        ("/v1/config/deploy-tool" | "/v1/config/deploy-tool/test", _) => {
+            return (405, json!({ "error": "method not allowed" }));
+        }
+        _ => return (404, json!({ "error": "not found" })),
+    };
+    match result {
+        Ok(v) => (200, v),
+        Err(e) => (code(&e), json!({ "error": e.to_string() })),
+    }
+}
+
 /// Percent-decodes one segment of a path.
 pub fn decode(segment: &str) -> String {
     let b = segment.as_bytes();
@@ -546,7 +588,9 @@ mod tests {
     fn plant(read_only: bool) -> (Oversight, Views) {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        let (oversight, views, _) = super::super::build(&path, None, read_only, None).unwrap();
+        let store = Box::new(oversight_application::MemoryStateStore::default());
+        let built = crate::assemble(&path, read_only, store).unwrap();
+        let (oversight, views) = (built.oversight, built.views);
         (oversight, views)
     }
 
@@ -667,7 +711,9 @@ mod tests {
     fn views_filter_and_group() {
         let file =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definition/oversight.yaml");
-        let (o, v, _) = super::super::build(&file, None, true, None).unwrap();
+        let store = Box::new(oversight_application::MemoryStateStore::default());
+        let built = crate::assemble(&file, true, store).unwrap();
+        let (o, v) = (built.oversight, built.views);
         let open = Auth::from(&Value::Null).unwrap();
         let get = |url: &str| route(&o, &v, &open, &tiny_http::Method::Get, url, None);
         let (code, views) = get("/v1/views");
@@ -698,33 +744,24 @@ mod tests {
             ids(&status, "services", "layer"),
             ["people", "orders", "orders"]
         );
-        assert_eq!(status["stages"], json!(["default"]));
+        assert_eq!(status["stages"], json!([]));
         let (_, stats) = get("/v1/stats?view=sales");
         let known = |o: &Value| o.as_object().unwrap().len();
         assert!(known(&stats["services"]) + known(&stats["errors"]) <= 3);
         assert_eq!(get("/v1/status?view=nope").0, 404);
         let (code, d) = get("/v1/definition");
         assert_eq!(code, 200);
-        assert_eq!(ids(&d, "stages", "name"), ["default", "production"]);
-        assert_eq!(d["stages"][0]["active"], true);
         assert_eq!(
-            d["stages"][0]["sources"],
-            json!(["victoriametrics", "victorialogs"])
+            d["deployTool"],
+            json!({ "name": "fake", "adapter": "fake" })
         );
-        let source = |name: &str| {
-            let all = d["sources"].as_array().unwrap();
-            all.iter().find(|s| s["name"] == name).unwrap().clone()
-        };
-        let loki = source("loki");
         assert_eq!(
-            (&loki["name"], &loki["active"]),
-            (&json!("loki"), &json!(false))
+            ids(&d, "observability", "signal"),
+            ["logs", "metrics", "traces", "ui"]
         );
-        let metrics = source("victoriametrics");
-        assert_eq!(metrics["defaults"], json!(["metrics"]));
-        assert_eq!(metrics["mapping"], "otel");
+        assert_eq!(d["observability"][1]["name"], "victoriametrics");
         // it isn't a caller of the telemetry
-        assert_eq!(metrics["url"], Value::Null);
+        assert_eq!(d["observability"][1]["url"], Value::Null);
         // what `default` was called
         assert_eq!(get("/v1/topology?view=layers").0, 200);
     }

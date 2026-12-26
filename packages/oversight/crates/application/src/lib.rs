@@ -12,14 +12,16 @@ pub mod views;
 
 pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
 pub use error::{AppError, AppResult};
-pub use layouts::{FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore};
+pub use layouts::{
+    FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore, emit_yaml,
+};
 pub use oversight::{
     Action, AllStats, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,
 };
 pub use ports::{
     Devices, Host, HostDevices, HostReader, Instance, InstanceStats, LogLine, LogQuery, LogReader,
     LogSource, MetricModel, MetricQuery, MetricSource, NetworkAddress, Platform, PlatformFactory,
-    PlatformSnapshot, Scaler, Selector, Series, ServiceRef, Span, StateStore, StatsReader,
+    PlatformSnapshot, Reached, Scaler, Selector, Series, ServiceRef, Span, StateStore, StatsReader,
     TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary, Workload,
     WorkloadControl, WorkloadReader,
 };

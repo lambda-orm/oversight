@@ -53,6 +53,9 @@ aside > p { padding: 6px; }
 .row > .dot { margin-left: auto; }
 .row[aria-level="1"] .label { font-weight: 600; }
 .icon { display: inline-flex; flex: none; }
+.search { padding: 3px 8px 4px 0; }
+.search input { width: 100%; padding: 3px 8px; font-size: 13px; }
+.search p { margin: 6px 2px 2px; font-size: 12.5px; }
 .row .icon { color: var(--ov-muted); }
 .chevron { display: inline-flex; flex: none; width: 14px; color: var(--ov-muted); transition: transform .1s; }
 .chevron.open { transform: rotate(90deg); }
@@ -81,6 +84,9 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0 0 16px; }
 dt { color: var(--ov-muted); }
 dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; overflow-wrap: anywhere; }
+.result { padding: 10px 14px; border: 1px solid var(--ov-border); border-left: 3px solid var(--ov-running, #2e9b5e); border-radius: 6px; overflow-wrap: anywhere; }
+.result.bad { border-left-color: var(--ov-blocked, #d64545); }
+.result p { margin: 4px 0 0; }
 .chip { display: inline-flex; padding: 1px 9px; font-size: 12.5px; font-weight: 400; border: 1px solid var(--ov-border); border-radius: 999px; }
 .chip.on, button.chip:hover { border-color: var(--ov-accent); color: var(--ov-accent); }
 

@@ -1,0 +1,38 @@
+# The lab tig: Telegraf, InfluxDB and Grafana
+version: 1
+include: [common.yaml, grafana.yaml, stacks/tig.yaml]
+vars: { grafanaUrl: "${GRAFANA_URL}" }
+
+domain:
+  volumes:
+    - { name: telemetry, title: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" } }
+  services:
+    - name: otel-collector
+      relations:
+        - { to: postgres, kind: reads, label: metrics }
+        - { to: telegraf, kind: writes, label: OTLP }
+    - { name: grafana, relations: [{ to: influxdb, kind: reads }] }
+    - { name: oversight-ops, relations: [{ to: influxdb, kind: reads }] }
+    - name: telegraf
+      description: { en: Takes the telemetry to InfluxDB, es: Lleva la telemetría a InfluxDB }
+      criticality: N2
+      repositoryUrl: https://github.com/influxdata/telegraf
+      siteUrl: https://docs.influxdata.com/telegraf/v1/
+      license: { name: MIT, url: "https://github.com/influxdata/telegraf/blob/master/LICENSE" }
+      tags: [metrics, logs, traces]
+      group: observability
+      relations: [{ to: influxdb, kind: writes, label: "metrics, logs, traces" }]
+    - name: influxdb
+      description: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" }
+      criticality: N2
+      repositoryUrl: https://github.com/influxdata/influxdb
+      siteUrl: https://docs.influxdata.com/influxdb3/core/
+      license: { name: MIT or Apache-2.0, url: "https://github.com/influxdata/influxdb/blob/main/LICENSE-MIT" }
+      tags: [store, metrics, logs, traces]
+      group: observability
+      volumes: [{ name: telemetry, path: /data }]
+      ports: { 8181: { name: http, protocol: http } }
+
+infrastructure:
+  volumeMappings:
+    telemetry: "${composeProject}_influxdb"

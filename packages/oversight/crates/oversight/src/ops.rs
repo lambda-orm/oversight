@@ -4,6 +4,7 @@
 //!
 //! - `GET /health/live`, `GET /health/ready`: open.
 //! - `GET /v1/whoami`: the caller's permissions.
+//! - `GET /v1/telemetry/{signal}/{name}/test`: whether a source answers (logs, metrics, traces).
 //! - `GET /v1/telemetry`: the sources, the presets of each metrics source and the defaults.
 //! - `GET /v1/services/{id}/logs?since=SECS&limit=N&contains=TEXT`: the service's logs, oldest first.
 //! - `GET /v1/services/{id}/metrics`: the presets its metrics source answers.
@@ -45,8 +46,8 @@ pub fn registry() -> TelemetryRegistry {
 }
 
 /// Loads the scenario and builds its telemetry sources.
-pub fn build(config: &std::path::Path, stage: Option<String>) -> Option<(Telemetry, Value)> {
-    let loaded = match oversight_config::load(config, &super::options(stage)) {
+pub fn build(config: &std::path::Path) -> Option<(Telemetry, Value)> {
+    let loaded = match oversight_config::load(config, &super::options()) {
         Ok(l) => l,
         Err(f) => {
             for e in &f.errors {
@@ -65,6 +66,25 @@ pub fn build(config: &std::path::Path, stage: Option<String>) -> Option<(Telemet
     Some((telemetry, loaded.scenario.auth.clone()))
 }
 
+/// Tries a source of the telemetry: that it doesn't answer is what is told, not an error of the request.
+pub fn tested(
+    telemetry: &Telemetry,
+    signal: &str,
+    name: &str,
+    caller: &oversight_application::Caller,
+) -> Result<Value, AppError> {
+    let start = std::time::Instant::now();
+    match telemetry.check(signal, name, caller) {
+        Ok(found) => Ok(
+            json!({ "ok": true, "error": null, "found": found, "ms": start.elapsed().as_millis() as u64 }),
+        ),
+        Err(e @ (AppError::Forbidden(_) | AppError::NotFound(_))) => Err(e),
+        Err(e) => Ok(
+            json!({ "ok": false, "error": e.to_string(), "found": 0, "ms": start.elapsed().as_millis() as u64 }),
+        ),
+    }
+}
+
 fn usage(message: &str) -> ExitCode {
     eprintln!("{message}\n{}", super::OPS_USAGE);
     ExitCode::from(2)
@@ -72,7 +92,6 @@ fn usage(message: &str) -> ExitCode {
 
 pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
-    let mut stage = super::default_stage();
     let mut listen =
         std::env::var("OVERSIGHT_OPS_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let mut mode = Mode::from_env();
@@ -82,10 +101,6 @@ pub fn run(args: &[String]) -> ExitCode {
             "--config" => match it.next() {
                 Some(f) => config = PathBuf::from(f),
                 None => return usage("--config needs a file"),
-            },
-            "--stage" => match it.next() {
-                Some(s) => stage = Some(s.clone()),
-                None => return usage("--stage needs a name"),
             },
             "--listen" => match it.next() {
                 Some(l) => listen = l.clone(),
@@ -102,7 +117,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return usage(&e),
     };
-    let Some((telemetry, auth)) = build(&config, stage) else {
+    let Some((telemetry, auth)) = build(&config) else {
         return ExitCode::FAILURE;
     };
     let auth = match Auth::from(&auth) {
@@ -164,6 +179,7 @@ fn route(
     let result: Result<Value, AppError> = match parts.as_slice() {
         ["v1", "whoami"] => Ok(json!({ "permissions": caller.permissions })),
         ["v1", "telemetry"] => telemetry.sources(&caller).and_then(|s| to_json(&s)),
+        ["v1", "telemetry", signal, name, "test"] => tested(telemetry, signal, name, &caller),
         ["v1", "services", id, "logs"] => {
             let contains = param(query, "contains").map(|c| decode(&c.replace('+', " ")));
             telemetry
@@ -252,7 +268,28 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        build(&path, None).unwrap().0
+        build(&path).unwrap().0
+    }
+
+    #[test]
+    fn a_source_is_tried() {
+        let t = plant();
+        let auth = Auth::from(&json!({ "credentials": {
+            "o": { "adapter": "token", "token": "o", "grant": ["read", "telemetry"] },
+            "v": { "adapter": "token", "token": "v", "grant": ["read"] }
+        } }))
+        .unwrap();
+        let method = tiny_http::Method::Get;
+        let get = |url: &str| route(&t, &auth, &method, url, Some("Bearer o"));
+        // nobody answers there: it is told, and it isn't an error of the request
+        let (code, told) = get("/v1/telemetry/logs/loki/test");
+        assert_eq!((code, &told["ok"]), (200, &json!(false)), "{told}");
+        assert!(told["error"].is_string());
+        assert_eq!(get("/v1/telemetry/logs/nope/test").0, 404);
+        assert_eq!(get("/v1/telemetry/ui/grafana/test").0, 404);
+        let viewer = Some("Bearer v");
+        let url = "/v1/telemetry/logs/loki/test";
+        assert_eq!(route(&t, &auth, &method, url, viewer).0, 403);
     }
 
     #[test]

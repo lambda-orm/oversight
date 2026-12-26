@@ -6,10 +6,11 @@ use serde_json::{Value, json};
 use super::{
     Args, Effect, Resource, Server, Tool, flag, guide_output, integer, list, map, service_arg, text,
 };
+use crate::live::Live;
 use crate::serve::{self, audit, control, decode, hosts, stats, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 19] = [
     "oversight_whoami",
     "oversight_guide",
     "services_status",
@@ -26,6 +27,9 @@ pub const NAMES: [&str; 16] = [
     "layout_get",
     "layout_put",
     "layout_delete",
+    "deploy_tool_get",
+    "deploy_tool_test",
+    "deploy_tool_save",
 ];
 
 const PROMPTS: &[(&str, &str)] = &[
@@ -53,6 +57,7 @@ const PROMPTS: &[(&str, &str)] = &[
 ];
 
 pub struct Supervision<'a> {
+    pub live: &'a Live,
     pub oversight: &'a Oversight,
     pub layouts: &'a Layouts,
     pub views: &'a Views,
@@ -163,7 +168,6 @@ impl Server for Supervision<'_> {
                 required: &[],
                 output: json!({
                     "site": text("The site this oversight supervises"),
-                    "stages": list("Its active stages", "string"),
                     "state": text("The state wanted of the whole instance: running, stopped or maintenance"),
                     "count": map("How many services are in each state, before the filters"),
                     "services": list("id, state, health, ready (ready/wanted), layer, group, restarts, needs (what it requires and isn't running), stoppedOnPurpose, supervised", "object"),
@@ -252,16 +256,17 @@ impl Server for Supervision<'_> {
             Tool {
                 name: "definition_get",
                 title: "Definition",
-                description: "What the scenario defines besides its services and views: the stages (its configurations) and the active one, the telemetry's sources and the platforms.",
+                description: "What the scenario defines besides its services and views: the tool that deploys them, where their logs, metrics and traces are read from, the networks and the volumes.",
                 permission: Some("read"),
                 effect: Effect::Reads,
                 properties: json!({}),
                 required: &[],
                 output: json!({
                     "site": text("The site this oversight supervises"),
-                    "stages": list("name, title, description, active, sources", "object"),
-                    "sources": list("name, adapter, signals, defaults, mapping, url, active", "object"),
-                    "platforms": list("name, adapter, default", "object")
+                    "deployTool": map("name and adapter (docker, kubernetes) of what runs the services"),
+                    "observability": list("signal (logs, metrics, traces, errors, ui), name, adapter, url", "object"),
+                    "networks": list("name, title, description, network, services", "object"),
+                    "volumes": list("name, title, description, mapped, services", "object")
                 }),
                 example: json!({}),
             },
@@ -336,6 +341,53 @@ impl Server for Supervision<'_> {
                 output: json!({ "ok": flag("Forgotten"), "view": text("The view") }),
                 example: json!({ "view": "mine" }),
             },
+            Tool {
+                name: "deploy_tool_get",
+                title: "Deploy tool",
+                description: "What runs the services (docker or kubernetes) and how oversight reaches it, as it is written: ${NAME} and ${NAME:default} are variables, never their value.",
+                permission: Some("admin"),
+                effect: Effect::Reads,
+                properties: json!({}),
+                required: &[],
+                output: json!({
+                    "deployTool": { "type": ["object", "null"], "description": "adapter and its settings; null if there is none yet" },
+                    "file": { "type": ["string", "null"], "description": "The file it is saved in, if it has its own" },
+                    "editable": flag("Whether deploy_tool_save may change it"),
+                    "why": { "type": ["string", "null"], "description": "Why it may not" }
+                }),
+                example: json!({}),
+            },
+            Tool {
+                name: "deploy_tool_test",
+                title: "Try a deploy tool",
+                description: "Tries the connection of a deploy tool, saved or not, and changes nothing: docker { adapter, endpoint, compose: { project } }, kubernetes { adapter, kubeconfig, context, namespace }. What oversight runs in has to reach it.",
+                permission: Some("admin"),
+                effect: Effect::Reads,
+                properties: json!({ "deployTool": map("Its adapter and its settings, with ${NAME} or ${NAME:default} where a variable goes") }),
+                required: &["deployTool"],
+                output: json!({
+                    "ok": flag("It answered"),
+                    "error": { "type": ["string", "null"], "description": "Why it didn't" },
+                    "version": { "type": ["string", "null"], "description": "What answered" },
+                    "hosts": list("Its machines", "string"),
+                    "workloads": list("What it runs", "string"),
+                    "services": integer("How many services this oversight supervises"),
+                    "missing": list("The services it doesn't have", "string"),
+                    "notes": list("What it doesn't let read", "string")
+                }),
+                example: json!({ "deployTool": { "adapter": "fake" } }),
+            },
+            Tool {
+                name: "deploy_tool_save",
+                title: "Save the deploy tool",
+                description: "Saves the whole deploy tool in the place of the one there was, and oversight supervises with it at once: try it first (deploy_tool_test), and do it only when the person asks for it.",
+                permission: Some("admin"),
+                effect: Effect::Destroys,
+                properties: json!({ "deployTool": map("Its adapter and its settings, all of them") }),
+                required: &["deployTool"],
+                output: json!({ "ok": flag("Saved and in use") }),
+                example: json!({ "deployTool": { "adapter": "docker", "endpoint": "unix:///var/run/docker.sock", "compose": { "project": "shop" } } }),
+            },
         ]
     }
 
@@ -390,6 +442,15 @@ impl Server for Supervision<'_> {
                 };
                 audit(tool, view, caller, "mcp", &done);
                 done.map(|()| json!({ "ok": true, "view": view }))
+            }
+            "deploy_tool_get" => self.live.deploy_tool(caller),
+            "deploy_tool_test" | "deploy_tool_save" => {
+                let wanted = args.value("deployTool").cloned().unwrap_or_default();
+                if tool == "deploy_tool_test" {
+                    self.live.test(&wanted, caller)
+                } else {
+                    self.live.save(&wanted, caller, "mcp")
+                }
             }
             other => Err(AppError::NotFound(other.to_owned())),
         }
@@ -523,7 +584,6 @@ fn status(all: &Value, args: &Args) -> AppResult<Value> {
         .collect();
     Ok(json!({
         "site": all["site"],
-        "stages": all["stages"],
         "state": all["state"],
         "count": count,
         "services": shown,
@@ -570,22 +630,24 @@ mod tests {
     use super::super::tests::{check_server, names, rpc, tool};
     use super::*;
 
-    fn plant(read_only: bool) -> (Oversight, Layouts, Views) {
+    /// The daemon of the plant, and what it serves.
+    struct Plant(Live, std::sync::Arc<crate::live::App>);
+
+    fn plant(read_only: bool) -> Plant {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        let (oversight, views, _) = crate::build(&path, None, read_only, None).unwrap();
-        let layouts = Layouts::new(Box::new(MemoryLayoutStore::default()), read_only);
-        (oversight, layouts, views)
+        let layouts = std::sync::Arc::new(MemoryLayoutStore::default());
+        let live = Live::open(&path, read_only, None, layouts).unwrap();
+        let app = live.app();
+        Plant(live, app)
     }
 
-    fn server(
-        (oversight, layouts, views): &(Oversight, Layouts, Views),
-        writes: bool,
-    ) -> Supervision<'_> {
+    fn server(Plant(live, app): &Plant, writes: bool) -> Supervision<'_> {
         Supervision {
-            oversight,
-            layouts,
-            views,
+            live,
+            oversight: &app.oversight,
+            layouts: &app.layouts,
+            views: &app.views,
             writes,
         }
     }
@@ -598,7 +660,7 @@ mod tests {
         let listed: Vec<&str> = s.tools().iter().map(|t| t.name).collect();
         assert_eq!(listed, NAMES);
         // every read answers, and what it answers is what its schema says
-        let all = Caller::remote(&["read", "logs", "control", "layout"]);
+        let all = Caller::remote(&["read", "logs", "control", "layout", "admin"]);
         for t in s.tools().iter().filter(|t| t.effect == Effect::Reads) {
             let got = tool(&s, &all, t.name, t.example.clone());
             assert_eq!(got["isError"], false, "{}: {got}", t.name);
@@ -663,7 +725,7 @@ mod tests {
         let p = plant(false);
         let s = server(&p, true);
         let admin = Caller::remote(&["admin"]);
-        for id in p.0.catalog().supervised().filter(|s| s.protected) {
+        for id in p.1.oversight.catalog().supervised().filter(|s| s.protected) {
             let got = tool(
                 &s,
                 &admin,

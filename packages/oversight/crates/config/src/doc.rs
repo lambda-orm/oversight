@@ -15,8 +15,6 @@ pub struct InstanceDoc {
     pub description: Text,
     pub site: String,
     #[serde(default)]
-    pub stages: Vec<String>,
-    #[serde(default)]
     pub api: ApiDoc,
     #[serde(default)]
     pub poll_interval: Option<String>,
@@ -274,37 +272,6 @@ pub struct SiteDoc {
     pub name: Option<Text>,
     #[serde(default)]
     pub description: Text,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StageDoc {
-    #[serde(default)]
-    pub name: Option<Text>,
-    #[serde(default)]
-    pub description: Text,
-    #[serde(default)]
-    pub placement: PlacementDoc,
-    #[serde(default)]
-    pub crossings: Vec<CrossingDoc>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacementDoc {
-    #[serde(default)]
-    pub groups: BTreeMap<String, String>,
-    #[serde(default)]
-    pub services: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CrossingDoc {
-    pub from: String,
-    pub to: String,
-    #[serde(default)]
-    pub via: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]

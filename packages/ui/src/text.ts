@@ -33,10 +33,10 @@ export const byLayer = (services: ServiceStatus[]): [string, ServiceStatus[]][] 
 	return none ? [...named, ['', none]] : named
 }
 
-/** The search of the list: every word (split by spaces or "+") in id, name, layer, state, tags or protocols */
+/** The search of the list: every word (split by spaces or "+") in id, name, layer, group, criticality, state, tags or protocols */
 export const matches = (service: ServiceStatus, search: string, lang = 'en'): boolean => {
 	const words = search.toLowerCase().split(/[\s+]+/).filter(Boolean)
 	if (!words.length) return true
-	const hay = [service.id, service.name, textOf(service.description, lang), service.layer ?? '', textOf(service.layerName, lang), service.workload.state, ...service.tags, ...service.protocols ?? []].join(' ').toLowerCase()
+	const hay = [service.id, service.name, textOf(service.description, lang), service.layer ?? '', textOf(service.layerName, lang), service.group ?? '', service.criticality ?? '', service.workload.state, ...service.tags, ...service.protocols ?? []].join(' ').toLowerCase()
 	return words.every(w => hay.includes(w))
 }

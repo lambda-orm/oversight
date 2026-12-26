@@ -1,7 +1,7 @@
 # oversight IDE
 
 Connects to several oversight daemons — each with the URL its backend reaches, optionally its oversight-ops (logs and
-metrics) and, if it asks, a token — and shows in a tree their services, views, sources, stages and hosts, and opens each one in a tab, with [`@lambdaorm/oversight-ui`](../ui/README.md). Also as a desktop app: [ide-desktop](../ide-desktop/README.md).
+metrics) and, if it asks, a token — and shows in a tree their services, volumes, deploy tool, observability, networks, hosts and views, and opens each one in a tab, with [`@lambdaorm/oversight-ui`](../ui/README.md). Also as a desktop app: [ide-desktop](../ide-desktop/README.md).
 
 ## How it reaches the daemons
 
@@ -17,6 +17,8 @@ daemons answer no CORS: they never see the browser.
   it the proxy reaches none (`403` that says so): an open proxy would reach any host of its network.
 - It keeps no connection and no credential: they stay in the browser (the token for the tab, or remembered if asked).
   It forwards the credential headers and drops cookies, `Origin` and `Referer`.
+- The deploy tool (docker or kubernetes) is tried and saved in its tab, by a token with `admin`; the stores of logs, metrics and traces are
+  tried in theirs, by the oversight-ops of the connection.
 
 ## Run it
 

@@ -188,6 +188,31 @@ pub trait PlatformFactory: Send + Sync {
         settings: &Map<String, Value>,
         services: &[ServiceRef],
     ) -> Result<Platform, String>;
+    /// Tries its connection: builds it and reads it once, changing nothing.
+    fn check(&self, settings: &Map<String, Value>) -> Result<Reached, String> {
+        let platform = self.build("check", settings, &[])?;
+        let read = platform.reader.snapshot().map_err(|e| e.to_string())?;
+        let hosts = match &platform.hosts {
+            Some(h) => h.hosts().map_err(|e| e.to_string())?,
+            None => vec![],
+        };
+        Ok(Reached {
+            version: hosts.iter().find_map(|h| h.runtime.clone()),
+            hosts: hosts.into_iter().map(|h| h.name).collect(),
+            workloads: read.workloads.into_iter().map(|w| w.name).collect(),
+            notes: vec![],
+        })
+    }
+}
+
+/// What a platform answered when its connection was tried.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Reached {
+    pub version: Option<String>,
+    pub hosts: Vec<String>,
+    pub workloads: Vec<String>,
+    /// What it doesn't let read.
+    pub notes: Vec<String>,
 }
 
 /// The desired state, kept across restarts (§10.1).

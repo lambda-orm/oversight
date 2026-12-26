@@ -1,4 +1,4 @@
-//! The views (§6.8): which services and nodes one shows and in which layers. Also how a stage says which services it has.
+//! The views (§6.8): which services and nodes one shows and in which layers. Also how a network says which services it has.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

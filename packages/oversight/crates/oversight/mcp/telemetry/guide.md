@@ -6,6 +6,7 @@ Victoria, Elasticsearch, InfluxDB). It only reads. You never write a query of th
 ## First calls
 
 1. `telemetry_sources`: which signals there are. One without a source answers `unsupported`: that isn't "no errors".
+   `telemetry_test` tells whether one answers.
 2. `metrics_presets` of a service: the metrics it has, by name.
 3. The question: `logs_search`, `metrics_query`, `traces_search`.
 

@@ -1,0 +1,124 @@
+# What every lab has: the gateway and its database, oversight, and docker, that runs them. Each lab is its own file, that includes
+# this one and adds its stores: ./start gives it to oversight (lgtm.yaml, victoria.yaml, elk.yaml, tig.yaml, sentry.yaml). The
+# views, each with its layers, are in views/.
+version: 1
+vars:
+  composeProject: ${LAB_PROJECT}
+instance: { name: lab, site: lab }
+auth:
+  credentials:
+    administrator: { adapter: token, token: "${OVERSIGHT_TOKEN}", grant: [read, control, scale, logs, telemetry, layout, admin] }
+
+# the services and how they relate; the ones of its telemetry are in the file of each lab
+# what is lost without each one, in `criticality`: N1, the lab answers nothing; N2, its telemetry or its supervision; N3, a tool
+domain:
+  defaults:
+    observability: { service: "{{name}}" }
+  # where the services keep their data; what each one is in docker, in `volumeMappings`
+  volumes:
+    - { name: tpch, title: { en: The TPC-H database, es: La base de TPC-H } }
+    - { name: workspace, title: { en: The model and the workbench of the gateway, es: El modelo y el workbench del gateway } }
+  services:
+    - name: dgw
+      description: { en: The terminal client that runs the cases, es: El cliente de terminal que ejecuta los casos }
+      criticality: N3
+      repositoryUrl: https://github.com/lambda-orm/data-gateway/tree/main/packages/cli
+      wikiUrl: https://lambda-orm.github.io/wiki/cli/
+      license: { name: MIT, url: "https://github.com/lambda-orm/data-gateway/blob/main/packages/cli/LICENSE" }
+      tags: [lambdaorm, cli]
+      group: clients
+      relations: [{ to: data-gateway, label: REST }]
+    - name: data-gateway-ide
+      description: { en: The IDE of the Data Gateway, es: El IDE del Data Gateway }
+      criticality: N3
+      repositoryUrl: https://github.com/lambda-orm/data-gateway/tree/main/packages/ide
+      wikiUrl: https://lambda-orm.github.io/wiki/ide/
+      license: { name: Elastic License 2.0, url: "https://github.com/lambda-orm/data-gateway/blob/main/LICENSE" }
+      tags: [lambdaorm, ide]
+      group: clients
+      ports: { 8080: { name: http, protocol: http } }
+      relations: [{ to: data-gateway, label: management }]
+    - name: data-gateway
+      description: { en: "λORM over TPC-H: REST, WebSocket and management", es: "λORM sobre TPC-H: REST, WebSocket y administración" }
+      repositoryUrl: https://github.com/lambda-orm/data-gateway
+      wikiUrl: https://lambda-orm.github.io/wiki/data-gateway/
+      license: { name: Elastic License 2.0, url: "https://github.com/lambda-orm/data-gateway/blob/main/LICENSE" }
+      tags: [lambdaorm, api]
+      protocols: [http, sse, websocket]
+      group: apps
+      volumes: [{ name: workspace, path: /workspace }]
+      icon: gateway
+      criticality: N1
+      ports: { 9291: { name: http, protocol: http }, 9292: { name: management, protocol: http }, 9293: { name: websocket, protocol: http } }
+      # how the IDE opens it, each in a tab
+      endpoints:
+        - { name: REST, protocol: http, url: "http://data-gateway:9291/tpch", docs: /openapi.json }
+        - { name: events, protocol: sse, url: "http://data-gateway:9291/tpch/subscribe?entity=Customers" }
+        - { name: live, protocol: websocket, url: "ws://data-gateway:9293/tpch" }
+        - { name: management, protocol: http, url: "http://data-gateway:9292", docs: /openapi.json }
+      relations:
+        - { to: postgres, kind: reads, required: true }
+        - { to: otel-collector, kind: writes, label: OTLP }
+    - name: postgres
+      description: { en: PostgreSQL with TPC-H, es: PostgreSQL con TPC-H }
+      repositoryUrl: https://github.com/postgres/postgres
+      siteUrl: https://www.postgresql.org
+      wikiUrl: https://wiki.postgresql.org
+      license: { name: PostgreSQL License, url: "https://www.postgresql.org/about/licence/" }
+      tags: [database, sql]
+      protocols: [postgresql]
+      group: data
+      volumes: [{ name: tpch, path: /var/lib/postgresql/data }]
+      criticality: N1
+      ports: { 5432: { name: postgres, protocol: tcp } }
+    - name: otel-collector
+      description: { en: Receives the telemetry and writes it to the stores, es: Recibe la telemetría y la escribe en los almacenes }
+      criticality: N2
+      repositoryUrl: https://github.com/open-telemetry/opentelemetry-collector-contrib
+      siteUrl: https://opentelemetry.io/docs/collector/
+      license: { name: Apache-2.0, url: "https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/LICENSE" }
+      tags: [opentelemetry, metrics, logs, traces]
+      protocols: [otlp/http]
+      group: observability
+      ports: { 4318: { name: otlp-http, protocol: http } }
+    - name: oversight
+      description: { en: The state of the services and their control, es: El estado de los servicios y su control }
+      criticality: N2
+      repositoryUrl: https://github.com/lambda-orm/oversight
+      license: { name: Elastic License 2.0, url: "https://github.com/lambda-orm/oversight/blob/main/LICENSE" }
+      tags: [lambdaorm, supervision]
+      protocols: [http, mcp]
+      group: supervision
+      ports: { 9480: { name: http, protocol: http } }
+    - name: oversight-ops
+      description: { en: "Their logs, metrics and traces, read by λORM", es: "Sus logs, métricas y trazas, leídos por λORM" }
+      criticality: N3
+      repositoryUrl: https://github.com/lambda-orm/oversight
+      license: { name: Elastic License 2.0, url: "https://github.com/lambda-orm/oversight/blob/main/LICENSE" }
+      tags: [lambdaorm, supervision]
+      protocols: [http, mcp]
+      group: supervision
+      ports: { 9481: { name: http, protocol: http } }
+    - name: oversight-ide
+      description: { en: The IDE of oversight, es: El IDE de oversight }
+      criticality: N3
+      repositoryUrl: https://github.com/lambda-orm/oversight/tree/main/packages/ide
+      license: { name: Elastic License 2.0, url: "https://github.com/lambda-orm/oversight/blob/main/LICENSE" }
+      tags: [lambdaorm, ide]
+      group: supervision
+      ports: { 8080: { name: http, protocol: http } }
+      relations: [{ to: oversight, label: REST }, { to: oversight-ops, label: REST }]
+
+infrastructure:
+  # the containers of this compose project, by their name in compose.yaml. The IDE of oversight tries it and saves it there
+  deployTool: { file: deploy/tool.yaml }
+  networks:
+    - { name: lab, title: { en: The network of the lab, es: La red del laboratorio }, network: "${composeProject}_default" }
+  # what each volume is in docker
+  volumeMappings:
+    tpch: "${composeProject}_postgres"
+    workspace: { type: bind, source: lab/gateway/workspace }
+  views:
+    - { name: default, file: views/default.yaml }
+    - { name: gateway, file: views/gateway.yaml }
+    - { name: telemetry, file: views/telemetry.yaml }

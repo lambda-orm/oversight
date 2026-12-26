@@ -1,10 +1,9 @@
-# The plant's own oversight, stage lite, on the fake platform with LGTM (to try it without containers).
+# The plant's own oversight, on the fake platform with LGTM (to try it without containers).
 version: 1
 include: [platforms/fake.yaml, stacks/lgtm.yaml, catalog.yaml]
 instance:
   name: plant-p1
   site: plant
-  stages: [lite]
   fragmentPath: [../../fragments]
 peers:
   cloud: { url: "${CLOUD_OVERSIGHT_URL:}", token: "${CLOUD_OVERSIGHT_TOKEN:}", site: cloud }

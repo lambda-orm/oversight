@@ -43,6 +43,7 @@ export class OvServices extends LitElement {
 		view: { type: String },
 		getToken: { attribute: false },
 		toolbar: { attribute: false },
+		flat: { type: Boolean },
 		pinned: { type: Boolean },
 		tabs: { attribute: false },
 		selected: { state: true },
@@ -64,6 +65,8 @@ export class OvServices extends LitElement {
 	getToken?: TokenSource
 	/** The bar of the page, instead of one here */
 	toolbar?: OvToolbar
+	/** The services in one list, without the layers */
+	flat = false
 	/** Its view is the one given: no other is offered */
 	pinned = false
 	/** The tabs there are, the first one shown if `tab` isn't one of them */
@@ -143,7 +146,7 @@ export class OvServices extends LitElement {
 			case 'hosts':
 				return html`<ov-hosts class="shown" .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}></ov-hosts>`
 			default:
-				return html`<ov-status class="shown" barless .view=${view} .search=${this.search} .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
+				return html`<ov-status class="shown" barless .flat=${this.flat} .view=${view} .search=${this.search} .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
 					.selected=${this.selected} @ov-select=${(e: CustomEvent<ServiceStatus>) => this.pick(e.detail.id)}></ov-status>`
 		}
 	}

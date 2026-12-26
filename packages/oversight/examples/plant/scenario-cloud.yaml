@@ -1,4 +1,4 @@
-# The cloud oversight for the plants in stage lite, on Kubernetes with LGTM.
+# The cloud oversight for the plants, on Kubernetes with LGTM.
 version: 1
 include: [platforms/kubernetes.yaml, stacks/lgtm.yaml, catalog.yaml]
 vars:
@@ -6,6 +6,5 @@ vars:
 instance:
   name: cloud
   site: cloud
-  stages: [lite]
   api: { http: { listen: "0.0.0.0:7070" } }
   fragmentPath: [../../fragments]

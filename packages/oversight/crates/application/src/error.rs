@@ -5,7 +5,7 @@ use std::fmt;
 pub enum AppError {
     /// No such node.
     NotFound(String),
-    /// Not allowed (a protected service, a stage that isn't supervised…): 403.
+    /// Not allowed (a protected service, a site that isn't supervised…): 403.
     Forbidden(String),
     /// The platform or the scenario doesn't offer it: 501.
     Unsupported { op: String, reason: String },

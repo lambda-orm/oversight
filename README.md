@@ -2,7 +2,7 @@
 
 Environment-agnostic supervision for services: topology, live state and federation — driven entirely by configuration.
 oversight reads a **scenario** (YAML: the platform where the services run, where their telemetry is, the catalog of
-services with their relations, layers, sites and stages) and tells what runs, what is down and why; it controls the
+services with their relations, layers and sites) and tells what runs, what is down and why; it controls the
 services and reads their telemetry. It knows nothing about the product it supervises, and the services know nothing
 about it: what it knows comes from the platform, from the OpenTelemetry the services already emit, and from its
 configuration.
@@ -41,7 +41,7 @@ Open http://localhost:8099 and add a connection to `http://oversight:9480`.
   dashboards and cases to run. `lgtm` keeps the telemetry in Prometheus, Loki and Tempo; `victoria`, in VictoriaMetrics,
   VictoriaLogs and VictoriaTraces; `elk`, in Elasticsearch; `tig`, in InfluxDB; `sentry` has the errors in GlitchTip.
 - [packages/oversight/examples](packages/oversight/examples/README.md) — scenarios for every platform × stack, one site
-  and two sites with stages.
+  and two sites.
 
 ## Development
 

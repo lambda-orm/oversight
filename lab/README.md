@@ -286,7 +286,7 @@ Para probarlo, pedile:
 - Después de `./run 14 16`: "¿Qué errores tuvo data-gateway en la última hora y dónde empiezan?"
 - "Reiniciá data-gateway con cuidado", o el prompt `restart_safely`.
 
-El token `administrator` deja **parar y reiniciar los contenedores del laboratorio**. Para que un agente solo mire, agregá
+El token `administrator` deja **parar y reiniciar los contenedores del laboratorio**, y cambiar su herramienta de despliegue. Para que un agente solo mire, agregá
 `OVERSIGHT_MCP: read` a `oversight` en `compose.yaml`.
 
 ## Un recorrido
@@ -342,11 +342,12 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | Lo que supervisa oversight, definido en `oversight.yaml`: los servicios y cómo se relacionan (`domain`), y dónde corren y de dónde sale la telemetría (`infrastructure`), con un *stage* por laboratorio. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
+| `oversight/` | Lo que supervisa oversight. En `common.yaml`, lo que comparten los laboratorios: los servicios, su criticidad y cómo se relacionan (`domain`); en `<laboratorio>.yaml`, de dónde sale su telemetría. En `deploy/tool.yaml`, la herramienta de despliegue que los corre: se prueba y se guarda desde el IDE de oversight. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
 | `observability/` | El Collector y el tablero de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 
-Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`: aparece como un cambio en git.
+Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`, y la herramienta de despliegue que guardes desde el de
+oversight, en `oversight/deploy`: aparecen como un cambio en git.
 
 ## Si algo falla
 

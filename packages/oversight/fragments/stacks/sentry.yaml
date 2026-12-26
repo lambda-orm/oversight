@@ -1,16 +1,21 @@
 # Sentry (self-hosted) for errors and traces (§7): the services' OTLP traces/errors go to its OTLP endpoint. FSL —
 # check §7.4; GlitchTip (MIT) speaks the same API (stacks/glitchtip.yaml).
 infrastructure:
-  sources:
-    - name: sentry
+  observability:
+    traces:
       adapter: sentry
-      default: true
       flavor: sentry
       url: ${sentryUrl:http://sentry:9000}
       organization: ${sentryOrg:sentry}
       headers: { Authorization: "Bearer ${SENTRY_TOKEN}" }
       timeout: 10s
       fields: { service.name: project }
-      signals: [errors, traces]
-    - { name: platform, adapter: platform, default: true }
-    - { name: sentry-ui, adapter: sentry-ui, default: true, url: "${sentryUrl:http://sentry:9000}", organization: "${sentryOrg:sentry}" }
+    errors:
+      adapter: sentry
+      flavor: sentry
+      url: ${sentryUrl:http://sentry:9000}
+      organization: ${sentryOrg:sentry}
+      headers: { Authorization: "Bearer ${SENTRY_TOKEN}" }
+      timeout: 10s
+      fields: { service.name: project }
+    ui: { adapter: sentry-ui, url: "${sentryUrl:http://sentry:9000}", organization: "${sentryOrg:sentry}" }

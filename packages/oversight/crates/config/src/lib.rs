@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use oversight_domain::catalog::place;
 use oversight_domain::{
-    About, Catalog, Crossing, Layer, License, Node, NodeId, Order, Relation, Service, Site, Stage,
-    Text, VolumeUse,
+    About, Catalog, Layer, License, Node, NodeId, Order, Placement, Relation, Service, Site, Text,
+    VolumeUse,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -25,7 +25,7 @@ use serde_json::{Map, Value};
 
 pub use interp::{expand, fill, known_placeholder, placeholders};
 pub use places::{NetworkInfo, VolumeInfo};
-pub use summary::{Definition, PlatformInfo, SourceInfo, StageInfo};
+pub use summary::{Definition, DeployToolInfo, SignalInfo};
 pub use view::{ViewSource, parse_view, read_view, valid_name as valid_view_name};
 pub use yaml::parse as parse_yaml;
 
@@ -44,6 +44,9 @@ pub const PERMISSIONS: [&str; 8] = [
     "admin",
 ];
 
+/// What the telemetry is about. The last two: a tracker of errors, and where the links to the dashboards go.
+const SIGNALS: [&str; 5] = ["logs", "metrics", "traces", "errors", "ui"];
+
 const SECTIONS: [&str; 19] = [
     "version",
     "include",
@@ -59,7 +62,7 @@ const SECTIONS: [&str; 19] = [
     "nodes",
     "layers",
     "sites",
-    "stages",
+    "placement",
     "order",
     "volumes",
     "volumeMappings",
@@ -86,8 +89,6 @@ pub struct Options {
     pub telemetry_adapters: Option<Vec<String>>,
     pub credential_adapters: Option<Vec<String>>,
     pub extensions: Option<Vec<String>>,
-    /// The stage to load (§4.9), instead of the one the scenario says.
-    pub stage: Option<String>,
 }
 
 /// A problem in the scenario, with the key it is at.
@@ -119,7 +120,6 @@ pub struct Instance {
     pub name: String,
     pub description: Text,
     pub site: String,
-    pub stages: Vec<String>,
     pub socket: Option<String>,
     pub socket_group: Option<String>,
     pub http_listen: Option<String>,
@@ -171,10 +171,6 @@ pub struct Scenario {
     pub peers: BTreeMap<String, Peer>,
     pub extensions: BTreeMap<String, Value>,
     pub catalog: Catalog,
-    /// The stage it was loaded with, if it has any.
-    pub stage: Option<String>,
-    /// Every stage it has.
-    pub stages: Vec<String>,
     /// What it defines besides its services and views, to be told.
     pub definition: Definition,
     /// The views, in their order. `default` is what is shown at first.
@@ -185,10 +181,48 @@ pub struct Scenario {
 pub struct Loaded {
     pub scenario: Scenario,
     pub warnings: Vec<Problem>,
-    /// The merged document as it is in its stage, `${…}` resolved.
+    /// The merged document as it is read, `${…}` resolved.
     pub merged: Value,
     /// Key path → the file it came from.
     pub origins: BTreeMap<String, String>,
+    pub deploy_tool: DeployToolSource,
+}
+
+/// The deploy tool as it is written, to be changed (§4.9).
+#[derive(Clone, Debug, Default)]
+pub struct DeployToolSource {
+    /// Its adapter and its settings, with their `${…}`.
+    pub written: Option<Value>,
+    /// The file it is all in (`deployTool: { file: … }`), there or not.
+    pub file: Option<PathBuf>,
+}
+
+/// Settings with their `${…}` resolved as in the scenario: its vars (`Loaded.merged`), then the environment. Each variable that
+/// was used goes to `used`, with its value.
+pub fn expand_settings(
+    settings: &Value,
+    vars: &Value,
+    env: &dyn Fn(&str) -> Option<String>,
+    used: &mut BTreeMap<String, String>,
+) -> Result<Value, String> {
+    let seen = std::cell::RefCell::new(used);
+    let lookup = |name: &str| {
+        let var = vars.get(name).and_then(Value::as_str).map(str::to_owned);
+        let value = var.or_else(|| env(name))?;
+        seen.borrow_mut().insert(name.to_owned(), value.clone());
+        Some(value)
+    };
+    let mut out = settings.clone();
+    let mut wrong = None;
+    walk_strings(
+        &mut out,
+        "",
+        &mut |path, s| match interp::expand(s, &lookup) {
+            Ok(t) => *s = t,
+            Err(e) => wrong = Some(format!("{path}: {e}")),
+        },
+    );
+    wrong.map_or(Ok(out), Err)
 }
 
 /// Loads a scenario with the process's environment.
@@ -234,9 +268,7 @@ pub fn load_with(
     if let Some(o) = merged.as_object_mut() {
         o.remove("include");
     }
-    // before `${…}`: what the other stages need isn't asked for
-    let (stage, views) =
-        definition::lower(&mut merged, options.stage.as_deref(), &mut notes, &mut p);
+    let views = definition::lower(&mut merged, &mut notes, &mut p);
     if p.failed() {
         p.rename(|path| notes.written(path));
         return Err(p.into_failed());
@@ -246,16 +278,10 @@ pub fn load_with(
         p.rename(|path| notes.written(path));
         return Err(p.into_failed());
     }
-    let scenario = build(&merged, options, &mut p).map(|mut s| {
-        s.stages = notes.stages.clone();
-        for name in s.catalog.stages.keys() {
-            if !s.stages.contains(name) {
-                s.stages.push(name.clone());
-            }
-        }
-        s.stage = stage.or_else(|| s.instance.stages.first().cloned());
+    let pending = notes.tool_file.is_some() && notes.tool.is_none();
+    let scenario = build(&merged, options, pending, &mut p).map(|mut s| {
         let (volumes, networks) = places::attach(&merged, &mut s.catalog, &mut p);
-        s.definition = summary::definition(&s, std::mem::take(&mut notes.declared));
+        s.definition = summary::definition(&s);
         s.definition.volumes = volumes;
         s.definition.networks = networks;
         s.views = read_views(&views, &notes.views, &s.catalog, env, &mut p);
@@ -268,6 +294,10 @@ pub fn load_with(
             warnings: p.warnings,
             merged,
             origins,
+            deploy_tool: DeployToolSource {
+                written: notes.tool,
+                file: notes.tool_file,
+            },
         }),
         _ => Err(p.into_failed()),
     }
@@ -396,6 +426,7 @@ fn read(
     }
     seen.pop();
     let doc = definition::normalize(doc, base, &shown, notes, p);
+    definition::replace(merged, &doc, notes);
     merge::merge(merged, doc, &shown, origins, "");
 }
 
@@ -434,7 +465,7 @@ fn read_views(
         match read {
             Ok(v) => {
                 if v.view.shown(catalog).is_empty() {
-                    p.warn(path, "it shows nothing of this stage");
+                    p.warn(path, "it shows nothing");
                 }
                 out.push(v);
             }
@@ -650,10 +681,12 @@ fn check_placeholders(v: &Value, path: &str, fatal: bool, in_auth: bool, p: &mut
 }
 
 #[allow(clippy::too_many_lines)]
-fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
+fn build(doc: &Value, options: &Options, pending: bool, p: &mut Problems) -> Option<Scenario> {
     if let Some(o) = doc.as_object() {
         for k in o.keys() {
-            if !SECTIONS.contains(&k.as_str()) {
+            if k == "stages" {
+                p.error(k.as_str(), definition::NO_STAGES);
+            } else if !SECTIONS.contains(&k.as_str()) {
                 p.error(k.as_str(), "unknown section");
             }
         }
@@ -732,7 +765,7 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
             .flatten()
     });
 
-    // Sites and stages.
+    // Sites, and what runs in each one.
     let mut sites = BTreeMap::new();
     for (id, sd) in entries::<doc::SiteDoc>(doc, "sites", p) {
         if !NodeId::valid_part(&id) {
@@ -765,40 +798,20 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
             format!("`{}` isn't one of `sites`", inst.site),
         );
     }
-    let mut stage_docs = BTreeMap::new();
-    for (id, sd) in entries::<doc::StageDoc>(doc, "stages", p) {
-        for (k, site) in sd.placement.groups.iter().chain(&sd.placement.services) {
+    let placement: Placement = section(doc, "placement", p).unwrap_or_default();
+    for (kind, all) in [
+        ("groups", &placement.groups),
+        ("services", &placement.services),
+    ] {
+        for (name, site) in all {
             if !sites.contains_key(site) {
                 p.error(
-                    format!("stages.{id}.placement.{k}"),
+                    format!("placement.{kind}.{name}"),
                     format!("unknown site `{site}`"),
                 );
             }
         }
-        stage_docs.insert(id, sd);
     }
-    for s in &inst.stages {
-        if !stage_docs.contains_key(s) {
-            p.error("instance.stages", format!("unknown stage `{s}`"));
-        }
-    }
-    let mut stages: BTreeMap<String, Stage> = stage_docs
-        .iter()
-        .map(|(id, sd)| {
-            (
-                id.clone(),
-                Stage {
-                    id: id.clone(),
-                    name: sd.name.clone().unwrap_or_else(|| Text::Plain(id.clone())),
-                    description: sd.description.clone(),
-                    groups: sd.placement.groups.clone(),
-                    services: sd.placement.services.clone(),
-                    crossings: vec![],
-                },
-            )
-        })
-        .collect();
-    let active: Vec<&Stage> = inst.stages.iter().filter_map(|s| stages.get(s)).collect();
 
     // Defaults, merged under each service.
     let defaults_v = doc.get("defaults").cloned().unwrap_or(Value::Null);
@@ -848,7 +861,7 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
                 continue;
             }
             let own = key_site.or(sd.site.as_deref());
-            let site = place(name, sd.group.as_deref(), own, &active, &inst.site).to_owned();
+            let site = place(name, sd.group.as_deref(), own, &placement, &inst.site).to_owned();
             if !sites.contains_key(&site) {
                 p.error(&path, format!("unknown site `{site}`"));
             }
@@ -861,6 +874,8 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
             let platform = sd.platform.clone().or_else(|| default_platform.clone());
             if supervised {
                 match &platform {
+                    // its tool is still to be configured: its state isn't known
+                    None if pending => {}
                     None => p.error(&path, "no platform (and no default one)"),
                     Some(pl) if !platforms.contains_key(pl) => {
                         p.error(
@@ -1035,19 +1050,17 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
     let order_doc: doc::OrderDoc = section(doc, "order", p).unwrap_or_default();
     let mut catalog = Catalog {
         site: inst.site.clone(),
-        stages_active: inst.stages.clone(),
         services,
         nodes,
         layers,
         sites,
-        stages: BTreeMap::new(),
         order: Order {
             start: order_doc.start,
             stop: order_doc.stop,
         },
     };
 
-    // References: relations, derivesFrom, crossings, layers, order.
+    // References: relations, derivesFrom, layers, order.
     let resolve = |c: &Catalog, r: &str, from: &str, path: &str, p: &mut Problems| {
         let id = c.resolve(r, from);
         if id.is_none() {
@@ -1112,37 +1125,6 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
             n.derives_from = derives;
         }
     }
-    for (sid, sd) in &stage_docs {
-        let crossings = sd
-            .crossings
-            .iter()
-            .enumerate()
-            .filter_map(|(i, c)| {
-                let path = format!("stages.{sid}.crossings[{i}]");
-                // An inactive stage places nodes elsewhere: only its form is checked.
-                let (from, to) = if inst.stages.contains(sid) {
-                    (
-                        resolve(&catalog, &c.from, &inst.site, &path, p)?,
-                        resolve(&catalog, &c.to, &inst.site, &path, p)?,
-                    )
-                } else {
-                    (
-                        qualified(&c.from, &catalog, &path, p)?,
-                        qualified(&c.to, &catalog, &path, p)?,
-                    )
-                };
-                Some(Crossing {
-                    from,
-                    to,
-                    via: c.via.clone(),
-                })
-            })
-            .collect();
-        if let Some(st) = stages.get_mut(sid) {
-            st.crossings = crossings;
-        }
-    }
-    catalog.stages = stages;
     let groups: BTreeSet<&str> = catalog
         .services
         .values()
@@ -1223,7 +1205,6 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
         name: inst.name,
         description: inst.description,
         site: inst.site,
-        stages: inst.stages,
         socket: inst.api.socket,
         socket_group: inst.api.socket_group,
         http_listen: inst.api.http.map(|h| h.listen),
@@ -1286,33 +1267,15 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
         peers,
         extensions,
         catalog,
-        stage: None,
-        stages: vec![],
         definition: Definition::default(),
         views: vec![],
     })
 }
 
-/// A `site/name` of a known site, without asking whether it exists.
-fn qualified(text: &str, catalog: &Catalog, path: &str, p: &mut Problems) -> Option<NodeId> {
-    match NodeId::split(text) {
-        (Some(site), name) if catalog.sites.contains_key(site) && NodeId::valid_part(name) => {
-            Some(NodeId::new(site, name))
-        }
-        _ => {
-            p.error(
-                path,
-                format!("`{text}`: a crossing of another stage names site/name"),
-            );
-            None
-        }
-    }
-}
-
 /// Telemetry never stops supervision: everything here is a warning.
 fn check_observability(obs: &Value, catalog: &Catalog, options: &Options, p: &mut Problems) {
     let mut sources: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for signal in ["metrics", "logs", "traces", "errors", "ui"] {
+    for signal in SIGNALS {
         let Some(Value::Object(m)) = obs.get(signal) else {
             continue;
         };

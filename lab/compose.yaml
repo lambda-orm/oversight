@@ -91,9 +91,8 @@ services:
     # it reads the containers and starts and stops them: the socket gives control of the engine
     group_add: ["${DOCKER_GID:?run ./start, that gives the id of the group of the socket of docker}"]
     environment: &oversight-environment
-      OVERSIGHT_CONFIG: /etc/oversight/lab/oversight.yaml
-      # each lab is a stage of that definition
-      OVERSIGHT_STAGE: ${LAB_STACK:?run ./start}
+      # each lab has its file
+      OVERSIGHT_CONFIG: /etc/oversight/lab/${LAB_STACK:?run ./start}.yaml
       OVERSIGHT_STATE: /var/lib/oversight
       OVERSIGHT_TOKEN: administrator
       LAB_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -101,6 +100,8 @@ services:
       - ./oversight:/etc/oversight/lab:ro
       # how each view is drawn is saved in its file
       - ./oversight/views:/etc/oversight/lab/views
+      # and what runs the services, when it is saved from the IDE
+      - ./oversight/deploy:/etc/oversight/lab/deploy
       - /var/run/docker.sock:/var/run/docker.sock
     # the desired state lives as long as the container; the layout of the diagrams stays in oversight/views
     tmpfs: ["/var/lib/oversight:mode=1777"]

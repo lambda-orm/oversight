@@ -29,19 +29,13 @@ impl Devices for AllDevices {
 }
 
 /// A scenario: fake platform + one example catalog, in a temp dir.
-fn scenario(
-    dir: &Path,
-    catalog: &str,
-    site: &str,
-    stages: &str,
-    extra: &str,
-) -> oversight_config::Scenario {
+fn scenario(dir: &Path, catalog: &str, site: &str, extra: &str) -> oversight_config::Scenario {
     let file = dir.join("scenario.yaml");
     let catalog = root().join("examples").join(catalog).join("catalog.yaml");
     std::fs::write(
         &file,
         format!(
-            "version: 1\ninclude: [platforms/fake.yaml, {}]\ninstance: {{ name: t, site: {site}, stages: [{stages}] {extra} }}\n",
+            "version: 1\ninclude: [platforms/fake.yaml, {}]\ninstance: {{ name: t, site: {site} {extra} }}\n",
             catalog.display()
         ),
     )
@@ -61,7 +55,7 @@ fn shop(read_only: bool) -> (Oversight, FakeFactory, tempfile::TempDir) {
     let fake = FakeFactory::default();
     let registry = Registry::default().with(Box::new(fake.clone()));
     let s = Oversight::new(
-        scenario(dir.path(), "shop", "main", "", ""),
+        scenario(dir.path(), "shop", "main", ""),
         &registry,
         Box::new(MemoryStateStore::default()),
         Box::new(AllDevices),
@@ -284,7 +278,7 @@ fn other_sites_are_shown_and_never_acted_on() {
     let dir = tempfile::tempdir().unwrap();
     let registry = Registry::default().with(Box::new(FakeFactory::default()));
     let s = Oversight::new(
-        scenario(dir.path(), "plant", "plant", "lite", ""),
+        scenario(dir.path(), "plant", "plant", ""),
         &registry,
         Box::new(MemoryStateStore::default()),
         Box::new(NoDevices),
@@ -335,7 +329,7 @@ fn the_desired_state_survives_a_restart_and_initial_applies_once() {
     let build = |extra: &str| {
         let registry = Registry::default().with(Box::new(FakeFactory::default()));
         Oversight::new(
-            scenario(dir.path(), "shop", "main", "", extra),
+            scenario(dir.path(), "shop", "main", extra),
             &registry,
             Box::new(FileStateStore::new(&state_dir)),
             Box::new(AllDevices),
@@ -356,7 +350,7 @@ fn the_desired_state_survives_a_restart_and_initial_applies_once() {
 #[test]
 fn an_unknown_adapter_or_bad_settings_fail_the_build() {
     let dir = tempfile::tempdir().unwrap();
-    let sc = scenario(dir.path(), "shop", "main", "", "");
+    let sc = scenario(dir.path(), "shop", "main", "");
     let e = Oversight::new(
         sc,
         &Registry::default(),
@@ -419,7 +413,7 @@ impl oversight_application::TelemetryFactory for EchoFactory {
 #[test]
 fn a_service_is_looked_for_with_its_placeholders_resolved() {
     let dir = tempfile::tempdir().unwrap();
-    let mut s = scenario(dir.path(), "shop", "main", "", "");
+    let mut s = scenario(dir.path(), "shop", "main", "");
     s.observability = serde_json::json!({ "logs": { "l": { "adapter": "loki" } } });
     let api = s
         .catalog

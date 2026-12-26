@@ -1,0 +1,37 @@
+# The lab elk: Elasticsearch and Kibana
+version: 1
+include: [common.yaml, stacks/elk.yaml]
+
+domain:
+  volumes:
+    - { name: telemetry, title: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" } }
+  services:
+    - name: otel-collector
+      relations:
+        - { to: postgres, kind: reads, label: metrics }
+        - { to: elasticsearch, kind: writes, label: "metrics, logs, traces" }
+    - { name: oversight-ops, relations: [{ to: elasticsearch, kind: reads }] }
+    - name: elasticsearch
+      description: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" }
+      criticality: N2
+      repositoryUrl: https://github.com/elastic/elasticsearch
+      siteUrl: https://www.elastic.co/elasticsearch
+      license: { name: Elastic License 2.0, url: "https://www.elastic.co/licensing/elastic-license" }
+      tags: [store, metrics, logs, traces]
+      group: observability
+      volumes: [{ name: telemetry, path: /usr/share/elasticsearch/data }]
+      ports: { 9200: { name: http, protocol: http } }
+    - name: kibana
+      description: { en: Dashboards, es: Tableros }
+      criticality: N3
+      repositoryUrl: https://github.com/elastic/kibana
+      siteUrl: https://www.elastic.co/kibana
+      license: { name: Elastic License 2.0, url: "https://www.elastic.co/licensing/elastic-license" }
+      tags: [dashboards]
+      group: observability
+      ports: { 5601: { name: http, protocol: http } }
+      relations: [{ to: elasticsearch, kind: reads }]
+
+infrastructure:
+  volumeMappings:
+    telemetry: "${composeProject}_elasticsearch"

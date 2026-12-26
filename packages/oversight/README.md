@@ -8,19 +8,19 @@ cases and the `fake` platform; Docker (A1), the full HTTP API with permissions (
 ## Use
 
 ```text
-oversight config check [--config FILE] [--stage NAME] [--show] [--json]
+oversight config check [--config FILE] [--show] [--json]
                                                            check a scenario; --show prints it merged, secrets hidden
-oversight status [--config FILE] [--stage NAME] [--json]   the state of every service (platforms fake and docker)
-oversight serve [--config FILE] [--stage NAME] [--listen ADDR] [--state DIR] [--mcp MODE] [--read-only]
+oversight status [--config FILE] [--json]   the state of every service (platforms fake and docker)
+oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--mcp MODE] [--read-only]
                                                            the HTTP API (below)
-oversight ops serve [--config FILE] [--stage NAME] [--listen ADDR]
+oversight ops serve [--config FILE] [--listen ADDR]
                                                            the telemetry API: logs, metrics and traces from the scenario's
                                                            backends (runs the binary oversight-ops, next to this one)
 oversight health [--listen ADDR]                           exit 0 if serve answers (a healthcheck)
 ```
 
 `--config` defaults to `$OVERSIGHT_CONFIG`, else `/etc/oversight/config.yaml`; `--listen` to `$OVERSIGHT_LISTEN`, else
-`127.0.0.1:9480`; `--stage` to `$OVERSIGHT_STAGE`, else the one called `default`. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
+`127.0.0.1:9480`. Fragments are looked up next to the scenario, then in `instance.fragmentPath`, then in
 `/etc/oversight/fragments`.
 
 `serve` answers `/health/live`, `/health/ready`, `/v1/whoami`, `/v1/status`, `/v1/hosts`, `/v1/services/{id}`,
@@ -68,23 +68,20 @@ in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 ## Configuration
 
-Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the platforms, the
-**sources** of the telemetry, the **stages**, each a configuration of the same services, and the **views**, each in a file of its
-own: what is seen, in which layers and how it is drawn).
+Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the **deploy tool**
+that runs them, docker or kubernetes; the **observability**, where their logs, metrics and traces are; and the **views**, each in a file of
+its own: what is seen, in which layers and how it is drawn). Another environment is another file, that includes what they share.
 
 ```yaml
 version: 1
-include: [platforms/docker-compose.yaml, stacks/victoria.yaml, stacks/lgtm.yaml]
-vars: { composeProject: shop }
+include: [stacks/victoria.yaml]      # the observability, from a fragment
 instance: { name: shop, site: main }
 domain:
   services:
-    - { name: orders, group: back, relations: [{ to: database, required: true }] }
+    - { name: orders, group: back, criticality: N1, relations: [{ to: database, required: true }] }
     - { name: database, group: data }
 infrastructure:
-  stages:
-    - { name: default, sources: [victoriametrics, victorialogs, victoriatraces] }
-    - { name: production, sources: [prometheus, loki, tempo, grafana] }
+  deployTool: { adapter: docker, compose: { project: shop } }
   views:
     - { name: default, file: views/default.yaml }
 ```
@@ -97,12 +94,15 @@ layers:
   - { name: data, title: Data, services: [database] }
 ```
 
+In a file of its own (`deployTool: { file: deploy/tool.yaml }`), the deploy tool is tried and saved from the IDE, with permission
+`admin`; oversight has to be able to write it. Of kubernetes, this version only tries the connection.
+
 §4.9 (the definition) and §6.8 (the views) of the design have every key.
 
 - [docs/OVERSIGHT.md](../../docs/OVERSIGHT.md) §4–§11: the scenario, services, topology, telemetry, platforms, the API
   and its permissions.
 - [fragments/](fragments/README.md): the platform and stack fragments, their `vars` and secrets.
-- [examples/](examples/README.md): scenarios for every platform × stack, one site and two sites with stages.
+- [examples/](examples/README.md): scenarios for every platform × stack, one site and two sites.
 
 ## Development
 
