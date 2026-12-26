@@ -1,5 +1,14 @@
 # Changelog
 
+### Unreleased
+
+- **The layers are of each view**: `layers` in its file, each one with its services. The domain is left with the services and how they
+  relate. What 0.7.0 called `groups` in a view is still read, and so are the layers of the scenario (docs/OVERSIGHT.md §6.8).
+- A scenario that declares no layers has one for each `group` of its services, instead of drawing them all without one.
+- **There is always a `default` stage and a `default` view**: they are used when no other is asked for. A scenario without stages has
+  the stage, with everything; one that has stages and none called so uses its first, with a warning. Without a view `default`, it is everything
+  by its layers (it was `layers`, that still answers).
+
 ### 0.7.0 (2026-12-26)
 
 - **The whole definition in YAML, by `domain` and `infrastructure`**, as λORM's schema: the services and how they relate; and the

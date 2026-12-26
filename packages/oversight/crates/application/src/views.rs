@@ -1,4 +1,4 @@
-//! The views (docs/OVERSIGHT.md §6.8): which services each one shows, in which groups, and how it is drawn. A view with a
+//! The views (docs/OVERSIGHT.md §6.8): which services each one shows, in which layers, and how it is drawn. A view with a
 //! file is read again on every request, as the layouts are: an edit by hand shows at the next load. What the UI arranges is
 //! written in the view's file, under `layout`, and nothing else of it is touched.
 //!
@@ -17,8 +17,11 @@ use crate::layouts::{LayoutStore, emit_layout};
 use crate::oversight::{AllStats, Topology, TopologyLayer};
 use crate::status::{Caller, Status};
 
-/// The view of everything by layers: the only one of a scenario that declares none, and there in every one.
-pub const EVERYTHING: &str = "layers";
+/// The view shown at first. There is always one: if the scenario doesn't declare it, it is everything by its layers.
+pub const DEFAULT: &str = "default";
+
+/// What `default` was called when it couldn't be declared: whoever asks for it gets that one.
+const BEFORE: &str = "layers";
 
 /// A view, as the list has it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -35,7 +38,7 @@ pub struct Views {
     declared: Vec<ViewSource>,
 }
 
-/// What a view shows of the catalog: each node and its group in it.
+/// What a view shows of the catalog: each node and its layer in it.
 struct Shown {
     nodes: BTreeMap<String, Option<String>>,
     view: View,
@@ -48,41 +51,35 @@ impl Views {
 
     pub fn list(&self, caller: &Caller) -> AppResult<Vec<ViewInfo>> {
         may(caller)?;
-        if self.declared.is_empty() {
-            return Ok(vec![ViewInfo {
-                name: EVERYTHING.into(),
-                title: Text::ByLanguage(BTreeMap::from([
-                    ("en".into(), "Everything".into()),
-                    ("es".into(), "Todo".into()),
-                ])),
-                description: Text::default(),
-                default: true,
-            }]);
-        }
-        Ok(self
-            .declared
-            .iter()
-            .enumerate()
-            .map(|(i, declared)| {
-                // broken since it was loaded: as it was
-                let now = self.read(&declared.view.name);
-                let view = now.map_or_else(|_| declared.view.clone(), |v| v.view);
-                ViewInfo {
-                    name: view.name,
-                    title: view.title,
-                    description: view.description,
-                    default: i == 0,
-                }
-            })
-            .collect())
+        let everything = self.declared(DEFAULT).is_none().then(|| ViewInfo {
+            name: DEFAULT.into(),
+            title: Text::ByLanguage(BTreeMap::from([
+                ("en".into(), "Everything".into()),
+                ("es".into(), "Todo".into()),
+            ])),
+            description: Text::default(),
+            default: true,
+        });
+        let declared = self.declared.iter().map(|declared| {
+            // broken since it was loaded: as it was
+            let now = self.read(&declared.view.name);
+            let view = now.map_or_else(|_| declared.view.clone(), |v| v.view);
+            ViewInfo {
+                default: view.name == DEFAULT,
+                name: view.name,
+                title: view.title,
+                description: view.description,
+            }
+        });
+        Ok(everything.into_iter().chain(declared).collect())
     }
 
-    /// Only what a view shows, with its groups in the place of the layers.
+    /// Only what a view shows, with its layers in the place of the ones of the scenario.
     pub fn topology(&self, view: &str, mut t: Topology) -> AppResult<Topology> {
         let shown = self.shown(view)?;
         t.nodes.retain_mut(|n| match shown.nodes.get(&n.id) {
             Some(group) => {
-                if shown.grouped() {
+                if shown.layered() {
                     n.layer.clone_from(group);
                 }
                 true
@@ -91,10 +88,10 @@ impl Views {
         });
         t.relations
             .retain(|r| shown.nodes.contains_key(&r.from) && shown.nodes.contains_key(&r.to));
-        if shown.grouped() {
-            t.layers = self.groups(&shown.view);
+        if shown.layered() {
+            t.layers = self.layers(&shown.view);
         }
-        if !shown.everything() || shown.grouped() {
+        if !shown.everything() || shown.layered() {
             t.layers
                 .retain(|l| t.nodes.iter().any(|n| n.layer.as_ref() == Some(&l.id)));
         }
@@ -106,18 +103,18 @@ impl Views {
         let shown = self.shown(view)?;
         s.services.retain_mut(|x| match shown.nodes.get(&x.id) {
             Some(group) => {
-                if shown.grouped() {
+                if shown.layered() {
                     x.layer.clone_from(group);
                 }
                 true
             }
             None => false,
         });
-        if shown.grouped() {
-            // in the order of the groups, what is in none of them last
-            let groups = &shown.view.groups;
+        if shown.layered() {
+            // in the order of the layers, what is in none of them last
+            let layers = &shown.view.layers;
             s.services.sort_by_key(|x| {
-                let of = |name: &String| groups.iter().position(|g| g.name == *name);
+                let of = |name: &String| layers.iter().position(|g| g.name == *name);
                 x.layer.as_ref().and_then(of).unwrap_or(usize::MAX)
             });
         }
@@ -134,9 +131,9 @@ impl Views {
         Ok((stats, errors))
     }
 
-    fn groups(&self, view: &View) -> Vec<TopologyLayer> {
+    fn layers(&self, view: &View) -> Vec<TopologyLayer> {
         let layer = |name: &str| self.catalog.layers.iter().find(|l| l.id == name);
-        view.groups
+        view.layers
             .iter()
             .zip(1..)
             .map(|(g, order)| TopologyLayer {
@@ -162,18 +159,28 @@ impl Views {
         Ok(Shown { nodes, view })
     }
 
+    /// `layers` is `default`, unless the scenario has a view called so.
+    fn name_of<'a>(&self, name: &'a str) -> &'a str {
+        if name == BEFORE && self.declared(BEFORE).is_none() {
+            DEFAULT
+        } else {
+            name
+        }
+    }
+
     fn declared(&self, name: &str) -> Option<&ViewSource> {
         self.declared.iter().find(|v| v.view.name == name)
     }
 
     /// A view as it is now.
     fn read(&self, name: &str) -> AppResult<ViewSource> {
+        let name = self.name_of(name);
         match self.declared(name) {
             Some(ViewSource {
                 file: Some(file), ..
             }) => read_view(name, file).map_err(AppError::Storage),
             Some(v) => Ok(v.clone()),
-            None if name == EVERYTHING => parse_view(name, &Value::Null).map_err(AppError::Storage),
+            None if name == DEFAULT => parse_view(name, &Value::Null).map_err(AppError::Storage),
             None => Err(AppError::NotFound(format!("view `{name}`"))),
         }
     }
@@ -184,8 +191,8 @@ impl Shown {
         self.view.services.is_empty()
     }
 
-    fn grouped(&self) -> bool {
-        !self.view.groups.is_empty()
+    fn layered(&self) -> bool {
+        !self.view.layers.is_empty()
     }
 }
 
@@ -242,6 +249,7 @@ impl ViewLayoutStore {
 
 impl LayoutStore for ViewLayoutStore {
     fn get(&self, view: &str) -> AppResult<Option<Value>> {
+        let view = self.views.name_of(view);
         match self.views.declared(view) {
             Some(v) if v.file.is_some() => {
                 let _guard = self
@@ -251,11 +259,17 @@ impl LayoutStore for ViewLayoutStore {
                 Ok(self.views.read(view)?.layout)
             }
             Some(v) => Ok(self.rest.get(view)?.or_else(|| v.layout.clone())),
+            // what was saved when it was called `layers`
+            None if view == DEFAULT => match self.rest.get(view)? {
+                None => self.rest.get(BEFORE),
+                saved => Ok(saved),
+            },
             None => self.rest.get(view),
         }
     }
 
     fn put(&self, view: &str, layout: &Value) -> AppResult<()> {
+        let view = self.views.name_of(view);
         match self.file(view) {
             Some(file) => self.write(view, file, layout.as_object()),
             None => self.rest.put(view, layout),
@@ -263,8 +277,13 @@ impl LayoutStore for ViewLayoutStore {
     }
 
     fn delete(&self, view: &str) -> AppResult<()> {
+        let view = self.views.name_of(view);
         match self.file(view) {
             Some(file) => self.write(view, file, None),
+            None if view == DEFAULT => {
+                self.rest.delete(BEFORE)?;
+                self.rest.delete(view)
+            }
             None => self.rest.delete(view),
         }
     }
@@ -387,6 +406,27 @@ mod tests {
     }
 
     #[test]
+    fn there_is_always_a_default_view() {
+        let names = |declared: &[&str]| -> Vec<(String, bool)> {
+            let declared = declared.iter().map(|n| parse_view(n, &Value::Null));
+            let views = Views::new(
+                Catalog::default(),
+                declared.filter_map(Result::ok).collect(),
+            );
+            let list = views.list(&Caller::local()).unwrap_or_default();
+            assert!(views.read(DEFAULT).is_ok() && views.read(BEFORE).is_ok());
+            list.into_iter().map(|v| (v.name, v.default)).collect()
+        };
+        let of = |name: &str, default: bool| (name.to_owned(), default);
+        assert_eq!(names(&[]), [of(DEFAULT, true)]);
+        assert_eq!(names(&["team"]), [of(DEFAULT, true), of("team", false)]);
+        assert_eq!(
+            names(&["team", DEFAULT]),
+            [of("team", false), of(DEFAULT, true)]
+        );
+    }
+
+    #[test]
     fn each_layout_goes_to_its_place() {
         let dir = std::env::temp_dir().join(format!("oversight-views-{}", std::process::id()));
         assert!(std::fs::create_dir_all(&dir).is_ok());
@@ -423,8 +463,10 @@ mod tests {
         assert_eq!(store.get("inline").ok().flatten(), Some(l.clone()));
         assert!(store.delete("inline").is_ok());
         assert_eq!(store.get("inline").ok().flatten(), Some(own));
-        assert!(store.put(EVERYTHING, &l).is_ok());
-        assert_eq!(store.get(EVERYTHING).ok().flatten(), Some(l));
+        assert!(store.put(BEFORE, &l).is_ok());
+        assert_eq!(store.get(DEFAULT).ok().flatten(), Some(l));
+        assert!(store.delete(DEFAULT).is_ok());
+        assert_eq!(store.get(BEFORE).ok().flatten(), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

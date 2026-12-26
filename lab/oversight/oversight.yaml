@@ -1,5 +1,5 @@
 # What oversight supervises in the labs: the containers of this compose project, by their name in compose.yaml. It is one
-# definition for the five of them: each lab is a stage (./start gives it in OVERSIGHT_STAGE). The views are in views/.
+# definition for the five of them: each lab is a stage (./start gives it in OVERSIGHT_STAGE). The views, each with its layers, are in views/.
 version: 1
 # the platform, and each stack's sources (with what their metrics are called): they are in the image of oversight
 include: [platforms/docker-compose.yaml, stacks/lgtm.yaml, stacks/victoria.yaml, stacks/elk.yaml, stacks/tig.yaml]
@@ -12,14 +12,6 @@ auth:
 
 # the services and how they relate; a relation with one that isn't in the stage isn't there either
 domain:
-  sites:
-    - { name: lab, title: { en: TPC-H lab, es: Laboratorio TPC-H } }
-  layers:
-    - { name: clients, title: { en: Clients, es: Clientes }, groups: [clients] }
-    - { name: apps, title: { en: Gateway, es: Gateway }, groups: [apps] }
-    - { name: data, title: { en: Data, es: Datos }, groups: [data] }
-    - { name: observability, title: { en: Observability, es: Observabilidad }, groups: [observability] }
-    - { name: supervision, title: { en: Supervision, es: Supervisión }, groups: [supervision] }
   defaults:
     observability: { service: "{{name}}" }
   services:
@@ -121,6 +113,11 @@ domain:
 infrastructure:
   # each lab: which services it has, where their telemetry is and where its links open in the browser
   stages:
+    # what every lab has: the state and the logs of its containers
+    - name: default
+      title: The common services
+      sources: [platform]
+      services: [dgw, "data-gateway*", postgres, "oversight*"]
     - name: lgtm
       title: Prometheus, Loki, Tempo
       sources: [prometheus, loki, tempo, platform, grafana]
@@ -146,6 +143,6 @@ infrastructure:
       sources: [platform]
       services: [dgw, "data-gateway*", postgres, "oversight*", otel-collector, "glitchtip*", issues]
   views:
-    - { name: lab, file: views/lab.yaml }
+    - { name: default, file: views/default.yaml }
     - { name: gateway, file: views/gateway.yaml }
     - { name: telemetry, file: views/telemetry.yaml }

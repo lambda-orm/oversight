@@ -2,7 +2,7 @@
 //! drawn; the UI writes it there.
 use std::path::{Path, PathBuf};
 
-use oversight_domain::{Selector, Text, View, ViewGroup};
+use oversight_domain::{Selector, Text, View, ViewLayer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -17,15 +17,16 @@ struct ViewDoc {
     description: Text,
     #[serde(default)]
     services: Value,
-    #[serde(default)]
-    groups: Vec<Value>,
+    /// `groups` is what it was called in 0.7.0.
+    #[serde(default, alias = "groups")]
+    layers: Vec<Value>,
     #[serde(default)]
     layout: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GroupDoc {
+struct LayerDoc {
     name: String,
     #[serde(default)]
     title: Option<Text>,
@@ -67,23 +68,23 @@ pub fn parse_view(name: &str, block: &Value) -> Result<ViewSource, String> {
         ));
     }
     let services = Selector::list(&doc.services).map_err(|e| format!("services: {e}"))?;
-    let mut groups: Vec<ViewGroup> = vec![];
-    for g in &doc.groups {
+    let mut layers: Vec<ViewLayer> = vec![];
+    for g in &doc.layers {
         let g = match g.as_str() {
-            Some(name) => GroupDoc {
+            Some(name) => LayerDoc {
                 name: name.to_owned(),
                 title: None,
                 description: Text::default(),
                 services: Value::Null,
             },
-            None => serde_json::from_value(g.clone()).map_err(|e| format!("groups: {e}"))?,
+            None => serde_json::from_value(g.clone()).map_err(|e| format!("layers: {e}"))?,
         };
-        if groups.iter().any(|x| x.name == g.name) {
-            return Err(format!("groups: `{}` is twice", g.name));
+        if layers.iter().any(|x| x.name == g.name) {
+            return Err(format!("layers: `{}` is twice", g.name));
         }
-        groups.push(ViewGroup {
+        layers.push(ViewLayer {
             services: Selector::list(&g.services)
-                .map_err(|e| format!("groups.{}.services: {e}", g.name))?,
+                .map_err(|e| format!("layers.{}.services: {e}", g.name))?,
             name: g.name,
             title: g.title,
             description: g.description,
@@ -95,7 +96,7 @@ pub fn parse_view(name: &str, block: &Value) -> Result<ViewSource, String> {
             name: name.to_owned(),
             description: doc.description,
             services,
-            groups,
+            layers,
         },
         layout: doc.layout.map(Value::Object),
         file: None,

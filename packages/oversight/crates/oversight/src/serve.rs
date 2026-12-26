@@ -15,7 +15,7 @@
 //!   `--layout FILE` (`OVERSIGHT_LAYOUT`), by default `layout.yaml` in `--state DIR`.
 //! - `GET /v1/topology`: what the graph draws — the layers in order, the nodes and their relations (`read`).
 //! - `GET /v1/views`: the views (§6.8, `read`). `?view=NAME` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what that view
-//!   shows, with its groups as the layers. The layout of a view with a file is kept in it.
+//!   shows, by its layers. The layout of a view with a file is kept in it.
 //!
 //! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
@@ -669,7 +669,7 @@ mod tests {
         let get = |url: &str| route(&o, &v, &open, &tiny_http::Method::Get, url, None);
         let (code, views) = get("/v1/views");
         assert_eq!(code, 200);
-        assert_eq!(views["views"][0]["name"], "all");
+        assert_eq!(views["views"][0]["name"], "default");
         assert_eq!(views["views"][0]["default"], true);
         assert_eq!(views["views"][1]["default"], false);
         let ids = |v: &Value, of: &str, key: &str| -> Vec<String> {
@@ -677,7 +677,12 @@ mod tests {
             all.map(|x| x[key].as_str().unwrap().to_owned()).collect()
         };
         let (_, all) = get("/v1/topology");
-        assert_eq!(get("/v1/topology?view=all"), (200, all));
+        let (_, by_default) = get("/v1/topology?view=default");
+        assert_eq!(by_default["nodes"], all["nodes"]);
+        assert_eq!(
+            ids(&by_default, "layers", "id"),
+            ["front", "back", "data", "telemetry"]
+        );
         let (_, sales) = get("/v1/topology?view=sales");
         assert_eq!(
             ids(&sales, "nodes", "id"),
@@ -690,12 +695,12 @@ mod tests {
             ids(&status, "services", "layer"),
             ["people", "orders", "orders"]
         );
-        assert_eq!(status["stages"], json!(["development"]));
+        assert_eq!(status["stages"], json!(["default"]));
         let (_, stats) = get("/v1/stats?view=sales");
         let known = |o: &Value| o.as_object().unwrap().len();
         assert!(known(&stats["services"]) + known(&stats["errors"]) <= 3);
         assert_eq!(get("/v1/status?view=nope").0, 404);
-        // the one of everything is always there
+        // what `default` was called
         assert_eq!(get("/v1/topology?view=layers").0, 200);
     }
 

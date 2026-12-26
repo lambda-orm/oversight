@@ -55,7 +55,7 @@ const caller = (api: string, getToken?: TokenSource) => {
 export const createClient = (api: string, getToken?: TokenSource) => {
 	const call = caller(api, getToken)
 	return {
-		/** Of everything, or only what a view shows (its groups are then the layers) */
+		/** Of everything, or only what a view shows (by its layers) */
 		status: (signal?: AbortSignal, view?: string) => call<Status>('GET', `/v1/status${query({ view })}`, signal),
 		service: (id: string, signal?: AbortSignal) => call<ServiceStatus>('GET', `/v1/services/${segment(id)}`, signal),
 		logs: (id: string, tail = 200, signal?: AbortSignal) =>

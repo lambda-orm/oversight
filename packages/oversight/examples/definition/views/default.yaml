@@ -1,0 +1,8 @@
+# Everything
+name: default
+title: { en: Everything, es: Todo }
+layers:
+  - { name: front, title: { en: Front, es: Frente }, services: [{ group: front }] }
+  - { name: back, title: { en: Services, es: Servicios }, services: [{ group: back }] }
+  - { name: data, title: { en: Data, es: Datos }, services: [{ group: data }] }
+  - { name: telemetry, title: { en: Telemetry, es: Telemetría }, services: [{ group: telemetry }] }

@@ -10,6 +10,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{Problems, merge};
 
+/// The stage used when none is asked for.
+const DEFAULT: &str = "default";
+
 const DOMAIN: [&str; 6] = ["services", "nodes", "layers", "sites", "order", "defaults"];
 const INFRASTRUCTURE: [&str; 5] = ["platforms", "mappings", "sources", "stages", "views"];
 const STAGE: [&str; 8] = [
@@ -326,7 +329,7 @@ fn choose(
     doc: &mut Value,
     asked: Option<&str>,
     stages: &Map<String, Value>,
-    notes: &Notes,
+    notes: &mut Notes,
     p: &mut Problems,
 ) -> Option<String> {
     let of_instance: Vec<String> = doc
@@ -336,10 +339,22 @@ fn choose(
         .flatten()
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect();
+    let filled = |v: Option<&Value>| v.and_then(Value::as_object).is_some_and(|m| !m.is_empty());
+    if stages.is_empty() && of_instance.is_empty() && !filled(doc.get("stages")) {
+        // none is declared: `default`, with everything
+        if let Some(doc) = doc.as_object_mut() {
+            doc.insert("stages".into(), json!({ DEFAULT: {} }));
+        }
+        notes.stages = vec![DEFAULT.to_owned()];
+    }
+    let declared = |name: &str| {
+        stages.contains_key(name) || doc.get("stages").and_then(|s| s.get(name)).is_some()
+    };
+    // `default` always is: without one, the first
+    let asked = asked.filter(|name| *name != DEFAULT || declared(name));
     let name = match asked {
         Some(name) => {
-            let older = doc.get("stages").and_then(|s| s.get(name)).is_some();
-            if !stages.contains_key(name) && !older {
+            if !declared(name) {
                 let known = if notes.stages.is_empty() {
                     "none is declared".to_owned()
                 } else {
@@ -352,11 +367,15 @@ fn choose(
         }
         None => match of_instance.first() {
             Some(name) => name.clone(),
-            None => notes
-                .stages
-                .iter()
-                .find(|n| stages.contains_key(*n))?
-                .clone(),
+            None if declared(DEFAULT) => DEFAULT.to_owned(),
+            None => {
+                let first = notes.stages.iter().find(|n| stages.contains_key(*n))?;
+                p.warn(
+                    "infrastructure.stages",
+                    format!("without a `{DEFAULT}`: it is the first one, `{first}`"),
+                );
+                first.clone()
+            }
         },
     };
     if (asked.is_some() || of_instance.is_empty())

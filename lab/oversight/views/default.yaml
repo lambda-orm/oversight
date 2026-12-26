@@ -1,0 +1,17 @@
+# Everything in the lab
+name: default
+title: { en: The whole lab, es: Todo el laboratorio }
+layers:
+  - { name: clients, title: { en: Clients, es: Clientes }, services: [{ group: clients }] }
+  - { name: apps, title: { en: Gateway, es: Gateway }, services: [{ group: apps }] }
+  - { name: data, title: { en: Data, es: Datos }, services: [{ group: data }] }
+  - { name: observability, title: { en: Observability, es: Observabilidad }, services: [{ group: observability }] }
+  - { name: supervision, title: { en: Supervision, es: Supervisión }, services: [{ group: supervision }] }
+# how it is drawn: the IDE writes it when the diagram is saved
+layout:
+  grid:
+    apps: { direction: vertical, w: 2, x: 5, "y": 0 }
+    clients: { direction: vertical, w: 2, x: 2, "y": 0 }
+    data: { direction: vertical, w: 2, x: 9, "y": 0 }
+    observability: { direction: horizontal, w: 12, x: 0, "y": 5 }
+    supervision: { direction: horizontal, w: 12, x: 0, "y": 3 }

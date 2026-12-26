@@ -37,7 +37,7 @@ infrastructure:
         logs: { index: logs }
         traces: { index: traces }
   stages:
-    - name: lgtm
+    - name: default
       title: Prometheus and Loki
       sources: [prometheus, loki]
       services: ["*", { tag: elastic, exclude: true }]
@@ -54,7 +54,7 @@ infrastructure:
 "#;
 
 const ALL: &str = "name: all\ntitle: { en: All, es: Todo }\n";
-const APPS: &str = "services: [{ group: apps }, db]\ngroups:\n  - { name: pages, title: Pages, services: [web] }\n  - stores\nlayout:\n  direction: down\n";
+const APPS: &str = "services: [{ group: apps }, db]\nlayers:\n  - { name: pages, title: Pages, services: [web] }\n  - stores\nlayout:\n  direction: down\n";
 
 fn load(files: &[(&str, &str)], stage: Option<&str>) -> Result<Loaded, Vec<String>> {
     let dir = tempfile::tempdir().unwrap();
@@ -68,7 +68,7 @@ fn load(files: &[(&str, &str)], stage: Option<&str>) -> Result<Loaded, Vec<Strin
         ..Options::default()
     };
     load_with(&dir.path().join(files[0].0), &options, &|name| {
-        (name == "ELASTIC_URL" && stage != Some("lgtm")).then(|| "http://elastic".to_owned())
+        (name == "ELASTIC_URL" && stage != Some("default")).then(|| "http://elastic".to_owned())
     })
     .map_err(|f| f.errors.iter().map(ToString::to_string).collect())
 }
@@ -101,15 +101,15 @@ fn relations<'a>(l: &'a Loaded, of: &str) -> Vec<&'a str> {
 
 #[test]
 fn the_first_stage_unless_another_is_asked_for() {
-    // lgtm doesn't need what only elk uses: ELASTIC_URL isn't there
-    let l = main(Some("lgtm"));
-    assert_eq!(l.scenario.stage.as_deref(), Some("lgtm"));
+    // default doesn't need what only elk uses: ELASTIC_URL isn't there
+    let l = main(Some("default"));
+    assert_eq!(l.scenario.stage.as_deref(), Some("default"));
     let l = main(None);
-    assert_eq!(l.scenario.stage.as_deref(), Some("lgtm"));
-    assert_eq!(l.scenario.stages, ["lgtm", "elk", "both"]);
-    assert_eq!(l.scenario.instance.stages, ["lgtm"]);
+    assert_eq!(l.scenario.stage.as_deref(), Some("default"));
+    assert_eq!(l.scenario.stages, ["default", "elk", "both"]);
+    assert_eq!(l.scenario.instance.stages, ["default"]);
     assert_eq!(
-        l.scenario.catalog.stages["lgtm"].name.get("en"),
+        l.scenario.catalog.stages["default"].name.get("en"),
         "Prometheus and Loki"
     );
     let of_instance = MAIN.replace("site: main }", "site: main, stages: [both] }");
@@ -124,7 +124,7 @@ fn the_first_stage_unless_another_is_asked_for() {
     .unwrap();
     assert_eq!(l.scenario.stage.as_deref(), Some("both"));
     let e = load(&[("a.yaml", MAIN)], Some("nope")).unwrap_err();
-    assert_eq!(e, ["stage: unknown stage `nope` (lgtm, elk, both)"]);
+    assert_eq!(e, ["stage: unknown stage `nope` (default, elk, both)"]);
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn a_wrong_view_or_source_is_left_out_with_a_warning() {
     assert!(l.scenario.views.is_empty());
     let warnings: Vec<String> = l.warnings.iter().map(ToString::to_string).collect();
     for said in [
-        "infrastructure.stages.lgtm.sources: unknown source `nope`",
+        "infrastructure.stages.default.sources: unknown source `nope`",
         "views/all.yaml",
         "its name is `other`, not `apps`",
     ] {
@@ -354,5 +354,73 @@ fn every_stack_is_a_stage_of_one_scenario() {
         if !up.is_empty() {
             assert_eq!(obs["entities"]["Up"]["metric"], up, "{stage}");
         }
+    }
+}
+
+#[test]
+fn the_layers_are_of_the_views() {
+    // the domain has only services: without layers of its own, each group is one
+    let no_layers = MAIN.replace(
+        "  layers:\n    - { name: front, title: { en: Front, es: Frente }, groups: [apps] }\n    - { name: stores, groups: [data, telemetry] }\n",
+        "",
+    );
+    assert_ne!(no_layers, MAIN);
+    let files = |apps: &str| {
+        let files = [
+            ("a.yaml", no_layers.as_str()),
+            ("views/all.yaml", ALL),
+            ("views/apps.yaml", apps),
+        ];
+        load(&files, None).unwrap()
+    };
+    let apps = APPS.replace("- stores", "- data");
+    let l = files(&apps);
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    let layers: Vec<&str> = l
+        .scenario
+        .catalog
+        .layers
+        .iter()
+        .map(|l| l.id.as_str())
+        .collect();
+    assert_eq!(layers, ["apps", "data", "telemetry"]);
+    let view = &l.scenario.views[1].view;
+    let of: Vec<(&str, Option<&str>)> = view
+        .shown(&l.scenario.catalog)
+        .into_iter()
+        .map(|(id, layer)| (id.name.as_str(), layer.map(|x| x.name.as_str())))
+        .collect();
+    assert_eq!(of, [("db", Some("data")), ("web", Some("pages"))]);
+    // as 0.7.0 called them; not both
+    let before = files(&apps.replace("layers:", "groups:"));
+    assert_eq!(before.scenario.views[1].view, *view);
+    let both = files(&format!("{apps}groups: [data]\n"));
+    assert_eq!(both.scenario.views.len(), 1);
+    assert_eq!(both.warnings.len(), 1);
+}
+
+#[test]
+fn there_is_always_a_default_stage() {
+    let text = "version: 1\ninstance: { name: shop, site: main }\ndomain: { services: [{ name: web }] }\ninfrastructure: { platforms: [{ name: here, adapter: docker }] }\n";
+    for asked in [None, Some("default")] {
+        let l = load(&[("a.yaml", text)], asked).unwrap();
+        assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        assert_eq!(l.scenario.stage.as_deref(), Some("default"));
+        assert_eq!(l.scenario.stages, ["default"]);
+        assert_eq!(services(&l), ["web"]);
+    }
+    // it is found wherever it is declared
+    let last = format!("{text}  stages: [{{ name: a }}, {{ name: default }}]\n").replace(
+        "infrastructure: { platforms: [{ name: here, adapter: docker }] }\n",
+        "infrastructure:\n  platforms: [{ name: here, adapter: docker }]\n",
+    );
+    let l = load(&[("a.yaml", &last)], None).unwrap();
+    assert_eq!(l.scenario.stage.as_deref(), Some("default"));
+    // none called so: the first, and it is said
+    let none = last.replace("name: default", "name: b");
+    for asked in [None, Some("default")] {
+        let l = load(&[("a.yaml", &none)], asked).unwrap();
+        assert_eq!(l.scenario.stage.as_deref(), Some("a"));
+        assert_eq!(l.warnings.len(), 1);
     }
 }

@@ -167,7 +167,7 @@ pub struct Scenario {
     pub stage: Option<String>,
     /// Every stage it has.
     pub stages: Vec<String>,
-    /// The views, in their order: the first one is what is shown at first.
+    /// The views, in their order. `default` is what is shown at first.
     pub views: Vec<ViewSource>,
 }
 
@@ -965,6 +965,9 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
             description: l.description,
         })
         .collect();
+    if layers.is_empty() {
+        layers = layers_of_groups(doc);
+    }
     layers.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
 
     let order_doc: doc::OrderDoc = section(doc, "order", p).unwrap_or_default();
@@ -1350,6 +1353,24 @@ fn check_auth(auth: &Value, options: &Options, p: &mut Problems) {
             );
         }
     }
+}
+
+/// The layers of a scenario that declares none: one for each group, by their names.
+fn layers_of_groups(doc: &Value) -> Vec<Layer> {
+    let services = doc.get("services").and_then(Value::as_object);
+    let groups: BTreeSet<&str> = services
+        .into_iter()
+        .flat_map(Map::values)
+        .filter_map(|s| s.get("group").and_then(Value::as_str))
+        .collect();
+    let layer = |group: &str| Layer {
+        id: group.to_owned(),
+        name: Text::Plain(group.to_owned()),
+        order: 0,
+        groups: vec![group.to_owned()],
+        description: Text::default(),
+    };
+    groups.into_iter().map(layer).collect()
 }
 
 #[cfg(test)]

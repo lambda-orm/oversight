@@ -1,15 +1,10 @@
 # A whole definition in the form of docs/OVERSIGHT.md §4.9: the domain (every service and how they relate) and the
-# infrastructure (where they run, where their telemetry is, the stages and the views, each in its file). To try it without
+# infrastructure (where they run, where their telemetry is, the stages and the views, each in its file with its layers). To try it without
 # containers: oversight serve --config oversight.yaml [--stage production]
 version: 1
 instance: { name: shop, site: main, fragmentPath: [../../fragments] }
 
 domain:
-  layers:
-    - { name: front, title: { en: Front, es: Frente }, groups: [front] }
-    - { name: back, title: { en: Services, es: Servicios }, groups: [back] }
-    - { name: data, title: { en: Data, es: Datos }, groups: [data] }
-    - { name: telemetry, title: { en: Telemetry, es: Telemetría }, groups: [telemetry] }
   services:
     - name: web
       description: { en: The shop, es: La tienda }
@@ -60,9 +55,9 @@ infrastructure:
     - { name: loki, adapter: loki, url: "${LOKI_URL:http://loki:3100}" }
     - { name: tempo, adapter: tempo, url: "${TEMPO_URL:http://tempo:3200}" }
     - { name: grafana, adapter: grafana, url: "${GRAFANA_URL:http://grafana:3000}" }
-  # the first one is the default; --stage or OVERSIGHT_STAGE for another
+  # `default` is used unless --stage or OVERSIGHT_STAGE says another
   stages:
-    - name: development
+    - name: default
       description: { en: "Light, without traces", es: "Liviano, sin trazas" }
       sources: [victoriametrics, victorialogs]
       services: ["*", { name: prometheus, exclude: true }, { name: loki, exclude: true }, { name: tempo, exclude: true }]
@@ -70,5 +65,5 @@ infrastructure:
       sources: [prometheus, loki, tempo, grafana]
       services: ["*", { name: "victoria*", exclude: true }]
   views:
-    - { name: all, file: views/all.yaml }
+    - { name: default, file: views/default.yaml }
     - { name: sales, file: views/sales.yaml }
