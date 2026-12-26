@@ -1,6 +1,6 @@
 {
 	"name": "@lambdaorm/oversight-ui",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "oversight's UI as standard custom elements (Lit): drop them into any portal and point them at an oversight API.",
 	"license": "Elastic-2.0",
 	"author": "Flavio Lionel Rita",
