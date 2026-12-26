@@ -1,4 +1,4 @@
-# The services of the OpenSearch stack, next to the shop: an OpenTelemetry Collector, Data Prepper, OpenSearch and its Dashboards.
+# The services of the OpenSearch stack, next to the shop: an OpenTelemetry Collector, OpenSearch and its Dashboards, and Prometheus for the metrics.
 layers:
   observability: { name: { en: Observability, es: Observabilidad }, order: 5, groups: [observability] }
 
@@ -7,13 +7,9 @@ services:
     description: { en: Receives OTLP and writes to the stores, es: Recibe OTLP y escribe en los stores }
     group: observability
     ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
-    relations: [{ to: data-prepper, kind: writes }]
-  data-prepper:
-    description: Shapes logs and traces for OpenSearch
-    group: observability
-    ports: { 21890: { name: otlp, protocol: grpc } }
-    relations: [{ to: opensearch, kind: writes, required: true }]
-  opensearch: { description: "Metrics, logs and traces", group: observability, protected: true, ports: { 9200: { name: http, protocol: https } } }
+    relations: [{ to: opensearch, kind: writes }, { to: prometheus, kind: writes }]
+  prometheus: { description: Metrics, group: observability, ports: { 9090: { name: http, protocol: http } } }
+  opensearch: { description: "Logs and traces", group: observability, protected: true, ports: { 9200: { name: http, protocol: https } } }
   opensearch-dashboards:
     description: Search and dashboards
     group: observability

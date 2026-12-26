@@ -20,7 +20,8 @@ They are looked up next to the scenario and, if not there, in `instance.fragment
 | `stacks/victoria.yaml` | `victoriametricsUrl`, `victorialogsUrl`, `victoriatracesUrl`, `vmuiUrl` | — |
 | `stacks/lgtm.yaml` | `prometheusUrl`, `lokiUrl`, `tempoUrl`, `grafanaUrl`, `grafanaOrg` (1), `lgtmTenant` (empty) | — |
 | `stacks/elk.yaml` | `elasticsearchUrl`, `kibanaUrl`, `elasticsearchUser` (empty) | `elasticsearchPassword` or `elasticsearchApiKey` (empty) |
-| `stacks/opensearch.yaml` | `opensearchUrl`, `dashboardsUrl` | `OPENSEARCH_AUTH` (Basic) |
+| `stacks/opensearch.yaml` | `opensearchUrl`, `prometheusUrl`, `dashboardsUrl`, `opensearchUser` (empty) | `opensearchPassword` (empty) |
+| `stacks/greptimedb.yaml` | `greptimedbUrl` | `greptimedbAuthorization` (empty: `Basic …`) |
 | `stacks/tig.yaml` | `influxdbUrl`, `influxdbDatabase` (`telemetry`), `grafanaUrl` | `influxdbToken` (empty) |
 | `stacks/sentry.yaml` | `sentryUrl`, `sentryOrg` | `SENTRY_TOKEN` |
 | `stacks/glitchtip.yaml` | `glitchtipUrl`, `glitchtipOrg` | `GLITCHTIP_TOKEN` |
@@ -35,3 +36,27 @@ name, `{{service}}`), `service.namespace`, `deployment.environment.name`. `field
 backend. In `lgtm` and `victoria` the presets are λORM queries over `entities`, with `{{matchers}}` in their filter; in
 `elk` and `tig` too, with what is done with their rows (§7.1); in the
 stacks without an adapter yet, the backend's language with `{{filter}}` (KQL, SQL) and `{{window}}`.
+
+## What a store needs before
+
+**OpenSearch**, once, before the first document (`setup/opensearch`): a pipeline that also writes what is inside of `resource`, `attributes`,
+`status` and `severity` as columns, and gives each span its time; and the template that uses it. The document keeps what it had.
+
+```bash
+curl -XPUT $OPENSEARCH/_ingest/pipeline/oversight -H 'content-type: application/json' -d @setup/opensearch/pipeline.json
+curl -XPUT $OPENSEARCH/_index_template/oversight  -H 'content-type: application/json' -d @setup/opensearch/template.json
+```
+
+An index there was before isn't changed: it is seen from its next one on.
+
+**GreptimeDB**, in the headers of the Collector's exporters:
+
+```yaml
+exporters:
+  otlphttp/greptimedb:                     # metrics
+    endpoint: http://greptimedb:4000/v1/otlp
+    headers: { x-greptime-otlp-metric-promote-resource-attrs: "service.name;service.namespace;deployment.environment.name;host.name" }
+  otlphttp/greptimedb-traces:
+    endpoint: http://greptimedb:4000/v1/otlp
+    headers: { x-greptime-pipeline-name: greptime_trace_v1 }
+```

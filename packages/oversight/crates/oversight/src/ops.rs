@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter};
+use oversight_telemetry_jaeger::JaegerFactory;
 use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, StoreFactory, TracesFactory};
 use serde_json::{Value, json};
 
@@ -43,9 +44,11 @@ pub fn registry() -> TelemetryRegistry {
         .with(Box::new(LogsFactory::victorialogs()))
         .with(Box::new(TracesFactory::tempo()))
         .with(Box::new(TracesFactory::victoriatraces()))
+        .with(Box::new(JaegerFactory))
         .with(Box::new(MetricsFactory::prometheus()))
         .with(Box::new(MetricsFactory::victoriametrics()))
         .with(Box::new(StoreFactory::elasticsearch()))
+        .with(Box::new(StoreFactory::opensearch()))
         .with(Box::new(StoreFactory::influxdb()))
 }
 

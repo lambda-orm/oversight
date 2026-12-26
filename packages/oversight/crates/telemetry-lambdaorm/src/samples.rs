@@ -25,13 +25,13 @@ use std::collections::BTreeMap;
 use h3lp::Value;
 use lambdaorm::QueryOptions;
 use oversight_application::{
-    AppError, AppResult, MetricModel, MetricQuery, MetricSource, Selector, Series, TelemetryFactory,
+    AppError, AppResult, MetricModel, MetricQuery, MetricSource, Selector, Series,
+    TelemetryFactory, duration,
 };
 use serde_json::{Map, Value as Json, json};
 
 use crate::{
-    Entity, Identity, Naming, Property, ROW, STAGE, Source, ago, duration, millis, number,
-    time_column,
+    Entity, Identity, Naming, Property, ROW, STAGE, Source, ago, millis, number, time_column,
 };
 
 pub struct SamplesFactory {
@@ -46,6 +46,14 @@ impl SamplesFactory {
             adapter: "elasticsearch",
             dialect: "Elasticsearch",
             url: "http://elasticsearch:9200",
+        }
+    }
+
+    pub fn opensearch() -> Self {
+        Self {
+            adapter: "opensearch",
+            dialect: "OpenSearch",
+            url: "http://opensearch:9200",
         }
     }
 

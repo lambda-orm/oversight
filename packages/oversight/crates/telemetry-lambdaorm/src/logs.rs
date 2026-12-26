@@ -1,4 +1,5 @@
-//! Logs: `loki`, `victorialogs`, `elasticsearch` (`index`, default `telemetry-logs`) and `influxdb` (`table`, default `logs`).
+//! Logs: `loki`, `victorialogs`, `elasticsearch` (`index`, default `telemetry-logs`), `opensearch`
+//! (`index`, default `ss4o_logs-*`: what the Collector's `opensearch` exporter writes) and `influxdb` (`table`, default `logs`).
 //! The keys of its block: `maxLines` (default 5000); `fields` also says the fields of the
 //! line that are its severity and its trace (`severity`, `trace.id`).
 use std::collections::BTreeMap;
@@ -54,6 +55,18 @@ impl LogsFactory {
             line: "Body",
             naming: Naming::Exported,
             table: Some(("index", "telemetry-logs")),
+            labels: None,
+        }
+    }
+
+    pub fn opensearch() -> Self {
+        Self {
+            adapter: "opensearch",
+            dialect: "OpenSearch",
+            url: "http://opensearch:9200",
+            line: "body",
+            naming: Naming::Resource,
+            table: Some(("index", "ss4o_logs-*")),
             labels: None,
         }
     }

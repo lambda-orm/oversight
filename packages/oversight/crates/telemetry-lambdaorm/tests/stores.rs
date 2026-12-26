@@ -1,5 +1,6 @@
 //! The stacks `elk` and `tig` against Elasticsearch and InfluxDB 3 (tests/stacks/stores.yaml, fed as tests/stacks.rs says):
-//! `cargo test -p oversight-telemetry-lambdaorm --test stores -- --ignored`. Without them, that every preset is a query.
+//! `cargo test -p oversight-telemetry-lambdaorm --test stores -- --ignored`. The same of `opensearch` and `greptimedb`, with
+//! tests/stacks/open.yaml (`feed.py 57319`): `opensearch_answers` and `greptimedb_answers`. Without them, that every preset is a query.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
 mod fragments;
 
@@ -8,14 +9,19 @@ use std::collections::BTreeMap;
 use oversight_application::{
     LogQuery, MetricModel, MetricQuery, Selector, TelemetryFactory, TraceQuery,
 };
-use oversight_telemetry_lambdaorm::StoreFactory;
+use oversight_telemetry_lambdaorm::{MetricsFactory, StoreFactory};
 use serde_json::{Map, Value, json};
 
 fn stack(name: &str, url: &str) -> (Value, MetricModel) {
     let v = fragments::load(name, &|var| {
-        ["elasticsearchUrl", "influxdbUrl"]
-            .contains(&var)
-            .then(|| url.to_owned())
+        [
+            "elasticsearchUrl",
+            "influxdbUrl",
+            "opensearchUrl",
+            "greptimedbUrl",
+        ]
+        .contains(&var)
+        .then(|| url.to_owned())
     });
     let block = |p: &str| v.pointer(p).unwrap().as_object().unwrap().clone();
     let model = MetricModel {
@@ -147,71 +153,127 @@ fn the_stores_answer() {
                 }
             }
         }
-        let l = factory
-            .logs("l", &of(&v, "logs", adapter))
+        logs_and_traces(name, adapter, &v, &factory);
+    }
+}
+
+fn logs_and_traces(name: &str, adapter: &str, v: &Value, factory: &StoreFactory) {
+    let l = factory.logs("l", &of(v, "logs", adapter)).unwrap().unwrap();
+    let mut q = LogQuery {
+        selector: by("service.name", "api"),
+        since_secs: 7200,
+        limit: 1000,
+        contains: None,
+    };
+    let lines = l.logs(&q).unwrap();
+    assert_eq!(lines.len(), 300, "{name}");
+    assert!(
+        lines.windows(2).all(|w| w[0].time <= w[1].time),
+        "{name}: oldest first"
+    );
+    assert!(
+        lines.iter().all(|l| l.severity.is_some()) && lines.iter().any(|l| l.trace_id.is_some())
+    );
+    println!("{name} {:?}", lines[1]);
+    q.contains = Some("say \"hi\" \\ there".into());
+    assert_eq!(l.logs(&q).unwrap().len(), 38, "{name}: contains");
+    let t = factory
+        .traces("t", &of(v, "traces", adapter))
+        .unwrap()
+        .unwrap();
+    let mut q = TraceQuery {
+        selector: by("service.name", "api"),
+        since_secs: 7200,
+        limit: 100,
+        ..TraceQuery::default()
+    };
+    let at = std::time::Instant::now();
+    let all = t.search(&q).unwrap();
+    println!(
+        "{name} {} traces in {:?}: {:?}",
+        all.len(),
+        at.elapsed(),
+        all[0]
+    );
+    let one = t.trace(&all[0].trace_id).unwrap();
+    assert_eq!(one.spans.len(), all[0].spans as usize);
+    println!("{name} {:?}", one.spans);
+    assert!(
+        one.spans.iter().filter(|s| s.parent_id.is_none()).count() == 1,
+        "{name}: a root"
+    );
+    q.skip_health = true;
+    let without = t.search(&q).unwrap().len();
+    assert!(without > 0 && without < all.len(), "{name}: health");
+    q.errors_only = true;
+    let failed = t.search(&q).unwrap();
+    assert!(
+        !failed.is_empty() && failed.iter().all(|t| t.errors > 0),
+        "{name}: errors"
+    );
+    q.errors_only = false;
+    q.operation = Some("CART".into());
+    assert!(
+        t.search(&q)
             .unwrap()
-            .unwrap();
-        let mut q = LogQuery {
-            selector: by("service.name", "api"),
-            since_secs: 7200,
-            limit: 1000,
-            contains: None,
-        };
-        let lines = l.logs(&q).unwrap();
-        assert_eq!(lines.len(), 300, "{name}");
-        assert!(
-            lines.windows(2).all(|w| w[0].time <= w[1].time),
-            "{name}: oldest first"
-        );
-        assert!(
-            lines.iter().all(|l| l.severity.is_some())
-                && lines.iter().any(|l| l.trace_id.is_some())
-        );
-        println!("{name} {:?}", lines[1]);
-        q.contains = Some("say \"hi\" \\ there".into());
-        assert_eq!(l.logs(&q).unwrap().len(), 38, "{name}: contains");
-        let t = factory
-            .traces("t", &of(&v, "traces", adapter))
-            .unwrap()
-            .unwrap();
-        let mut q = TraceQuery {
-            selector: by("service.name", "api"),
-            since_secs: 7200,
-            limit: 100,
-            ..TraceQuery::default()
-        };
-        let at = std::time::Instant::now();
-        let all = t.search(&q).unwrap();
-        println!(
-            "{name} {} traces in {:?}: {:?}",
-            all.len(),
-            at.elapsed(),
-            all[0]
-        );
-        let one = t.trace(&all[0].trace_id).unwrap();
-        assert_eq!(one.spans.len(), all[0].spans as usize);
-        println!("{name} {:?}", one.spans);
-        assert!(
-            one.spans.iter().filter(|s| s.parent_id.is_none()).count() == 1,
-            "{name}: a root"
-        );
-        q.skip_health = true;
-        let without = t.search(&q).unwrap().len();
-        assert!(without > 0 && without < all.len(), "{name}: health");
-        q.errors_only = true;
-        let failed = t.search(&q).unwrap();
-        assert!(
-            !failed.is_empty() && failed.iter().all(|t| t.errors > 0),
-            "{name}: errors"
-        );
-        q.errors_only = false;
-        q.operation = Some("CART".into());
-        assert!(
-            t.search(&q)
-                .unwrap()
-                .iter()
-                .all(|t| t.root_name == "POST /cart")
-        );
-        assert!(t.trace("0").is_err());
+            .iter()
+            .all(|t| t.root_name == "POST /cart")
+    );
+    assert!(t.trace("0").is_err());
+}
+
+#[test]
+#[ignore = "needs tests/stacks/open.yaml, fed"]
+fn opensearch_answers() {
+    let (v, _) = stack("opensearch", "http://127.0.0.1:57921");
+    let factory = StoreFactory::opensearch();
+    logs_and_traces("opensearch", "opensearch", &v, &factory);
+    let t = factory.traces("t", &of(&v, "traces", "opensearch"));
+    let t = t.unwrap().unwrap();
+    let long = TraceQuery {
+        selector: by("service.name", "api"),
+        since_secs: 7200,
+        limit: 100,
+        min_duration_ms: Some(200),
+        ..TraceQuery::default()
+    };
+    let found = t.search(&long).unwrap();
+    assert!(!found.is_empty() && found.iter().all(|t| t.duration_ms >= 200.0));
+    let spans = t.trace(&found[0].trace_id).unwrap().spans;
+    assert_eq!(spans[0].attributes["http.route"], "/orders", "{spans:?}");
+    assert_eq!(
+        (spans[0].kind.as_str(), spans[1].kind.as_str()),
+        ("server", "client")
+    );
+}
+
+#[test]
+#[ignore = "needs tests/stacks/open.yaml, fed"]
+fn greptimedb_answers() {
+    let (v, model) = stack("greptimedb", "http://127.0.0.1:57400");
+    let m = MetricsFactory::prometheus().metrics("m", &of(&v, "metrics", "prometheus"), &model);
+    let m = m.unwrap().unwrap();
+    for host in [false, true] {
+        for preset in if host { m.host_presets() } else { m.presets() } {
+            let q = MetricQuery {
+                selector: if host {
+                    by("host.name", "h1")
+                } else {
+                    by("service.name", "api")
+                },
+                host,
+                preset: preset.clone(),
+                range_secs: 7200,
+                step_secs: 60,
+            };
+            let series = m.query(&q).unwrap_or_else(|e| panic!("{preset}: {e}"));
+            assert!(!series.is_empty(), "{host} {preset}: nothing");
+            if preset == "httpErrors" && !host {
+                let mut all: Vec<f64> = series[0].points.iter().map(|p| p.1).collect();
+                all.sort_by(f64::total_cmp);
+                let middle = all[all.len() / 2];
+                assert!((middle - 3.0).abs() < 0.05, "{middle}");
+            }
+        }
     }
 }

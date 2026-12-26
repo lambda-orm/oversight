@@ -21,11 +21,11 @@ pub use oversight::{
     Action, AllStats, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,
 };
 pub use ports::{
-    Devices, Host, HostDevices, HostReader, Instance, InstanceStats, LogLine, LogQuery, LogReader,
-    LogSource, MetricModel, MetricQuery, MetricSource, NetworkAddress, Platform, PlatformFactory,
-    PlatformSnapshot, Reached, Scaler, Selector, Series, ServiceRef, Span, StateStore, StatsReader,
-    TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource, TraceSummary, Workload,
-    WorkloadControl, WorkloadReader,
+    Devices, HEALTH, Host, HostDevices, HostReader, Instance, InstanceStats, LogLine, LogQuery,
+    LogReader, LogSource, MetricModel, MetricQuery, MetricSource, NetworkAddress, Platform,
+    PlatformFactory, PlatformSnapshot, Reached, Scaler, Selector, Series, ServiceRef, Span,
+    StateStore, StatsReader, TelemetryFactory, TelemetryLog, Trace, TraceQuery, TraceSource,
+    TraceSummary, Workload, WorkloadControl, WorkloadReader, duration,
 };
 pub use sources::{
     PlatformProbe, SourceAdmin, SourceFiles, Sources, StageSources, Supervision, Variables,

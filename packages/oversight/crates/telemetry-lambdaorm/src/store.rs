@@ -1,4 +1,4 @@
-//! A store that keeps the three signals under one adapter: `elasticsearch` and `influxdb`.
+//! A store that keeps the three signals under one adapter: `elasticsearch`, `opensearch` and `influxdb`.
 use oversight_application::{LogSource, MetricModel, MetricSource, TelemetryFactory, TraceSource};
 use serde_json::{Map, Value as Json};
 
@@ -16,6 +16,14 @@ impl StoreFactory {
             logs: LogsFactory::elasticsearch(),
             metrics: SamplesFactory::elasticsearch(),
             traces: SpansFactory::elasticsearch(),
+        }
+    }
+
+    pub fn opensearch() -> Self {
+        Self {
+            logs: LogsFactory::opensearch(),
+            metrics: SamplesFactory::opensearch(),
+            traces: SpansFactory::opensearch(),
         }
     }
 

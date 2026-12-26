@@ -1,7 +1,7 @@
-"""The same metrics, logs and traces to both stacks, by OTLP/JSON to the Collector of compose.yaml (tests/stacks.rs)."""
+"""The same metrics, logs and traces to both stacks, by OTLP/JSON to the Collector of compose.yaml (tests/stacks.rs), or of the port given."""
 import json,time,urllib.request,random,math,sys
 from concurrent.futures import ThreadPoolExecutor
-U='http://127.0.0.1:57318/v1/'; R=random.Random(7); now=int(time.time()); base=now-1800
+U=f"http://127.0.0.1:{sys.argv[1] if len(sys.argv)>1 else 57318}/v1/"; R=random.Random(7); now=int(time.time()); base=now-1800
 def post(sig,b):
     r=urllib.request.Request(U+sig,json.dumps(b).encode(),{'content-type':'application/json'}); urllib.request.urlopen(r,timeout=20).read()
 def at(k,v): return {'key':k,'value':{'intValue':str(v)} if isinstance(v,int) else {'stringValue':v}}

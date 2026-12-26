@@ -1730,6 +1730,7 @@ dependencies = [
  "oversight-platform-fake",
  "oversight-platform-host",
  "oversight-platform-kubernetes",
+ "oversight-telemetry-jaeger",
  "oversight-telemetry-lambdaorm",
  "serde",
  "serde_json",
@@ -1833,6 +1834,16 @@ dependencies = [
  "oversight-application",
  "oversight-http",
  "serde_json",
+]
+
+[[package]]
+name = "oversight-telemetry-jaeger"
+version = "0.7.0"
+dependencies = [
+ "jiff",
+ "oversight-application",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
