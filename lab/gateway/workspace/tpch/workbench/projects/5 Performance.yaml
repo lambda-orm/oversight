@@ -1,0 +1,310 @@
+name: 5 Performance
+id: 5-performance
+description: "The performance tests of the lab, each with its objective, and the queries only they run"
+content:
+  - type: query
+    name: A page of lines, five columns
+    id: 5-performance-lines-five-columns
+    description: The same lines, with five of their sixteen columns
+    mode: query
+    query: |-
+      LineItems
+        .map(p => [p.orderKey, p.lineNumber, p.quantity, p.extendedPrice, p.shipDate])
+        .sort(p => [p.orderKey, p.lineNumber])
+        .page(1, rows)
+    data: "{\"rows\": 100}"
+  - type: query
+    name: A page of lines
+    id: 5-performance-a-page-of-lines
+    description: As many lines as it is asked for, with all their columns
+    mode: query
+    query: |-
+      LineItems
+        .sort(p => [p.orderKey, p.lineNumber])
+        .page(1, rows)
+    data: "{\"rows\": 100}"
+  - type: query
+    name: Customers of a nation
+    id: 5-performance-customers-of-a-nation
+    description: A page of the customers of a nation, by their balance
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.nationKey == nation)
+        .map(p => [p.custKey, p.name, p.acctBal])
+        .sort(p => desc(p.acctBal))
+        .page(1, 20)
+    data: "{\"nation\": 7}"
+  - type: query
+    name: Customers, as a seller
+    id: 5-performance-customers-as-a-seller
+    description: "The same query as a seller: only its nation, and the phone masked"
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.mktSegment == segment)
+        .map(p => [p.custKey, p.name, p.phone])
+        .page(1, 50)
+    data: "{\"segment\": \"BUILDING\"}"
+    options: "{\"view\": \"sales.seller\"}"
+  - type: query
+    name: Customers, as the owner
+    id: 5-performance-customers-as-the-owner
+    description: "The customers of a segment, as the owner: without filters nor masks of a role"
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.mktSegment == segment)
+        .map(p => [p.custKey, p.name, p.phone])
+        .page(1, 50)
+    data: "{\"segment\": \"BUILDING\"}"
+    options: "{\"view\": \"default.owner\"}"
+  - type: query
+    name: Order by its key
+    id: 5-performance-order-by-its-key
+    description: "The shortest read: a row by its primary key"
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.orderKey == key)
+    data: "{\"key\": 1}"
+  - type: query
+    name: Orders of some customers, with everything
+    id: 5-performance-orders-with-everything
+    description: The same orders, with three levels of includes
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.custKey >= from && p.custKey < to)
+        .include(p => [
+          p.customer.include(c => c.nation),
+          p.lineItems.include(l => [l.part, l.supplier.include(s => s.nation)])
+        ])
+    data: "{\"from\": 1, \"to\": 51}"
+  - type: query
+    name: Orders of some customers, with their lines
+    id: 5-performance-orders-with-their-lines
+    description: The same orders, with an include
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.custKey >= from && p.custKey < to)
+        .include(p => p.lineItems)
+    data: "{\"from\": 1, \"to\": 51}"
+  - type: query
+    name: Orders of some customers
+    id: 5-performance-orders-of-some-customers
+    description: The orders of a range of customers, alone
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.custKey >= from && p.custKey < to)
+    data: "{\"from\": 1, \"to\": 51}"
+  - type: query
+    name: Totals of a customer
+    id: 5-performance-totals-of-a-customer
+    description: The orders of a customer, added up by status
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.custKey == customer)
+        .map(p => ({ status: p.orderStatus, orders: count(1), total: sum(p.totalPrice) }))
+    data: "{\"customer\": 7}"
+  - type: performanceTest
+    name: 01 Baseline, one at a time
+    id: 5-performance-01-baseline-one-at-a-time
+    description: "Objective: how long each kind of read takes when nobody else is asking. It is the reference of all the others: a time that is bad here isn't a matter of load, but of the query, its indexes or the machine. Look at: the p50 of each step, and how far its p99 is from it."
+    definition: |
+      limits: { p95: 100ms, errors: 0% }
+      steps:
+        - { name: warm up, saved: 5 Performance/Order by its key, times: 50, warmup: true }
+        - { name: a row by its key, saved: 5 Performance/Order by its key, data: [{ key: 1 }, { key: 32 }, { key: 64 }, { key: 96 }], times: 300 }
+        - { name: a page, saved: 5 Performance/Customers of a nation, data: [{ nation: 1 }, { nation: 7 }, { nation: 13 }], times: 300 }
+        - { name: totals, saved: 5 Performance/Totals of a customer, data: [{ customer: 7 }, { customer: 10 }, { customer: 13 }], times: 300 }
+        - { name: a tree, saved: 1 Sales/Order with its lines, data: [{ orderKey: 1 }, { orderKey: 32 }, { orderKey: 64 }], times: 300 }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 02 Short reads, up to where it holds
+    id: 5-performance-02-short-reads-up-to-where-it-holds
+    description: "Objective: how many short reads at once the gateway answers well. The load goes up level after level and stops at the first one that doesn't keep the limits: the one before is the capacity of this machine. Look at: the calls per second of each level. When they stop growing and only the times grow, something is full."
+    definition: |
+      timeout: 10s
+      limits: { p95: 100ms, errors: 1% }
+      steps:
+        - { name: warm up, saved: 5 Performance/Order by its key, times: 200, concurrency: 8, warmup: true }
+        - name: load
+          mode: cycle
+          concurrency: [1, 8, 16, 32, 64, 128, 256]
+          duration: 20s
+          steps:
+            - { saved: 5 Performance/Order by its key, data: [{ key: 1 }, { key: 32 }, { key: 64 }, { key: 96 }, { key: 128 }, { key: 160 }] }
+            - { saved: 5 Performance/Customers of a nation, data: [{ nation: 0 }, { nation: 5 }, { nation: 10 }, { nation: 15 }, { nation: 20 }] }
+            - { saved: 5 Performance/Totals of a customer, data: [{ customer: 1 }, { customer: 7 }, { customer: 10 }, { customer: 13 }] }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 03 A day of work
+    id: 5-performance-03-a-day-of-work
+    description: "Objective: the times a person would see on a normal day: 40 people that read different things and think between one and the next. It isn't the most it can take, but what it is for: if the limits aren't kept here, the application feels slow. Look at: the p95 of each query, and which one is the first out of its limit."
+    definition: |
+      timeout: 15s
+      limits: { p95: 300ms, p99: 1s, errors: 0.1% }
+      steps:
+        - name: people
+          mode: cycle
+          concurrency: 40
+          duration: 3m
+          steps:
+            - { saved: 1 Sales/Best customers, data: [{ segment: BUILDING }, { segment: AUTOMOBILE }, { segment: MACHINERY }] }
+            - { sleep: 500ms..2s }
+            - { saved: 1 Sales/Customer 360, data: [{ custKey: 7 }, { custKey: 10 }, { custKey: 13 }, { custKey: 22 }] }
+            - { sleep: 1s..3s }
+            - { saved: 1 Sales/Order with its lines, data: [{ orderKey: 1 }, { orderKey: 32 }, { orderKey: 64 }] }
+            - { sleep: 500ms..2s }
+            - { saved: 2 Purchasing/Low stock, data: [{ min: 10 }, { min: 50 }] }
+            - { sleep: 1s..3s }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 04 What an include costs
+    id: 5-performance-04-what-an-include-costs
+    description: "Objective: how much time each level of includes adds. The same orders are read alone, with their lines, and with three levels: an include is another statement to the database and more rows to put together, not a join. Look at: the p50 and the bytes of the three steps. If the time grows more than the bytes, the cost is in the statements."
+    definition: |
+      timeout: 20s
+      limits: { errors: 0% }
+      steps:
+        - { name: warm up, saved: "5 Performance/Orders of some customers, with everything", times: 5, warmup: true }
+        - { name: only the orders, saved: 5 Performance/Orders of some customers, data: [{ from: 1, to: 51 }, { from: 101, to: 151 }, { from: 201, to: 251 }], times: 100, concurrency: 4 }
+        - { name: with their lines, saved: "5 Performance/Orders of some customers, with their lines", data: [{ from: 1, to: 51 }, { from: 101, to: 151 }, { from: 201, to: 251 }], times: 100, concurrency: 4 }
+        - { name: with three levels, saved: "5 Performance/Orders of some customers, with everything", data: [{ from: 1, to: 51 }, { from: 101, to: 151 }, { from: 201, to: 251 }], times: 100, concurrency: 4 }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 05 Heavy reports at once
+    id: 5-performance-05-heavy-reports-at-once
+    description: "Objective: how many reports over almost all the lines can run at once. Here the work is of PostgreSQL: the gateway only waits. Look at: whether twice the reports take twice the time (the database is full) or the same (there was room), and its CPU in oversight."
+    definition: |
+      timeout: 2m
+      limits: { p95: 15s, errors: 0% }
+      steps:
+        - name: reports
+          mode: cycle
+          concurrency: [1, 2, 4, 8, 16]
+          duration: 30s
+          steps:
+            - { saved: 0 Cases of run/06 TPC-H Q1 }
+            - { saved: 0 Cases of run/07 TPC-H Q3, data: [{ segment: BUILDING, day: "1995-03-15" }, { segment: MACHINERY, day: "1996-03-15" }] }
+            - { saved: "3 Reporting/TPC-H Q6, forecast of revenue", data: [{ since: "1994-01-01", until: "1995-01-01" }, { since: "1995-01-01", until: "1996-01-01" }] }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 06 Short reads next to reports
+    id: 5-performance-06-short-reads-next-to-reports
+    description: "Objective: whether who asks for something small suffers when somebody else asks for reports. First the short reads alone and then the same ones with four reports always running. Look at: the p95 of \"short reads\" in the two parts. If it grows a lot, the reports need a limit, or a database of their own."
+    definition: |
+      timeout: 1m
+      limits: { errors: 0% }
+      steps:
+        - { name: alone, saved: 5 Performance/Order by its key, data: [{ key: 1 }, { key: 32 }, { key: 64 }, { key: 96 }], concurrency: 16, duration: 30s }
+        - { sleep: 5s }
+        - name: together
+          mode: parallel
+          steps:
+            - { name: short reads, saved: 5 Performance/Order by its key, data: [{ key: 1 }, { key: 32 }, { key: 64 }, { key: 96 }], concurrency: 16, duration: 30s }
+            - { name: reports, saved: 0 Cases of run/06 TPC-H Q1, concurrency: 4, duration: 30s }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 07 The connections of the pool
+    id: 5-performance-07-the-connections-of-the-pool
+    description: "Objective: what happens when there are more queries at once than connections to the database: 20 in this lab (`max` of CNN_TPCH). Those that don't have one wait for it. Look at: the times from 20 on. They should grow little by little and without errors: an error here is a wait that was cut."
+    definition: |
+      timeout: 30s
+      limits: { errors: 0% }
+      steps:
+        - { name: warm up, saved: 5 Performance/Orders of some customers, times: 40, concurrency: 20, warmup: true }
+        - { name: queries, saved: "5 Performance/Orders of some customers, with their lines", data: [{ from: 1, to: 51 }, { from: 101, to: 151 }, { from: 201, to: 251 }], concurrency: [10, 20, 40, 80, 160], duration: 20s }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 08 How many rows in an answer
+    id: 5-performance-08-how-many-rows-in-an-answer
+    description: "Objective: from how many rows on an answer costs more to write and to send than to read, and what the columns nobody uses cost. Look at: the time by row (p50 divided by the rows) and the bytes. Compare the last two: the same rows, with sixteen columns and with five."
+    definition: |
+      timeout: 1m
+      limits: { errors: 0% }
+      steps:
+        - { name: warm up, saved: 5 Performance/A page of lines, data: { rows: 1000 }, times: 10, warmup: true }
+        - { name: 100 rows, saved: 5 Performance/A page of lines, data: { rows: 100 }, times: 100, concurrency: 2 }
+        - { name: 1000 rows, saved: 5 Performance/A page of lines, data: { rows: 1000 }, times: 60, concurrency: 2 }
+        - { name: 10000 rows, saved: 5 Performance/A page of lines, data: { rows: 10000 }, times: 20, concurrency: 2 }
+        - { name: 50000 rows, saved: 5 Performance/A page of lines, data: { rows: 50000 }, times: 10, concurrency: 2 }
+        - { name: "50000 rows, five columns", saved: "5 Performance/A page of lines, five columns", data: { rows: 50000 }, times: 10, concurrency: 2 }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 09 What a role costs
+    id: 5-performance-09-what-a-role-costs
+    description: "Objective: how much the permissions add to a query. The same one runs as the owner, that sees everything, and as a seller, that only sees its nation and the phones masked. Look at: the p50 of the two. The filter of a role goes in the SQL and may even make it faster; the mask is done row by row."
+    definition: |
+      limits: { p95: 200ms, errors: 0% }
+      steps:
+        - { name: warm up, saved: "5 Performance/Customers, as the owner", times: 50, warmup: true }
+        - { name: as the owner, saved: "5 Performance/Customers, as the owner", data: [{ segment: BUILDING }, { segment: MACHINERY }], times: 500, concurrency: 8 }
+        - { name: as a seller, saved: "5 Performance/Customers, as a seller", data: [{ segment: BUILDING }, { segment: MACHINERY }], times: 500, concurrency: 8 }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 10 A sudden peak
+    id: 5-performance-10-a-sudden-peak
+    description: "Objective: whether it comes back by itself after a peak. A calm load, two hundred at once for ten seconds, and the calm load again. Look at: \"after\" against \"before\". If it takes longer or has errors, something stayed full: connections, memory or a queue."
+    definition: |
+      timeout: 10s
+      limits: { errors: 1% }
+      steps:
+        - { name: before, saved: 5 Performance/Totals of a customer, data: [{ customer: 1 }, { customer: 7 }, { customer: 10 }, { customer: 13 }], concurrency: 5, duration: 30s }
+        - { name: peak, saved: 5 Performance/Totals of a customer, data: [{ customer: 1 }, { customer: 7 }, { customer: 10 }, { customer: 13 }], concurrency: 200, duration: 10s }
+        - { name: after, saved: 5 Performance/Totals of a customer, data: [{ customer: 1 }, { customer: 7 }, { customer: 10 }, { customer: 13 }], concurrency: 5, duration: 30s }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 11 A long run
+    id: 5-performance-11-a-long-run
+    description: "Objective: whether it is as fast after twenty minutes as at the beginning. A steady load, far from the limit, finds what only time shows: memory that grows, connections that aren't given back, logs that fill the disk. Look at: in oversight, the memory of data-gateway and of postgres along the run: it has to be flat. And here, that the times don't drift."
+    definition: |
+      timeout: 10s
+      limits: { p95: 200ms, errors: 0.1% }
+      steps:
+        - name: steady
+          mode: cycle
+          concurrency: 16
+          duration: 20m
+          steps:
+            - { saved: 5 Performance/Order by its key, data: [{ key: 1 }, { key: 32 }, { key: 64 }, { key: 96 }] }
+            - { sleep: 50ms..150ms }
+            - { saved: 1 Sales/Customer 360, data: [{ custKey: 7 }, { custKey: 10 }, { custKey: 13 }, { custKey: 22 }] }
+            - { sleep: 50ms..150ms }
+            - { saved: 5 Performance/Customers of a nation, data: [{ nation: 1 }, { nation: 7 }, { nation: 13 }, { nation: 19 }] }
+            - { sleep: 50ms..150ms }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
+  - type: performanceTest
+    name: 12 Writes
+    id: 5-performance-12-writes
+    description: "Objective: what it takes to write: an order with its lines goes in, changes and goes out, a hundred times, one after another. IT WRITES: the IDE asks before it runs. Each turn leaves the data as it was; if it is stopped halfway, run 13.4 and 13.5 of \"0 Cases of run\". Look at: the insert against the read of \"01 Baseline\": it is several statements in a transaction."
+    definition: |
+      timeout: 10s
+      limits: { p95: 200ms, errors: 0% }
+      steps:
+        - name: an order
+          mode: sequence
+          times: 100
+          steps:
+            - { name: insert, saved: "0 Cases of run/13.1 Write, insert" }
+            - { name: update, saved: "0 Cases of run/13.2 Write, update" }
+            - { name: read, saved: "0 Cases of run/13.3 Write, read" }
+            - { name: delete the lines, saved: "0 Cases of run/13.4 Write, delete the lines" }
+            - { name: delete the order, saved: "0 Cases of run/13.5 Write, delete the order" }
+    createdAt: 2026-12-26T12:00:00.000Z
+    updatedAt: 2026-12-26T12:00:00.000Z
