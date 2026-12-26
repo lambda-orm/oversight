@@ -15,6 +15,8 @@
 //!   `--layout FILE` (`OVERSIGHT_LAYOUT`), by default `layout.yaml` in `--state DIR`.
 //! - `GET /v1/topology`: what the graph draws — the layers in order, the nodes and their relations (`read`).
 //!
+//! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
+//!
 //! Every request but health carries its credential (`auth`, src/auth.rs).
 //! No async runtime (§13): a few threads answer, requests are short. It
 //! listens on loopback by default; publishing it is the environment's
@@ -26,10 +28,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Layouts, Oversight};
+use oversight_application::{AppError, Caller, Layouts, Oversight};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
+use crate::mcp::{self, Mode, supervision::Supervision};
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9480";
 const THREADS: usize = 4;
@@ -47,6 +50,7 @@ pub fn run(args: &[String]) -> ExitCode {
         .ok()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
+    let mut mode = Mode::from_env();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -66,10 +70,18 @@ pub fn run(args: &[String]) -> ExitCode {
                 Some(f) => layout = Some(PathBuf::from(f)),
                 None => return super::usage("--layout needs a file"),
             },
+            "--mcp" => match it.next() {
+                Some(m) => mode = m.clone(),
+                None => return super::usage("--mcp needs off, read or write"),
+            },
             "--read-only" => read_only = true,
             other => return super::usage(&format!("unknown option {other}")),
         }
     }
+    let mode = match Mode::parse(&mode) {
+        Ok(m) => m,
+        Err(e) => return super::usage(&e),
+    };
     let Some((oversight, auth)) = super::build(&config, read_only, state.as_deref()) else {
         return ExitCode::FAILURE;
     };
@@ -92,7 +104,14 @@ pub fn run(args: &[String]) -> ExitCode {
     };
     let layouts = Layouts::new(store, read_only);
     listen_on(&listen, move |method, url, authorization, body| {
-        if url.starts_with("/v1/layouts/") {
+        if is_mcp(url) && mode != Mode::Off {
+            let server = Supervision {
+                oversight: &oversight,
+                layouts: &layouts,
+                writes: mode == Mode::Write && !read_only,
+            };
+            mcp::http(&server, &auth, Some("read"), method, authorization, body)
+        } else if url.starts_with("/v1/layouts/") {
             layout_route(&layouts, &auth, method, url, authorization, body)
         } else {
             route(&oversight, &auth, method, url, authorization)
@@ -100,12 +119,17 @@ pub fn run(args: &[String]) -> ExitCode {
     })
 }
 
+/// Whether a request is for the MCP.
+pub fn is_mcp(url: &str) -> bool {
+    url.split('?').next() == Some("/mcp")
+}
+
 /// What answers a request: (method, url, Authorization) → status and body.
 pub type Handler =
     dyn Fn(&tiny_http::Method, &str, Option<&str>, &[u8]) -> (u16, Value) + Send + Sync;
 
-/// The most a request's body may weigh (a layout).
-const MAX_BODY: usize = oversight_application::MAX_LAYOUT_BYTES + 1024;
+/// The most a request's body may weigh (a layout, alone or in a message of MCP).
+const MAX_BODY: usize = oversight_application::MAX_LAYOUT_BYTES + 4096;
 
 /// Answers on `listen` with a few threads until SIGTERM/SIGINT: each request
 /// is `handler(method, url, Authorization, body)` → status and JSON body.
@@ -238,16 +262,8 @@ fn route(
         ["v1", "whoami"] if get => Ok(json!({ "permissions": caller.permissions })),
         ["v1", "status"] if get => to_json(&oversight.status(&caller)),
         ["v1", "topology"] if get => oversight.topology(&caller).and_then(|t| to_json(&t)),
-        ["v1", "hosts"] if get => {
-            let (hosts, errors) = oversight.hosts();
-            Ok(json!({
-                "hosts": hosts.into_iter().map(|(p, h)| json!({ "platform": p, "host": h })).collect::<Vec<_>>(),
-                "platformErrors": errors,
-            }))
-        }
-        ["v1", "stats"] if get => oversight
-            .all_stats(&caller)
-            .map(|(stats, errors)| json!({ "services": stats, "errors": errors })),
+        ["v1", "hosts"] if get => Ok(hosts(oversight)),
+        ["v1", "stats"] if get => stats(oversight, &caller),
         ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
         ["v1", "services", id, "stats"] if get => oversight
             .stats(id, &caller)
@@ -261,23 +277,7 @@ fn route(
                 .map(|l| json!({ "lines": l }))
         }
         ["v1", "services", id, op @ ("start" | "stop" | "restart")] if post => {
-            let r = match *op {
-                "start" => oversight.start(id, &caller),
-                "stop" => oversight.stop(id, &caller),
-                _ => oversight.restart(id, &caller),
-            };
-            eprintln!(
-                "oversight: audit {op} {id} by [{}]: {}",
-                caller
-                    .permissions
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(","),
-                r.as_ref()
-                    .map_or_else(ToString::to_string, |()| "ok".into())
-            );
-            r.map(|()| json!({ "ok": true, "action": op, "service": id }))
+            control(oversight, op, id, &caller, "http")
         }
         ["v1", "whoami" | "status" | "hosts" | "stats"] | ["v1", "services", ..] => {
             return (405, json!({ "error": "method not allowed" }));
@@ -288,6 +288,54 @@ fn route(
         Ok(v) => (200, v),
         Err(e) => (code(&e), json!({ "error": e.to_string() })),
     }
+}
+
+/// The hosts of every platform, and why some couldn't be read.
+pub fn hosts(oversight: &Oversight) -> Value {
+    let (hosts, errors) = oversight.hosts();
+    json!({
+        "hosts": hosts.into_iter().map(|(p, h)| json!({ "platform": p, "host": h })).collect::<Vec<_>>(),
+        "platformErrors": errors,
+    })
+}
+
+/// What every service uses now, and why some couldn't be read.
+pub fn stats(oversight: &Oversight, caller: &Caller) -> Result<Value, AppError> {
+    oversight
+        .all_stats(caller)
+        .map(|(stats, errors)| json!({ "services": stats, "errors": errors }))
+}
+
+/// Starts, stops or restarts a service, audited.
+pub fn control(
+    oversight: &Oversight,
+    op: &str,
+    id: &str,
+    caller: &Caller,
+    via: &str,
+) -> Result<Value, AppError> {
+    let done = match op {
+        "start" => oversight.start(id, caller),
+        "stop" => oversight.stop(id, caller),
+        _ => oversight.restart(id, caller),
+    };
+    audit(op, id, caller, via, &done);
+    done.map(|()| json!({ "ok": true, "action": op, "service": id }))
+}
+
+/// One line of the audit trail: what was done, on what, with which permissions, by which way and how it ended.
+pub fn audit(op: &str, id: &str, caller: &Caller, via: &str, done: &Result<(), AppError>) {
+    let permissions: Vec<&str> = caller.permissions.iter().map(String::as_str).collect();
+    let end = done
+        .as_ref()
+        .map_or_else(ToString::to_string, |()| "ok".into());
+    // what a request brings can't break the line
+    eprintln!(
+        "oversight: audit {op} {} by [{}] over {via}: {}",
+        id.escape_debug(),
+        permissions.join(","),
+        end.escape_debug()
+    );
 }
 
 /// `GET|PUT|DELETE /v1/layouts/{view}`: a view's layout of the graph (`read` / `layout`).
@@ -380,11 +428,16 @@ pub fn code(e: &AppError) -> u16 {
 
 fn answer(handler: &Handler, mut request: tiny_http::Request) {
     use std::io::Read;
-    let authorization = request
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Authorization"))
-        .map(|h| h.value.as_str().to_owned());
+    let header = |name: &'static str| {
+        let mut all = request.headers().iter();
+        all.find(|h| h.field.equiv(name))
+            .map(|h| h.value.as_str().to_owned())
+    };
+    let authorization = header("Authorization");
+    let is_mcp = is_mcp(request.url());
+    let (origin, host, forwarded) = (header("Origin"), header("Host"), header("X-Forwarded-Host"));
+    let foreign =
+        is_mcp && !mcp::same_origin(origin.as_deref(), [host.as_deref(), forwarded.as_deref()]);
     let mut input = Vec::new();
     let read = request
         .as_reader()
@@ -393,6 +446,7 @@ fn answer(handler: &Handler, mut request: tiny_http::Request) {
     let (code, body) = match read {
         Err(e) => (400, json!({ "error": format!("body: {e}") })),
         Ok(_) if input.len() > MAX_BODY => (413, json!({ "error": "body too large" })),
+        Ok(_) if foreign => (403, json!({ "error": "a page of another origin" })),
         Ok(_) => handler(
             request.method(),
             request.url(),
@@ -400,12 +454,22 @@ fn answer(handler: &Handler, mut request: tiny_http::Request) {
             &input,
         ),
     };
-    let mut response = tiny_http::Response::from_string(body.to_string()).with_status_code(code);
+    // null: an answer without a body (202)
+    let text = if body.is_null() {
+        String::new()
+    } else {
+        body.to_string()
+    };
+    let mut response = tiny_http::Response::from_string(text).with_status_code(code);
+    let allow = (is_mcp && code == 405).then_some(("Allow", "POST"));
     for (k, v) in [
         ("Content-Type", "application/json"),
         ("Cache-Control", "no-store"),
         ("X-Content-Type-Options", "nosniff"),
-    ] {
+    ]
+    .into_iter()
+    .chain(allow)
+    {
         if let Ok(h) = tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()) {
             response.add_header(h);
         }

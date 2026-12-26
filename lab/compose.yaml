@@ -103,6 +103,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     # the desired state lives as long as the container; the layout of the diagram stays in oversight/diagram
     tmpfs: ["/var/lib/oversight:mode=1777"]
+    # for the agents (its /mcp); the IDE reaches it in the network
+    ports: ["127.0.0.1:${OVERSIGHT_PORT:-28100}:9480"]
     healthcheck: { test: ["CMD", "/usr/local/bin/oversight", "health"], interval: 5s, retries: 30 }
   # the half that reads the telemetry: the same scenario, without the socket
   oversight-ops:
@@ -112,6 +114,7 @@ services:
     environment: { <<: *oversight-environment, OVERSIGHT_OPS_LISTEN: "0.0.0.0:9481" }
     volumes: ["./oversight:/etc/oversight/lab:ro", "./stacks:/etc/oversight/stacks:ro"]
     healthcheck: { test: ["CMD", "/usr/local/bin/oversight", "health", "--listen", "127.0.0.1:9481"], interval: 5s, retries: 30 }
+    ports: ["127.0.0.1:${OVERSIGHT_OPS_PORT:-28101}:9481"]
     depends_on: { oversight: { condition: service_healthy } }
   oversight-ide:
     <<: *restart

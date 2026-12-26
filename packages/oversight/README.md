@@ -10,7 +10,7 @@ cases and the `fake` platform; Docker (A1), the full HTTP API with permissions (
 ```text
 oversight config check [--config FILE] [--show] [--json]   check a scenario; --show prints it merged, secrets hidden
 oversight status [--config FILE] [--json]                  the state of every service (platforms fake and docker)
-oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--read-only]
+oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--mcp MODE] [--read-only]
                                                            the HTTP API (below)
 oversight ops serve [--config FILE] [--listen ADDR]        the telemetry API: logs, metrics and traces from the scenario's
                                                            backends (runs the binary oversight-ops, next to this one)
@@ -35,6 +35,21 @@ apart, unprivileged, next to the backends (`$OVERSIGHT_OPS_LISTEN`, default `127
 scenario's `observability` sources (`loki`, `prometheus`, `tempo`, `victorialogs`, `victoriametrics`, `victoriatraces`, `elasticsearch` and `influxdb`, by
 λORM), each service found by its
 OpenTelemetry `service.name`; permission `telemetry`. Its healthcheck: `oversight health --listen 127.0.0.1:9481`.
+
+### MCP, for AI agents
+
+What the API does, an agent does by the [Model Context Protocol](https://modelcontextprotocol.io): both processes answer it at
+`/mcp`, with the same credentials and permissions. Each is a server of its own:
+
+```bash
+claude mcp add --transport http oversight http://127.0.0.1:9480/mcp --header "Authorization: Bearer $TOKEN"
+claude mcp add --transport http oversight-ops http://127.0.0.1:9481/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+`oversight` has the state, the topology, start, stop and restart; `oversight-ops`, the logs, metrics and traces. Begin with the
+prompt `start` of each one. **An agent with `control` can stop services**: give it a credential of its own, with only `read`,
+`logs` and `telemetry` if it is to look, or start `serve` with `--mcp read`. Every tool, resource and prompt:
+[docs/OVERSIGHT.md](../../docs/OVERSIGHT.md) §11.5.
 
 ### The image
 

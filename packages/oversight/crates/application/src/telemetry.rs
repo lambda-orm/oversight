@@ -180,6 +180,10 @@ impl Telemetry {
         )
     }
 
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
     pub fn sources(&self, caller: &Caller) -> AppResult<Sources> {
         may(caller)?;
         Ok(Sources {

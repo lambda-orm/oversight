@@ -107,6 +107,7 @@ reemplaza.
 | GlitchTip (`sentry`) | http://localhost:28097, con `administrator@example.com` |
 | Data Gateway | REST `http://localhost:28091/tpch`, administración `:28092`, WebSocket `ws://localhost:28093/tpch` |
 | PostgreSQL | `localhost:28054`, base `tpch` |
+| oversight, para agentes | MCP `http://localhost:28100/mcp` (servicios) y `http://localhost:28101/mcp` (telemetría). [Más abajo](#con-un-agente-de-ia) |
 
 **Usuario y contraseña de todo: `administrator` / `administrator`** (el gateway tiene además [uno por rol](#vistas-y-roles)). Es también la API key del gateway (`X-Api-Key`) y el
 token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No lo expongas a una red.
@@ -125,7 +126,7 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 | `./stop --clean` | Baja todo **y borra los datos de todos los laboratorios**: TPC-H, métricas, logs, trazas y lo hecho en Grafana, Kibana y GlitchTip |
 
 ¿Un puerto ocupado? Ponelo en `lab/.env`, por ejemplo `GRAFANA_PORT=3000`, y volvé a lanzar `./start`. Las variables:
-`GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `GRAFANA_PORT`,
+`GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `OVERSIGHT_PORT`, `OVERSIGHT_OPS_PORT`, `GRAFANA_PORT`,
 `PROMETHEUS_PORT`, `VICTORIAMETRICS_PORT`, `VICTORIALOGS_PORT`, `VICTORIATRACES_PORT`,
 `ELASTICSEARCH_PORT`, `KIBANA_PORT`, `INFLUXDB_PORT`, `GLITCHTIP_PORT` y `POSTGRES_PORT`.
 
@@ -267,6 +268,26 @@ es la consulta, el diagrama o el panel:
 Son archivos de `gateway/workspace/tpch/workbench`, montados en el gateway: están desde el primer `./start`, y lo que guardes
 en el IDE queda ahí, como un cambio de git. El IDE solo muestra este workbench a quien puede guardar en él: `administrator`,
 `sales-manager` y `purchasing-manager`; a los demás les ofrece uno propio, en el navegador.
+
+## Con un agente de IA
+
+oversight se maneja también por MCP: lo que hace su IDE lo puede hacer un agente. Son dos servidores, uno para los servicios y
+otro para la telemetría. Con Claude Code:
+
+```bash
+claude mcp add --transport http oversight http://localhost:28100/mcp --header "Authorization: Bearer administrator"
+claude mcp add --transport http oversight-ops http://localhost:28101/mcp --header "Authorization: Bearer administrator"
+```
+
+Para probarlo, pedile:
+
+- "¿Cómo están los servicios?", o el prompt `health_report`.
+- "¿Quién se entera si paro postgres?"
+- Después de `./run 14 16`: "¿Qué errores tuvo data-gateway en la última hora y dónde empiezan?"
+- "Reiniciá data-gateway con cuidado", o el prompt `restart_safely`.
+
+El token `administrator` deja **parar y reiniciar los contenedores del laboratorio**. Para que un agente solo mire, agregá
+`OVERSIGHT_MCP: read` a `oversight` en `compose.yaml`.
 
 ## Un recorrido
 

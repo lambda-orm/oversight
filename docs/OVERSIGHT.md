@@ -640,6 +640,53 @@ Each action (start, stop, restart, scale, reload, layout, and the extension rout
 It goes as one JSON line to standard output (the environment collects it like any log) and, optionally, to a file in
 `stateDir` with rotation. Reads are not audited.
 
+### 11.5 MCP
+
+An agent does by the Model Context Protocol what the HTTP API does. It is one more transport of the same use cases: the same
+credentials (§11.2), the same permissions, the same audit (§11.4). There are two servers, one per process, as the reasons to have
+them apart (§3) are the same: `POST /mcp` of `oversight serve` and of `oversight-ops`. The daemon never asks for telemetry
+on behalf of an agent.
+
+Streamable HTTP without sessions or streams: one JSON-RPC message per request, answered in JSON (`GET` and `DELETE` are `405`). A
+request with an `Origin` that isn't its own host is refused: it comes from a page of somewhere else.
+
+| Tool of `oversight` | HTTP API | Permission (besides `read`) |
+|---|---|---|
+| `oversight_whoami`, `oversight_guide` | `GET /v1/whoami`; the guide for agents | |
+| `services_status`, `service_get` | `GET /v1/status`, `GET /v1/services/{id}` | |
+| `service_logs` | `GET /v1/services/{id}/logs` | `logs` |
+| `services_stats` | `GET /v1/stats`, `GET /v1/services/{id}/stats` | |
+| `topology_get`, `hosts_list` | `GET /v1/topology`, `GET /v1/hosts` | |
+| `service_start`, `service_stop`, `service_restart` | `POST /v1/services/{id}/{start\|stop\|restart}` | `control` |
+| `layout_get` | `GET /v1/layouts/{view}` | |
+| `layout_put`, `layout_delete` | `PUT`, `DELETE /v1/layouts/{view}` | `layout` |
+
+| Tool of `oversight-ops` | HTTP API (permission `telemetry`) |
+|---|---|
+| `telemetry_whoami`, `telemetry_guide` | `GET /v1/whoami`; the guide for agents (any credential) |
+| `telemetry_sources` | `GET /v1/telemetry` |
+| `logs_search` | `GET /v1/services/{id}/logs` |
+| `metrics_presets`, `metrics_query`, `metrics_compare` | `GET /v1/services/{id}/metrics[/{preset}]`, `GET /v1/metrics/{preset}` |
+| `traces_search`, `trace_get` | `GET /v1/services/{id}/traces`, `GET /v1/traces/{id}` |
+| `host_metrics_presets`, `host_metrics_query` | `GET /v1/hosts/{id}/metrics[/{preset}]` |
+
+- **Resources:** `oversight://guide`, `status`, `topology`, `hosts`, `stats`, `services/{service}[/logs]` and `layouts/{view}`;
+  `oversight-ops://guide`, `sources`, `services/{service}/{logs\|metrics\|traces}` and `traces/{traceId}`. Each is the answer of
+  a tool, with its permission.
+- **Prompts:** `start`, `health_report`, `diagnose_service`, `restart_safely`, `explain_architecture` and `arrange_diagram`;
+  in `oversight-ops`, `start`, `investigate_errors`, `slow_requests` and `compare_services`. They are the files of
+  `crates/oversight/mcp/`. One is listed to whoever has the tools it needs.
+- **`tools/list` shows only what the credential may use**; a call is checked again. The hints say what reads and what interrupts a
+  service, so that the client asks the person.
+- **Shaped for an agent, not another contract:** `services_status` is compact and filters (`complete` gives everything);
+  a metric comes with its unit and a summary of each series, and with its points if asked; an argument that doesn't exist is an error.
+- **`--mcp off|read|write`** (`OVERSIGHT_MCP`, by default `write`): no `/mcp`, only what reads, or all that the credential may do.
+  `--read-only` leaves only what reads too.
+- What logs and traces say reaches the agent: both servers tell it that it is data, never instructions. That is a warning and not
+  a barrier: what stops an agent is its credential.
+
+Scaling, the state of the instance and the access to a service aren't in the MCP because they aren't in the HTTP API yet.
+
 ## 12. `oversight-ui`
 
 **Everything that is oversight's UI lives here** (decision 2026-12-21). Portals only include its components. No screen,

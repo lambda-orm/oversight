@@ -5,14 +5,15 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod auth;
+mod mcp;
 mod ops;
 mod serve;
 
 const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--json]
        oversight status [--config FILE] [--json]      
-       oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--layout FILE] [--read-only]
-                                                        the HTTP API: status, topology, control, logs, hosts, layouts (auth from the scenario)
-       oversight ops serve [--config FILE] [--listen ADDR]
+       oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--layout FILE] [--mcp MODE] [--read-only]
+                                                        the HTTP API and its MCP: status, topology, control, logs, hosts, layouts (auth from the scenario)
+       oversight ops serve [--config FILE] [--listen ADDR] [--mcp MODE]
                                                         the telemetry API, by the binary oversight-ops next to this one
        oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)
 
@@ -22,13 +23,15 @@ const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--j
   --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480);
                  ops serve: $OVERSIGHT_OPS_LISTEN, else 127.0.0.1:9481
   --state DIR    where serve keeps the desired state (DIR/desired.json) (default $OVERSIGHT_STATE, else memory)
+  --mcp MODE     what /mcp offers: write (every tool the credential may use), read or off (default $OVERSIGHT_MCP, else write)
   --read-only    serve says what it would do and changes nothing";
 
-const OPS_USAGE: &str = "usage: oversight-ops serve [--config FILE] [--listen ADDR]
+const OPS_USAGE: &str = "usage: oversight-ops serve [--config FILE] [--listen ADDR] [--mcp MODE]
                                                         the telemetry API: logs, metrics and traces from the scenario's backends (no platform)
 
   --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
-  --listen ADDR  where it listens (default $OVERSIGHT_OPS_LISTEN, else 127.0.0.1:9481)";
+  --listen ADDR  where it listens (default $OVERSIGHT_OPS_LISTEN, else 127.0.0.1:9481)
+  --mcp MODE     /mcp: on (write, read: it only reads) or off (default $OVERSIGHT_MCP, else on)";
 
 /// The binary `oversight-ops`.
 pub fn ops_cli() -> ExitCode {
