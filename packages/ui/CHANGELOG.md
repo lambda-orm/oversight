@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.7.0 (2026-12-26)
 
 - `<ov-services>`: a tab Traces, who calls whom among the services of the view and their latest traces; `<ov-traces>` with `api` and `view` in the
   place of `serviceId`; and `<ov-calls>`, the drawing (oversight-ops 0.8.0). In a trace, the calls to a database are seen as its own.
