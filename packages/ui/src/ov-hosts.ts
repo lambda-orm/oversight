@@ -3,7 +3,7 @@
 // platform with one host every service runs there, else each instance's host). With opsApi (oversight-ops), each host's
 // observability: its OpenTelemetry system.* metrics over a range (CPU, load, memory, swap, disk I/O, filesystems…, the
 // `hostPresets` of the scenario; a preset with no data for the host isn't drawn). Properties: api, opsApi (attribute ops-api), getToken, lang, pollInterval (ms; 0 =
-// never; the charts every minute). Events: ov-error.
+// never; the charts every minute), host (only that one, `<platform>/<name>`). Events: ov-error.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, createOpsClient, type OversightError, type TokenSource } from './client.ts'
 import { hostPresetTitle, t } from './texts.ts'
@@ -26,6 +26,7 @@ export class OvHosts extends LitElement {
 		lang: { type: String },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		getToken: { attribute: false },
+		host: { type: String },
 		hosts: { state: true },
 		stats: { state: true },
 		error: { state: true },
@@ -36,6 +37,8 @@ export class OvHosts extends LitElement {
 
 	api = ''
 	opsApi = ''
+	/** Only this one: `<platform>/<name>` */
+	host?: string
 	presets?: string[]
 	range = 3600
 	/** host → preset → its series (undefined while loading, an Error's message if it failed) */
@@ -125,7 +128,7 @@ export class OvHosts extends LitElement {
 			}
 		}
 		const range = this.range
-		await Promise.all(this.hosts.hosts.flatMap(({ host }) => (this.presets ?? []).map(async preset => {
+		await Promise.all(this.shownHosts.flatMap(({ host }) => (this.presets ?? []).map(async preset => {
 			let result: Series[] | string
 			try {
 				result = await ops.hostMetric(host.name, preset, range, signal)
@@ -137,6 +140,8 @@ export class OvHosts extends LitElement {
 		})))
 		if (!signal.aborted) this.chartsTimer = setTimeout(() => this.loadCharts(), CHARTS_EVERY)
 	}
+
+	private get shownHosts () { return (this.hosts?.hosts ?? []).filter(h => !this.host || this.host === `${h.platform}/${h.host.name}`) }
 
 	private chartsOf (name: string) {
 		const lang = this.lang
@@ -186,8 +191,8 @@ export class OvHosts extends LitElement {
 		return html`
 			${this.error ? html`<div class="error">${this.error}</div>` : nothing}
 			${errors.map(([p, e]) => html`<div class="error">${t(lang, 'platform')} ${p}: ${e}</div>`)}
-			${!list.length ? html`<div class="muted">${t(lang, 'noHosts')}</div>` : nothing}
-			<div class="cards">${list.map(({ platform, host: h }) => {
+			${!this.shownHosts.length ? html`<div class="muted">${t(lang, 'noHosts')}</div>` : nothing}
+			<div class="cards">${this.shownHosts.map(({ platform, host: h }) => {
 				const ready = h.state === 'ready'
 				const color = ready ? COLORS.running : h.state === 'notReady' ? COLORS.blocked : COLORS.unknown
 				const used = this.stats ? this.usedOn(h.name, perPlatform.get(platform) === 1) : undefined

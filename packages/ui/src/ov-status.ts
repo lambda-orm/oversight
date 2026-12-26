@@ -140,7 +140,7 @@ export class OvStatus extends LitElement {
 			${services.length ? html`<table>
 				<thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'replicas')}</th><th></th></tr></thead>
 				${byLayer(services).map(([layer, list]) => html`<tbody>
-					<tr><th class="layer" colspan="4" scope="rowgroup">${layer || t(lang, 'otherLayer')}</th></tr>
+					<tr><th class="layer" colspan="4" scope="rowgroup">${textOf(list[0].layerName, lang) || layer || t(lang, 'otherLayer')}</th></tr>
 					${list.map(s => this.row(s))}
 				</tbody>`)}
 			</table>` : nothing}

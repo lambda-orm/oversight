@@ -424,3 +424,176 @@ fn there_is_always_a_default_stage() {
         assert_eq!(l.warnings.len(), 1);
     }
 }
+
+#[test]
+fn a_service_says_where_it_comes_from_and_what_it_speaks() {
+    let text = r#"
+version: 1
+instance: { name: shop, site: main }
+domain:
+  services:
+    - name: api
+      repositoryUrl: https://example.org/{{name}}.git
+      siteUrl: https://example.org
+      wikiUrl: "javascript:alert(1)"
+      license: { name: MIT, url: "https://example.org/license" }
+      tags: [sales]
+      protocols: [http, sse]
+      ports: { 80: { protocol: http } }
+    - { name: db, license: { name: Own }, ports: { 1: { protocol: tcp }, 2: { protocol: http }, 3: { protocol: tcp } } }
+infrastructure: { platforms: [{ name: here, adapter: docker }] }
+"#;
+    let l = load(&[("a.yaml", text)], None).unwrap();
+    let of = |name: &str| {
+        let mut all = l.scenario.catalog.services.values();
+        serde_json::to_value(&all.find(|s| s.id.name == name).unwrap().about).unwrap()
+    };
+    assert_eq!(
+        of("api"),
+        json!({ "repositoryUrl": "https://example.org/api.git", "siteUrl": "https://example.org",
+            "license": { "name": "MIT", "url": "https://example.org/license" }, "protocols": ["http", "sse"] })
+    );
+    // without them, the ones of its ports
+    assert_eq!(
+        of("db"),
+        json!({ "license": { "name": "Own" }, "protocols": ["tcp", "http"] })
+    );
+    // only a page is a link
+    let said: Vec<String> = l.warnings.iter().map(ToString::to_string).collect();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("services.api.wikiUrl"), "{said:?}");
+}
+
+#[test]
+fn a_stage_says_where_it_runs_and_where_its_telemetry_is() {
+    let main = r#"
+version: 1
+instance: { name: shop, site: main }
+domain: { services: [web] }
+infrastructure:
+  sources:
+    - { name: local, adapter: docker, endpoint: "unix:///var/run/docker.sock" }
+    - { name: cluster, adapter: kubernetes, context: "${KUBE_CONTEXT}" }
+    - { name: loki, adapter: loki, url: "http://u:p@loki:3100" }
+    - { name: prometheus, adapter: prometheus, url: "http://prometheus" }
+  stages:
+    - { name: default, sources: [local, loki] }
+    - { name: bare, sources: [local] }
+"#;
+    let l = load(&[("main.yaml", main)], None).unwrap();
+    assert_eq!(l.warnings, vec![]);
+    // the cluster isn't of this stage: neither built nor its variables asked for
+    let platforms: Vec<_> = l.scenario.platforms.iter().collect();
+    assert_eq!(platforms.len(), 1);
+    assert_eq!(
+        (platforms[0].0.as_str(), platforms[0].1.default),
+        ("local", true)
+    );
+    assert_eq!(l.scenario.observability["logs"]["loki"]["default"], true);
+    let d = serde_json::to_value(&l.scenario.definition).unwrap();
+    let told: Vec<_> = d["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["name"].as_str().unwrap(),
+                s["kind"].as_str().unwrap(),
+                s["active"].as_bool().unwrap(),
+                s["url"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("cluster", "deployment", false, None),
+            (
+                "local",
+                "deployment",
+                true,
+                Some("unix:///var/run/docker.sock")
+            ),
+            ("loki", "observability", true, Some("http://loki:3100")),
+            ("prometheus", "observability", false, None),
+        ]
+    );
+    assert_eq!(d["stages"][0]["sources"], json!(["local", "loki"]));
+
+    let bare = load(&[("main.yaml", main)], Some("bare")).unwrap();
+    assert!(bare.scenario.observability.get("logs").is_none());
+}
+
+#[test]
+fn services_keep_their_data_in_volumes_and_belong_to_networks() {
+    let main = r#"
+version: 1
+instance: { name: shop, site: main }
+domain:
+  volumes:
+    - { name: orders-data, title: { en: Orders, es: Pedidos } }
+    - { name: files }
+  services:
+    - { name: db, group: data, volumes: [{ name: orders-data, path: /data }, nothing] }
+    - { name: web, group: front, volumes: [files, { name: orders-data, readOnly: true }] }
+infrastructure:
+  sources: [{ name: local, adapter: docker }]
+  networks:
+    - { name: back, network: "${PROJECT}_back" }
+    - { name: front, services: [{ group: front }] }
+  volumeMappings:
+    - { name: local, volumes: { orders-data: shop_orders, files: { type: bind, source: /srv/files }, other: x } }
+    - { name: cluster, volumes: { orders-data: { type: pvc, source: "${CLAIM}" } } }
+  stages:
+    - { name: default, volumeMappings: [local] }
+    - { name: closed, networks: [front, missing], volumeMappings: [] }
+vars: { PROJECT: shop }
+"#;
+    let l = load(&[("main.yaml", main)], None).unwrap();
+    let said: Vec<_> = l.warnings.iter().map(|w| w.path.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "infrastructure.volumeMappings.local.volumes.other",
+            "domain.services.db.volumes"
+        ]
+    );
+    let service = |l: &Loaded, name: &str| {
+        let s = l
+            .scenario
+            .catalog
+            .services
+            .values()
+            .find(|s| s.id.name == name)
+            .unwrap();
+        (
+            serde_json::to_value(&s.volumes).unwrap(),
+            s.networks.clone(),
+        )
+    };
+    let orders = json!({ "source": "shop_orders" });
+    assert_eq!(
+        service(&l, "db"),
+        (
+            json!([{ "name": "orders-data", "path": "/data", "readOnly": false, "mapped": orders }]),
+            vec!["back".to_owned()]
+        )
+    );
+    let web = service(&l, "web");
+    assert_eq!(
+        web.0[0]["mapped"],
+        json!({ "type": "bind", "source": "/srv/files" })
+    );
+    assert_eq!(
+        (&web.0[1]["readOnly"], web.1),
+        (&json!(true), vec!["back".to_owned(), "front".to_owned()])
+    );
+    let d = serde_json::to_value(&l.scenario.definition).unwrap();
+    assert_eq!(d["networks"][0]["network"], "shop_back");
+    assert_eq!(d["networks"][1]["services"], json!(["main/web"]));
+    assert_eq!(d["volumes"][1]["services"], json!(["main/db", "main/web"]));
+
+    let closed = load(&[("main.yaml", main)], Some("closed")).unwrap();
+    assert_eq!(service(&closed, "db").1, Vec::<String>::new());
+    assert!(service(&closed, "db").0[0].get("mapped").is_none());
+}

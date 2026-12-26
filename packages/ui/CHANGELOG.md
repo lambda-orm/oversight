@@ -1,5 +1,15 @@
 # Changelog
 
+### Unreleased
+
+- `<ov-services>`: `pinned` (one view, without the picker), `tabs` (which ones there are), `load()` and `unsaved`, for a page with tabs of its own.
+- `<ov-node>`: in Details, the service's volumes and the networks of the scenario it belongs to.
+- `<ov-hosts>`: `host`, only that one (`<platform>/<name>`).
+- `<ov-status>`: the layers by their title and the services' descriptions in the language of the page (oversight 0.8.0).
+- The client: `definition()`; types `Definition`, `SourceInfo`, `StageInfo`, `Endpoint` and `View`.
+- `<ov-node>`: the tab Details begins with the service's information: repository, web site, wiki, license, protocols and tags, the ones it
+  has (oversight 0.8.0). The search of the list finds by protocol too.
+
 ### 0.6.0 (2026-12-26)
 
 - `<ov-services>`: with several views in the scenario (oversight with `/v1/views`), one is picked at the right of the tabs, and every

@@ -164,7 +164,8 @@ fn build(
     let views = oversight_application::Views::new(
         loaded.scenario.catalog.clone(),
         loaded.scenario.views.clone(),
-    );
+    )
+    .with_definition(loaded.scenario.definition.clone());
     let registry = oversight_application::Registry::default()
         .with(Box::new(oversight_platform_fake::FakeFactory::default()))
         .with(Box::new(oversight_platform_docker::DockerFactory));

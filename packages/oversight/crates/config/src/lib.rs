@@ -5,6 +5,8 @@ mod definition;
 mod doc;
 mod interp;
 mod merge;
+mod places;
+mod summary;
 mod view;
 mod yaml;
 
@@ -14,13 +16,16 @@ use std::time::Duration;
 
 use oversight_domain::catalog::place;
 use oversight_domain::{
-    Catalog, Crossing, Layer, Node, NodeId, Order, Relation, Service, Site, Stage, Text,
+    About, Catalog, Crossing, Layer, License, Node, NodeId, Order, Relation, Service, Site, Stage,
+    Text, VolumeUse,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 pub use interp::{expand, fill, known_placeholder, placeholders};
+pub use places::{NetworkInfo, VolumeInfo};
+pub use summary::{Definition, PlatformInfo, SourceInfo, StageInfo};
 pub use view::{ViewSource, parse_view, read_view, valid_name as valid_view_name};
 pub use yaml::parse as parse_yaml;
 
@@ -39,7 +44,7 @@ pub const PERMISSIONS: [&str; 8] = [
     "admin",
 ];
 
-const SECTIONS: [&str; 16] = [
+const SECTIONS: [&str; 19] = [
     "version",
     "include",
     "vars",
@@ -56,6 +61,9 @@ const SECTIONS: [&str; 16] = [
     "sites",
     "stages",
     "order",
+    "volumes",
+    "volumeMappings",
+    "networks",
 ];
 
 const DEFAULTS: [&str; 7] = [
@@ -167,6 +175,8 @@ pub struct Scenario {
     pub stage: Option<String>,
     /// Every stage it has.
     pub stages: Vec<String>,
+    /// What it defines besides its services and views, to be told.
+    pub definition: Definition,
     /// The views, in their order. `default` is what is shown at first.
     pub views: Vec<ViewSource>,
 }
@@ -244,6 +254,10 @@ pub fn load_with(
             }
         }
         s.stage = stage.or_else(|| s.instance.stages.first().cloned());
+        let (volumes, networks) = places::attach(&merged, &mut s.catalog, &mut p);
+        s.definition = summary::definition(&s, std::mem::take(&mut notes.declared));
+        s.definition.volumes = volumes;
+        s.definition.networks = networks;
         s.views = read_views(&views, &notes.views, &s.catalog, env, &mut p);
         s
     });
@@ -880,6 +894,34 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
                 .iter()
                 .map(|(k, u)| (k.clone(), interp::fill(u, &with_workload)))
                 .collect();
+            let mut page = |key: &str, url: Option<String>| {
+                let url = interp::fill(&url?, &with_workload);
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    return Some(url);
+                }
+                p.warn(
+                    format!("{path}.{key}"),
+                    format!("`{url}` isn't an http(s) URL: left out"),
+                );
+                None
+            };
+            let mut about = About {
+                repository_url: page("repositoryUrl", sd.repository_url),
+                site_url: page("siteUrl", sd.site_url),
+                wiki_url: page("wikiUrl", sd.wiki_url),
+                license: sd.license.map(|l| License {
+                    url: page("license.url", l.url),
+                    name: l.name,
+                }),
+                protocols: sd.protocols,
+            };
+            if about.protocols.is_empty() {
+                for protocol in sd.ports.values().filter_map(|n| n.protocol.as_ref()) {
+                    if !about.protocols.contains(protocol) {
+                        about.protocols.push(protocol.clone());
+                    }
+                }
+            }
             if sd.scale.min > sd.scale.max {
                 p.error(format!("{path}.scale"), "min is above max");
             }
@@ -905,6 +947,26 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
                     health: sd.health,
                     requires: sd.requires,
                     links,
+                    about,
+                    volumes: sd
+                        .volumes
+                        .into_iter()
+                        .map(|v| match v {
+                            doc::VolumeUseDoc::Name(name) => VolumeUse {
+                                name,
+                                path: None,
+                                read_only: false,
+                                mapped: None,
+                            },
+                            doc::VolumeUseDoc::Whole(v) => VolumeUse {
+                                name: v.name,
+                                path: v.path,
+                                read_only: v.read_only,
+                                mapped: None,
+                            },
+                        })
+                        .collect(),
+                    networks: vec![],
                     relations: vec![],
                     observability: sd.observability,
                     expose: sd.expose,
@@ -1226,6 +1288,7 @@ fn build(doc: &Value, options: &Options, p: &mut Problems) -> Option<Scenario> {
         catalog,
         stage: None,
         stages: vec![],
+        definition: Definition::default(),
         views: vec![],
     })
 }

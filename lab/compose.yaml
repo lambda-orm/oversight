@@ -120,7 +120,7 @@ services:
   oversight-ide:
     <<: *restart
     build: { context: .., dockerfile: lab/tools/oversight-ide/Dockerfile }
-    environment: { OVERSIGHT_IDE_TARGETS: "http://oversight:9480,http://oversight-ops:9481" }
+    environment: { OVERSIGHT_IDE_TARGETS: "http://oversight:9480,http://oversight-ops:9481,http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293,http://data-gateway-ide:8080,http://grafana:3000,http://otel-collector:4318,http://prometheus:9090,http://loki:3100,http://tempo:3200,http://victoriametrics:8428,http://victorialogs:9428,http://victoriatraces:10428,http://elasticsearch:9200,http://kibana:5601" }
     ports: ["127.0.0.1:${OVERSIGHT_IDE_PORT:-28099}:8080"]
     healthcheck: { interval: 5s }
 

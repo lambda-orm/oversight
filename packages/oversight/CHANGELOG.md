@@ -2,6 +2,17 @@
 
 ### Unreleased
 
+- **Sources of deployment**: in `infrastructure.sources`, the ones of `docker` and `kubernetes` say where the services run, next to the ones
+  of observability; a stage names both in its `sources`, and only its own are built and need their variables. `platforms` and a
+  stage's `platform` are still read (docs/OVERSIGHT.md §4.9).
+- **Volumes and networks**: `domain.volumes`, and in a service the `volumes` it uses; `infrastructure.volumeMappings`, what each one is on the
+  platform; `infrastructure.networks`, which services belong to each one. A stage picks its mappings and networks. In `/v1/status`, `volumes` and
+  `networks` of each service.
+- `GET /v1/definition` and the MCP's `definition_get`: the stages, the sources, the platforms, the networks and the volumes, without credentials.
+- `endpoints` of a service: `protocol` and `docs`, so the IDE opens it.
+- `/v1/status`: a service's `description` in all its languages, instead of only in English, and `layerName`, what its layer is called.
+- **What a service is**: `repositoryUrl`, `siteUrl`, `wikiUrl`, `license` (`name`, `url`) and `protocols`, next to its `tags`; all optional. They are in
+  `/v1/status`, `/v1/services/{id}` and the MCP. Without `protocols`, the ones of its ports (docs/OVERSIGHT.md §5.1).
 - **The layers are of each view**: `layers` in its file, each one with its services. The domain is left with the services and how they
   relate. What 0.7.0 called `groups` in a view is still read, and so are the layers of the scenario (docs/OVERSIGHT.md §6.8).
 - A scenario that declares no layers has one for each `group` of its services, instead of drawing them all without one.

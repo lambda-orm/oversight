@@ -183,11 +183,41 @@ pub struct ServiceDoc {
     #[serde(default)]
     pub links: BTreeMap<String, String>,
     #[serde(default)]
+    pub repository_url: Option<String>,
+    #[serde(default)]
+    pub site_url: Option<String>,
+    #[serde(default)]
+    pub wiki_url: Option<String>,
+    #[serde(default)]
+    pub license: Option<oversight_domain::License>,
+    #[serde(default)]
+    pub protocols: Vec<String>,
+    #[serde(default)]
+    pub volumes: Vec<VolumeUseDoc>,
+    #[serde(default)]
     pub relations: Vec<RelationDoc>,
     #[serde(default)]
     pub observability: Value,
     #[serde(default)]
     pub expose: Value,
+}
+
+/// A volume a service uses: its name, or a map with where the service sees it.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum VolumeUseDoc {
+    Name(String),
+    Whole(VolumeUseWhole),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct VolumeUseWhole {
+    pub name: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 #[derive(Debug, Deserialize)]

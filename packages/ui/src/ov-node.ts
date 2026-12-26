@@ -175,6 +175,7 @@ export class OvNode extends LitElement {
 		.item .facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0 16px; font-size: 12px; color: var(--ov-muted, #6b7785); }
 		.item .facts b { font-weight: 500; color: var(--ov-fg, #1f2933); }
 		.tag { padding: 0 6px; border-radius: 4px; font-size: 11.5px; color: var(--ov-muted, #6b7785); background: color-mix(in srgb, var(--ov-fg, #1f2933) 6%, transparent); white-space: nowrap; }
+		.chips { display: flex; flex-wrap: wrap; gap: 4px; }
 		.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 		a { display: inline-flex; align-items: center; gap: 4px; color: var(--ov-accent, #2f6fde); }
 		.copy { display: inline-flex; align-items: center; padding: 1px; border-color: transparent; background: none; vertical-align: -3px; color: var(--ov-muted, #6b7785); }
@@ -535,17 +536,28 @@ export class OvNode extends LitElement {
 		const attributes = Object.entries(s.attributes ?? {})
 		const links = Object.entries(s.links ?? {})
 		const networks = (s.instances ?? []).flatMap(i => i.networks.map(n => ({ ...n, instance: i.name })))
+		const page = (url: string, text = url.replace(/^https?:\/\//i, '').replace(/\/$/, '')) => /^https?:\/\//i.test(url)
+			? html`<a href=${url} target="_blank" rel="noopener noreferrer">${text}${icon('external', 12)}</a>` : text
+		const chips = (names: string[] | undefined) => names?.length ? html`<span class="chips">${names.map(n => html`<span class="tag">${n}</span>`)}</span>` : undefined
+		const pages = (['repositoryUrl', 'siteUrl', 'wikiUrl'] as const).filter(k => s[k])
+		const informed = pages.length || s.license || s.protocols?.length || s.tags?.length
 		return html`
+			${informed ? html`<section><h3>${t(lang, 'information')}</h3><dl>
+				${pages.map(k => row(k, page(s[k]!)))}
+				${row('license', s.license && (s.license.url ? page(s.license.url, s.license.name) : s.license.name))}
+				${row('protocols', chips(s.protocols))}${row('tags', chips(s.tags))}
+			</dl></section>` : nothing}
 			<section><h3>${t(lang, 'properties')}</h3><dl>
 				<dt>ID</dt><dd class="mono">${s.id} <button type="button" class="copy" aria-label=${t(lang, 'copy')} title=${t(lang, this.copied === s.id ? 'copiedText' : 'copy')} @click=${() => this.copy(s.id)}>${icon('copy', 13)}</button>${this.copied === s.id ? html` <span class="muted" role="status">${t(lang, 'copiedText')}</span>` : nothing}</dd>
 				${row('site', s.site)}${row('layer', s.layer)}${row('group', s.group)}${row('criticality', s.criticality)}
 				${row('platform2', s.platform && (s.platform.name === s.platform.adapter ? s.platform.name : `${s.platform.name} (${s.platform.adapter})`))}
 				${row('workload', s.platform ? s.workload.name : undefined, true)}
-				${s.tags?.length ? row('tags', s.tags.join(', ')) : nothing}
 			</dl></section>
 			${s.ports?.length ? html`<section><h3>${t(lang, 'ports')}</h3><dl>${s.ports.map(p => html`<dt class="mono">${p.port}</dt><dd>${p.name ?? '—'}${p.protocol && p.protocol !== p.name ? html` <span class="muted">${p.protocol}</span>` : nothing}</dd>`)}</dl></section>` : nothing}
-			${networks.length ? html`<section><h3>${t(lang, 'networks')}</h3><dl>${networks.map(n => html`<dt class="mono" title=${n.instance}>${n.address ?? '—'}</dt><dd class="mono">${n.name}</dd>`)}</dl></section>` : nothing}
-			${links.length ? html`<section><h3>${t(lang, 'links')}</h3><dl>${links.map(([name, url]) => html`<dt>${name}</dt><dd>${/^https?:\/\//i.test(url) ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${url.replace(/^https?:\/\//i, '')}${icon('external', 12)}</a>` : url}</dd>`)}</dl></section>` : nothing}
+			${s.volumes?.length ? html`<section><h3>${t(lang, 'volumes')}</h3><dl>${s.volumes.map(v => html`<dt>${v.name}</dt><dd class="mono">${v.path ?? ''}${v.readOnly ? html` <span class="muted">${t(lang, 'readOnly')}</span>` : nothing}
+				${v.mapped ? html`<div class="muted">${v.mapped.type ? `${v.mapped.type}: ` : ''}${v.mapped.source}</div>` : nothing}</dd>`)}</dl></section>` : nothing}
+			${networks.length || s.networks?.length ? html`<section><h3>${t(lang, 'networks')}</h3><dl>${s.networks?.length ? html`<dt>${t(lang, 'belongs')}</dt><dd>${chips(s.networks)}</dd>` : nothing}${networks.map(n => html`<dt class="mono" title=${n.instance}>${n.address ?? '—'}</dt><dd class="mono">${n.name}</dd>`)}</dl></section>` : nothing}
+			${links.length ? html`<section><h3>${t(lang, 'links')}</h3><dl>${links.map(([name, url]) => html`<dt>${name}</dt><dd>${page(url)}</dd>`)}</dl></section>` : nothing}
 			${attributes.length ? html`<section><h3>${t(lang, 'attributes')}</h3><dl>${attributes.map(([k, v]) => html`<dt>${k}</dt><dd class="mono">${typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>`)}</dl></section>` : nothing}`
 	}
 

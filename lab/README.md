@@ -98,7 +98,7 @@ reemplaza.
 | Qué | Dónde |
 | --- | --- |
 | IDE del Data Gateway | http://localhost:28098, con la conexión `TPC-H` ya hecha |
-| IDE de oversight | http://localhost:28099, con la conexión `lab` ya hecha |
+| IDE de oversight | http://localhost:28099, con la conexión `lab` ya hecha. En el árbol, debajo de cada servicio, están los protocolos por los que se abre |
 | Grafana (`lgtm`, `victoria`, `tig`) | http://localhost:28030, abre en el tablero `TPC-H lab` |
 | Prometheus (`lgtm`) | http://localhost:28090 |
 | VictoriaMetrics, VictoriaLogs y VictoriaTraces (`victoria`) | http://localhost:28090/vmui, http://localhost:28094/select/vmui y http://localhost:28095/select/vmui |
@@ -342,7 +342,7 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | Lo que supervisa oversight, definido en `oversight.yaml`: los servicios y cómo se relacionan (`domain`), y de dónde sale la telemetría (`infrastructure`), con un *stage* por laboratorio. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
+| `oversight/` | Lo que supervisa oversight, definido en `oversight.yaml`: los servicios y cómo se relacionan (`domain`), y dónde corren y de dónde sale la telemetría (`infrastructure`), con un *stage* por laboratorio. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
 | `observability/` | El Collector y el tablero de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 
