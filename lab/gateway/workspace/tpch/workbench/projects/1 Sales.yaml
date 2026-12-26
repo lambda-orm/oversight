@@ -1,0 +1,67 @@
+name: 1 Sales
+id: 1-sales
+description: Customers and their orders
+content:
+  - type: query
+    name: Best customers
+    id: 1-sales-best-customers
+    description: The customers of a segment with the largest balance
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.mktSegment == segment)
+        .map(p => [p.custKey, p.name, p.phone, p.acctBal, p.nation.name])
+        .sort(p => desc(p.acctBal))
+        .page(1, 20)
+    data: "{\"segment\": \"BUILDING\"}"
+  - type: query
+    name: Customer 360
+    id: 1-sales-customer-360
+    description: A customer with its nation and region, and all its orders
+    mode: query
+    query: |-
+      Customers
+        .filter(p => p.custKey == custKey)
+        .include(p => [
+          p.nation.include(n => n.region),
+          p.orders.include(o => o.lineItems).sort(o => desc(o.orderDate))
+        ])
+    data: "{\"custKey\": 7}"
+  - type: query
+    name: Order with its lines
+    id: 1-sales-order-with-its-lines
+    description: An order with its customer, its lines and their parts
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.orderKey == orderKey)
+        .include(p => [
+          p.customer.include(c => c.nation),
+          p.lineItems.include(l => l.part.map(t => [t.name, t.brand]))
+        ])
+    data: "{\"orderKey\": 1}"
+  - type: query
+    name: Pending orders
+    id: 1-sales-pending-orders
+    description: The oldest open orders of a priority
+    mode: query
+    query: |-
+      Orders
+        .filter(p => p.orderStatus == "O" && p.orderPriority == priority)
+        .map(p => ({ order: p.orderKey, date: p.orderDate, total: p.totalPrice, customer: p.customer.name }))
+        .sort(p => p.date)
+        .page(1, 20)
+    data: "{\"priority\": \"1-URGENT\"}"
+  - type: diagram
+    name: Sales
+    id: 1-sales-sales-diagram
+    description: Customers, orders and lines, and where they are from
+    entities:
+      - Customers
+      - Orders
+      - LineItems
+      - Parts
+      - Nations
+      - Regions
+    detail: keys
+    relationNames: true

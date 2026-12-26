@@ -1,0 +1,14 @@
+projects:
+  - name: 0 Cases of run
+    file: projects/0 Cases of run.yaml
+  - name: 1 Sales
+    file: projects/1 Sales.yaml
+  - name: 2 Purchasing
+    file: projects/2 Purchasing.yaml
+  - name: 3 Reporting
+    file: projects/3 Reporting.yaml
+  - name: 4 Views and roles
+    file: projects/4 Views and roles.yaml
+  - name: 5 Performance
+    file: projects/5 Performance.yaml
+content: []
