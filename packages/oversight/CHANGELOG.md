@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.7.0 (2026-12-26)
 
 - **MCP**: an agent does by it what the API does. `POST /mcp` of `serve` has the state, the topology, the platform's logs and use,
   the hosts, start, stop and restart, and the diagram's layouts; `POST /mcp` of `ops serve`, the logs, metrics and traces. Each has

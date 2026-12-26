@@ -804,6 +804,7 @@ in `packages/oversight`, a Cargo workspace:
   queries over `entities`. Pending of A7/A8 then: `elasticsearch`, `opensearch`, `influxdb`, `jaeger`, `zipkin`, errors, `ui` links.
 - 0.6.0: `elasticsearch` and `influxdb`, so the stacks `elk` and `tig` have their metrics, logs and traces. Pending of A7/A8:
   `opensearch`, `jaeger`, `zipkin`, errors (Sentry, GlitchTip), `ui` links.
+- 0.7.0: the MCP (§11.5), in both processes: tools, resources and prompts over what the HTTP API does.
 - `packages/oversight/deploy/`: a systemd unit (Linux daemon), a compose example (container), and Kubernetes manifests for a
   pod (Deployment) and a daemon per node (DaemonSet). The release `oversight-v<version>` carries the Linux binaries.
 - `packages/oversight/fragments/`: platforms `docker-compose`, `kubernetes` and `fake`; stacks `victoria`, `lgtm`, `elk`,
