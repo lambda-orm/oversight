@@ -1,6 +1,6 @@
 # The lab victoria: VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grafana
 version: 1
-include: [common.yaml, grafana.yaml, stacks/victoria.yaml]
+include: [common.yaml, grafana.yaml, stacks/victoria.yaml, alerts.yaml]
 vars: { vmuiUrl: "${VMUI_URL}" }
 
 domain:

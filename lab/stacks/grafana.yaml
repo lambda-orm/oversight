@@ -8,6 +8,8 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: administrator
       GF_SECURITY_ADMIN_PASSWORD: administrator
+      # the address of its links
+      GF_SERVER_ROOT_URL: "http://localhost:${GRAFANA_PORT:-28030}"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/lab.json

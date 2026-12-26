@@ -1,6 +1,6 @@
 # The lab lgtm: Prometheus, Loki, Tempo and Grafana
 version: 1
-include: [common.yaml, grafana.yaml, stacks/lgtm.yaml]
+include: [common.yaml, grafana.yaml, stacks/lgtm.yaml, alerts.yaml]
 vars: { grafanaUrl: "${GRAFANA_URL}" }
 
 domain:

@@ -1,0 +1,9 @@
+# The alerts of the rules of Grafana (observability/grafana/alerts.yaml), in the labs whose rules are there: lgtm and victoria. It is asked for in the
+# network of the lab; GRAFANA_URL is the one of the browser.
+include: [alerts/grafana.yaml]
+infrastructure:
+  observability:
+    alerts:
+      url: http://grafana:3000/api/alertmanager/grafana
+      # administrator:administrator
+      headers: { Authorization: "Basic YWRtaW5pc3RyYXRvcjphZG1pbmlzdHJhdG9y" }
