@@ -16,6 +16,7 @@
 //!   (each asked of its own source, in parallel; each series labelled `service`; `errors`: who couldn't answer).
 //! - `GET /v1/hosts/{id}/metrics`, `GET /v1/hosts/{id}/metrics/{preset}?range=SECS&step=SECS`: the same of a host
 //!   (`hostPresets` of the default metrics source; the host's `system.*` metrics, by `host.name` = the host's id).
+//! - `POST /mcp`: the same by MCP (src/mcp/, §11.5), unless `--mcp off`.
 //!
 //! Permission `telemetry` (§6.3); the credentials are the scenario's `auth`, as for `serve`.
 use std::path::PathBuf;
@@ -26,7 +27,8 @@ use oversight_telemetry_lambdaorm::{LogsFactory, MetricsFactory, StoreFactory, T
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
-use crate::serve::{code, decode, listen_on, param, to_json};
+use crate::mcp::{self, Mode, telemetry::TelemetryMcp};
+use crate::serve::{code, decode, is_mcp, listen_on, param, to_json};
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:9481";
 
@@ -72,6 +74,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let mut config = super::default_config();
     let mut listen =
         std::env::var("OVERSIGHT_OPS_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
+    let mut mode = Mode::from_env();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -83,9 +86,17 @@ pub fn run(args: &[String]) -> ExitCode {
                 Some(l) => listen = l.clone(),
                 None => return usage("--listen needs an address"),
             },
+            "--mcp" => match it.next() {
+                Some(m) => mode = m.clone(),
+                None => return usage("--mcp needs off, read or write"),
+            },
             other => return usage(&format!("unknown option {other}")),
         }
     }
+    let mode = match Mode::parse(&mode) {
+        Ok(m) => m,
+        Err(e) => return usage(&e),
+    };
     let Some((telemetry, auth)) = build(&config) else {
         return ExitCode::FAILURE;
     };
@@ -97,7 +108,11 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     eprintln!("oversight ops: {} on http://{listen}", config.display());
-    listen_on(&listen, move |method, url, authorization, _body| {
+    listen_on(&listen, move |method, url, authorization, body| {
+        if is_mcp(url) && mode != Mode::Off {
+            let server = TelemetryMcp(&telemetry);
+            return mcp::http(&server, &auth, None, method, authorization, body);
+        }
         route(&telemetry, &auth, method, url, authorization)
     })
 }

@@ -103,6 +103,7 @@ The lab $stack is running (TPC-H, SF $SF). User and password of everything: admi
 $stores
   Data Gateway       http://localhost:$(port data-gateway 9291)/tpch   (X-Api-Key: administrator)
   PostgreSQL         localhost:$(port postgres 5432), database tpch
+  MCP of oversight   http://localhost:$(port oversight 9480)/mcp and http://localhost:$(port oversight-ops 9481)/mcp   (Authorization: Bearer administrator)
 
   ./run        the list of cases
   ./run 1      runs the case 1

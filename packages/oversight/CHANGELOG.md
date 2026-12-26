@@ -1,5 +1,14 @@
 # Changelog
 
+### Unreleased
+
+- **MCP**: an agent does by it what the API does. `POST /mcp` of `serve` has the state, the topology, the platform's logs and use,
+  the hosts, start, stop and restart, and the diagram's layouts; `POST /mcp` of `ops serve`, the logs, metrics and traces. Each has
+  tools, resources, prompts and a guide, with the credentials and permissions of the API (docs/OVERSIGHT.md §11.5).
+- `--mcp off|read|write` (`OVERSIGHT_MCP`, by default `write`): without `/mcp`, only with what reads, or with all that the
+  credential may do. **A credential with `control` may stop services by MCP too**: give an agent one of its own.
+- The audit says by which way each action came (`over http`, `over mcp`), and what a request brings can't break its line.
+
 ### 0.6.1 (2026-12-25)
 
 - λORM 0.3.2 (it was 0.3.1) in `oversight-ops`. Nothing changes in the configuration or the API.
