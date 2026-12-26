@@ -193,6 +193,63 @@ impl Telemetry {
         &self.catalog
     }
 
+    /// Tries a source: asks it for a little of one service. How many it answered; none is an answer too.
+    pub fn check(&self, signal: &str, name: &str, caller: &Caller) -> AppResult<usize> {
+        may(caller)?;
+        let unknown = || AppError::NotFound(format!("{signal}/{name}"));
+        let selector = self
+            .catalog
+            .supervised()
+            .next()
+            .map(selector)
+            .unwrap_or_default();
+        let since_secs = 3600;
+        match signal {
+            "logs" => self
+                .logs
+                .get(name)
+                .ok_or_else(unknown)?
+                .logs(&LogQuery {
+                    selector,
+                    since_secs,
+                    limit: 1,
+                    contains: None,
+                })
+                .map(|l| l.len()),
+            "metrics" => {
+                let source = self.metrics.get(name).ok_or_else(unknown)?;
+                let presets = source.presets();
+                let preset = presets.iter().find(|p| *p == "up").or(presets.first());
+                let Some(preset) = preset.cloned() else {
+                    return Err(AppError::Invalid(format!(
+                        "{name}: it has no presets: a `mapping` says what its metrics are called"
+                    )));
+                };
+                source
+                    .query(&MetricQuery {
+                        selector,
+                        preset,
+                        host: false,
+                        range_secs: since_secs,
+                        step_secs: 60,
+                    })
+                    .map(|s| s.len())
+            }
+            "traces" => self
+                .traces
+                .get(name)
+                .ok_or_else(unknown)?
+                .search(&TraceQuery {
+                    selector,
+                    since_secs,
+                    limit: 1,
+                    ..TraceQuery::default()
+                })
+                .map(|t| t.len()),
+            _ => Err(unknown()),
+        }
+    }
+
     pub fn sources(&self, caller: &Caller) -> AppResult<Sources> {
         may(caller)?;
         Ok(Sources {

@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout, View } from './types.ts'
+import type { AllStats, Definition, DeployTool, DeployToolConfig, DeployToolTest, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Status, TelemetryLog, TelemetrySources, Topology, Trace, TraceSummary, TopologyLayout, View } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -71,11 +71,17 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 			if (e.status === 404) return [] as View[]
 			throw e
 		}),
-		/** The stages, the sources and the platforms; undefined, of an oversight that doesn't tell them (before 0.8) */
+		/** The deploy tool, where each signal is, the networks and the volumes; undefined, of an oversight that doesn't tell them (before 0.8) */
 		definition: (signal?: AbortSignal) => call<Definition>('GET', '/v1/definition', signal).then(d => d as Definition | undefined, (e: OversightError) => {
 			if (e.status === 404) return undefined
 			throw e
 		}),
+		/** What runs the services, as written: needs `admin` (oversight 0.8.0) */
+		deployTool: (signal?: AbortSignal) => call<DeployToolConfig>('GET', '/v1/config/deploy-tool', signal),
+		/** Tries a deploy tool, saved or not */
+		testDeployTool: (tool: DeployTool) => call<DeployToolTest>('POST', '/v1/config/deploy-tool/test', undefined, tool),
+		/** Saves it, and oversight supervises with it at once */
+		saveDeployTool: (tool: DeployTool) => call<{ ok: boolean }>('PUT', '/v1/config/deploy-tool', undefined, tool),
 		/** A view's saved layout of the graph (null: none, laid out automatically) */
 		layout: (view: string, signal?: AbortSignal) =>
 			call<{ layout: TopologyLayout | null }>('GET', `/v1/layouts/${encodeURIComponent(view)}`, signal).then(r => r.layout),
@@ -99,6 +105,8 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 	const call = caller(api, getToken)
 	return {
 		sources: (signal?: AbortSignal) => call<TelemetrySources>('GET', '/v1/telemetry', signal),
+		/** Whether a source answers (oversight 0.8.0) */
+		test: (signal: 'logs' | 'metrics' | 'traces', name: string) => call<{ ok: boolean, error?: string | null, found: number, ms: number }>('GET', `/v1/telemetry/${signal}/${segment(name)}/test`),
 		logs: (id: string, options: LogOptions = {}, signal?: AbortSignal) =>
 			call<{ lines: TelemetryLog[] }>('GET', `/v1/services/${segment(id)}/logs${query({ since: options.since, limit: options.limit, contains: options.contains })}`, signal).then(r => r.lines),
 		/** A service's latest traces, newest first */

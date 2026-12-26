@@ -42,6 +42,7 @@ impl Caller {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub site: String,
+    /// Always empty: the UI up to 0.6 reads it.
     pub stages: Vec<String>,
     pub state: crate::desired::InstanceState,
     pub services: Vec<ServiceStatus>,

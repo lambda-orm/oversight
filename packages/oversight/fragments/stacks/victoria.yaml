@@ -1,26 +1,22 @@
 # VictoriaMetrics + VictoriaLogs + VictoriaTraces, fed by an OpenTelemetry Collector (§7). Apache-2.0.
 include: [mappings/otel.yaml]
 infrastructure:
-  sources:
-    - name: victoriametrics
-      adapter: victoriametrics
-      default: true
-      url: ${victoriametricsUrl:http://victoriametrics:8428}
-      timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      mapping: otel
-    - name: victorialogs
+  observability:
+    logs:
       adapter: victorialogs
-      default: true
       url: ${victorialogsUrl:http://victorialogs:9428}
       timeout: 10s
       maxLines: 5000
       fields: { service.name: service.name, severity: severity_text, trace.id: trace_id }
-    - name: victoriatraces
+    metrics:
+      adapter: victoriametrics
+      url: ${victoriametricsUrl:http://victoriametrics:8428}
+      timeout: 5s
+      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+      mapping: otel
+    traces:
       adapter: victoriatraces
-      default: true
       url: ${victoriatracesUrl:http://victoriatraces:10428}
       timeout: 10s
       fields: { service.name: resource.service.name }
-    - { name: platform, adapter: platform }
-    - { name: vmui, adapter: vmui, default: true, url: "${vmuiUrl:http://victoriametrics:8428/vmui}" }
+    ui: { adapter: vmui, url: "${vmuiUrl:http://victoriametrics:8428/vmui}" }

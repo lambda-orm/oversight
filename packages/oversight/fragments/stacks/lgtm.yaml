@@ -2,34 +2,29 @@
 # (unmodified, separate programs; §7.4).
 include: [mappings/otel.yaml]
 infrastructure:
-  sources:
-    - name: prometheus
-      adapter: prometheus
-      default: true
-      url: ${prometheusUrl:http://prometheus:9090}
-      headers: { X-Scope-OrgID: "${lgtmTenant:}" }
-      timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      mapping: otel
-    - name: loki
+  observability:
+    logs:
       adapter: loki
-      default: true
       url: ${lokiUrl:http://loki:3100}
       headers: { X-Scope-OrgID: "${lgtmTenant:}" }
       timeout: 10s
       maxLines: 5000
       fields: { service.name: service_name, severity: detected_level, trace.id: trace_id }
-    - name: tempo
+    metrics:
+      adapter: prometheus
+      url: ${prometheusUrl:http://prometheus:9090}
+      headers: { X-Scope-OrgID: "${lgtmTenant:}" }
+      timeout: 5s
+      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+      mapping: otel
+    traces:
       adapter: tempo
-      default: true
       url: ${tempoUrl:http://tempo:3200}
       headers: { X-Scope-OrgID: "${lgtmTenant:}" }
       timeout: 10s
       fields: { service.name: resource.service.name }
-    - { name: platform, adapter: platform }
-    - name: grafana
+    ui:
       adapter: grafana
-      default: true
       url: ${grafanaUrl:http://grafana:3000}
       orgId: ${grafanaOrg:1}
       datasources: { prometheus: prometheus, loki: loki, tempo: tempo }

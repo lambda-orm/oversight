@@ -1,4 +1,4 @@
-// <ov-status>: the services of one oversight and their state, grouped by layer, with search (docs/OVERSIGHT.md §12, a
+// <ov-status>: the services of one oversight and their state, grouped by layer or, with `flat`, in one list, with search (docs/OVERSIGHT.md §12, a
 // first version of <ov-nodes>). Properties: api (the base URL), getToken, lang, pollInterval (ms; 0 = never), search,
 // barless (without its search and its refresh: a bar out of it has them).
 // Theme: CSS variables --ov-bg, --ov-fg, --ov-muted, --ov-border, --ov-accent, --ov-font and one per state
@@ -25,6 +25,7 @@ export class OvStatus extends LitElement {
 		error: { state: true },
 		search: { type: String },
 		barless: { type: Boolean },
+		flat: { type: Boolean },
 		loading: { state: true }
 	}
 
@@ -40,6 +41,8 @@ export class OvStatus extends LitElement {
 	error?: string
 	search = ''
 	barless = false
+	/** One list by name, without the layers */
+	flat = false
 	loading = false
 	private timer?: ReturnType<typeof setTimeout>
 	private abort?: AbortController
@@ -117,6 +120,7 @@ export class OvStatus extends LitElement {
 			<td class="fit"><span class="chip">${this.dot(s.workload.state)}${t(this.lang, s.workload.state)}</span>
 				${s.supervised ? nothing : html` <span class="muted">(${t(this.lang, 'remote')})</span>`}</td>
 			<td class="fit">${s.supervised ? `${s.workload.replicas.ready}/${s.workload.replicas.current}` : '—'}</td>
+			<td class="fit">${s.criticality ? html`<span class="chip">${s.criticality}</span>` : nothing}</td>
 			<td>${needs.length ? html`<span class="needs">${t(this.lang, 'needs')}: ${needs.join(', ')}</span>` : nothing}</td>
 		</tr>`
 	}
@@ -129,7 +133,6 @@ export class OvStatus extends LitElement {
 		return html`
 			<header>
 				${st ? html`<span class="chip">${this.dot(st.state)}<span class="title">${t(lang, 'site')} ${st.site}</span></span>
-					${st.stages.length ? html`<span class="muted">${t(lang, 'stages')}: ${st.stages.join(', ')}</span>` : nothing}
 					<span class="chips">${STATES.filter(s => counts[s]).map(s => html`<span class="chip">${this.dot(s)}${counts[s]} ${t(lang, s)}</span>`)}</span>` : nothing}
 				${this.barless ? nothing : html`<input type="search" placeholder=${t(lang, 'search')} .value=${this.search} @input=${(e: Event) => { this.search = (e.target as HTMLInputElement).value }}>
 				<button @click=${() => this.load()} ?disabled=${this.loading}>${t(lang, 'refresh')}</button>`}
@@ -138,9 +141,9 @@ export class OvStatus extends LitElement {
 			${!st && !this.error ? html`<div class="muted">${t(lang, 'loading')}</div>` : nothing}
 			${st && !services.length ? html`<div class="muted">${t(lang, 'noServices')}</div>` : nothing}
 			${services.length ? html`<table>
-				<thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'replicas')}</th><th></th></tr></thead>
-				${byLayer(services).map(([layer, list]) => html`<tbody>
-					<tr><th class="layer" colspan="4" scope="rowgroup">${textOf(list[0].layerName, lang) || layer || t(lang, 'otherLayer')}</th></tr>
+				<thead><tr><th>${t(lang, 'service')}</th><th>${t(lang, 'state')}</th><th>${t(lang, 'replicas')}</th><th>${t(lang, 'criticality')}</th><th></th></tr></thead>
+				${this.flat ? html`<tbody>${[...services].sort((a, b) => a.id.localeCompare(b.id)).map(s => this.row(s))}</tbody>` : byLayer(services).map(([layer, list]) => html`<tbody>
+					<tr><th class="layer" colspan="5" scope="rowgroup">${textOf(list[0].layerName, lang) || layer || t(lang, 'otherLayer')}</th></tr>
 					${list.map(s => this.row(s))}
 				</tbody>`)}
 			</table>` : nothing}

@@ -2,13 +2,20 @@
 
 ### Unreleased
 
-- **Sources of deployment**: in `infrastructure.sources`, the ones of `docker` and `kubernetes` say where the services run, next to the ones
-  of observability; a stage names both in its `sources`, and only its own are built and need their variables. `platforms` and a
-  stage's `platform` are still read (docs/OVERSIGHT.md §4.9).
+- **Breaking: `infrastructure` has no `platforms`, `sources` nor `stages`.** In their place, `deployTool` (docker or kubernetes, one) and
+  `observability` (one store by signal: `logs`, `metrics`, `traces`, `errors`, `ui`). What was a stage is a file of its own that includes the
+  common one, and `--config` chooses it: `--stage`, `OVERSIGHT_STAGE`, `instance.stages`, `stages` and `crossings` are gone, and which group
+  runs on which site is `placement`. A file of 0.7.0 is refused with what to write instead. In `/v1/status`, `stages` is always
+  empty (docs/OVERSIGHT.md §4.9, §6.4).
+- **The deploy tool in a file of its own** (`deployTool: { file }`) is tried and saved by the API and the MCP, with permission `admin`:
+  `GET|PUT /v1/config/deploy-tool`, `POST /v1/config/deploy-tool/test`; `deploy_tool_get`, `deploy_tool_test`, `deploy_tool_save`. It takes
+  effect without a restart, and keeps its variables as written.
+- **Kubernetes: the connection can be tried**, by a kubeconfig. It can't be supervised with yet.
+- `GET /v1/telemetry/{signal}/{name}/test` of `ops serve`, and `telemetry_test`: whether a store answers.
 - **Volumes and networks**: `domain.volumes`, and in a service the `volumes` it uses; `infrastructure.volumeMappings`, what each one is on the
-  platform; `infrastructure.networks`, which services belong to each one. A stage picks its mappings and networks. In `/v1/status`, `volumes` and
+  platform; `infrastructure.networks`, which services belong to each one. In `/v1/status`, `volumes` and
   `networks` of each service.
-- `GET /v1/definition` and the MCP's `definition_get`: the stages, the sources, the platforms, the networks and the volumes, without credentials.
+- `GET /v1/definition` and the MCP's `definition_get`: the deploy tool, the observability, the networks and the volumes, without credentials.
 - `endpoints` of a service: `protocol` and `docs`, so the IDE opens it.
 - `/v1/status`: a service's `description` in all its languages, instead of only in English, and `layerName`, what its layer is called.
 - **What a service is**: `repositoryUrl`, `siteUrl`, `wikiUrl`, `license` (`name`, `url`) and `protocols`, next to its `tags`; all optional. They are in
@@ -16,9 +23,8 @@
 - **The layers are of each view**: `layers` in its file, each one with its services. The domain is left with the services and how they
   relate. What 0.7.0 called `groups` in a view is still read, and so are the layers of the scenario (docs/OVERSIGHT.md §6.8).
 - A scenario that declares no layers has one for each `group` of its services, instead of drawing them all without one.
-- **There is always a `default` stage and a `default` view**: they are used when no other is asked for. A scenario without stages has
-  the stage, with everything; one that has stages and none called so uses its first, with a warning. Without a view `default`, it is everything
-  by its layers (it was `layers`, that still answers).
+- **There is always a `default` view**, used when no other is asked for: without one called so, it is everything by its layers (it was
+  `layers`, that still answers).
 
 ### 0.7.0 (2026-12-26)
 

@@ -34,7 +34,7 @@ A supervisor of services that, starting from a **scenario** described in YAML:
 2. **Describes** each service: description, ports, endpoints, links (documentation, source code, site, its UI) and free
    attributes.
 3. **Draws the topology**: nodes (services and what is not a service), relations, **layers** (lanes), **sites** and
-   **stages** (deployment variants: what runs on which site), with live state and the allowed actions.
+   where each group of services runs, with live state and the allowed actions.
 4. **Reads telemetry** (metrics, logs, traces, errors) from the Victoria, LGTM, ELK/OpenSearch, TIG and Sentry/GlitchTip
    stacks, and builds the links to their tools.
 5. **Federates**: the oversight of one site shows the state of the nodes of another site. It asks that site's oversight,
@@ -58,7 +58,7 @@ telemetry (it reads it) and it does not authenticate people (it verifies the cre
 
    If a service changes, oversight's configuration is adjusted, never the service.
 3. **The platform is the source of truth for what it knows**: ports, published ports, networks, healthcheck, actual replicas.
-   The configuration adds what the platform does not know: description, relations, layers, sites, stages, links, scale
+   The configuration adds what the platform does not know: description, relations, layers, sites, links, scale
    limits, port annotations, telemetry conventions, permissions.
 4. **The configuration can be generated.** oversight does not require it to be written by hand. A product can generate it
    from its own sources, and the format separates what can be generated (catalog) from what belongs to the instance.
@@ -97,7 +97,7 @@ is the other, by sections, that oversight works with inside:
 version: 1
 include: [platforms/docker-compose.yaml, stacks/victoria.yaml, catalog.generated.yaml]   # fragments (§4.2)
 vars: {…}            # values (§4.3)
-instance: {…}        # this instance: name, site, stages, API, cycle, desired state, access (§4.4)
+instance: {…}        # this instance: name, site, API, cycle, desired state, access (§4.4)
 platforms: {…}       # where the services run (§4.5)
 observability: {…}   # where telemetry is read from (§7)
 auth: {…}            # who may do what through the API (§11)
@@ -109,7 +109,7 @@ services: {…}        # the services of every site (§5.1)
 nodes: {…}           # what is not a service: hardware, devices, external systems (§6.1)
 layers: {…}          # the layers (lanes) of the graph (§6.3)
 sites: {…}           # the sites (§6.4)
-stages: {…}          # the deployment variants (§6.4)
+placement: {…}       # which groups run on which site (§6.4)
 order: {…}           # start and stop order (§5.3)
 ```
 
@@ -124,7 +124,7 @@ order: {…}           # start and stop order (§5.3)
 
 The distribution ships **platform fragments** (`platforms/docker-compose.yaml`, `platforms/kubernetes.yaml`) and **stack
 fragments** (`stacks/victoria.yaml`, `lgtm.yaml`, `elk.yaml`, `opensearch.yaml`, `tig.yaml`, `sentry.yaml`, `glitchtip.yaml`):
-the sources, `fields`, presets and UI of each one, parameterized by `vars`. A scenario is a combination platform × stack ×
+the observability, `fields`, presets and UI of each one, parameterized by `vars`. A scenario is a combination platform × stack ×
 catalog of a few lines. The tests load every combination against example catalogs.
 
 ### 4.3 Interpolation: two syntaxes
@@ -142,7 +142,6 @@ catalog of a few lines. The tests load every combination against example catalog
 |---|---|
 | `name`, `description` | Name of this instance. |
 | `site` | The site it supervises (§6.4). |
-| `stages` | The stages active on that site (one or more: a site can host several variants at once). **What is supervised** = the services those stages place on `site`. |
 | `api.socket`, `api.socketGroup` | Unix socket: always on, with every permission (local operator). |
 | `api.http` | `listen` (off by default) for the HTTP API used by `oversight-ui`, portals and peers; always behind `auth` (§11). |
 | `pollInterval`, `statusCacheTtl` | 15 s and 2 s (§13). |
@@ -152,6 +151,8 @@ catalog of a few lines. The tests load every combination against example catalog
 | `fragmentPath` | Where to look for fragments. |
 
 ### 4.5 `platforms`
+
+What is written is `infrastructure.deployTool` (§4.9), one: inside, it is the only one of this map.
 
 A map name → platform. `adapter` picks the implementation, and the rest of the keys belong to that adapter, which validates
 them. `default: true` marks the one a service takes when it does not name one.
@@ -186,11 +187,12 @@ What every service inherits, key by key: `platform`, `workload: "{{name}}"`, `sc
 ### 4.9 The definition: `domain` and `infrastructure`
 
 The whole definition is YAML, organised as λORM's schema: the **domain** has every service and how they relate; the
-**infrastructure**, where they run, where their telemetry is, the stages and the views, each with its layers.
+**infrastructure**, the deploy tool that runs them, where their telemetry is, the networks, the volumes and the views, each with its
+layers. One file is one configuration: another environment is another file, that includes what they share.
 
 ```yaml
 version: 1
-include: [platforms/docker-compose.yaml, stacks/victoria.yaml, stacks/lgtm.yaml]
+include: [catalog.yaml]              # what several files share; also fragments (§4.2)
 instance: { name: shop, site: main }
 domain:
   volumes:                         # where the services keep their data
@@ -199,71 +201,63 @@ domain:
     - name: orders
       group: back
       relations: [{ to: database, kind: writes, required: true }]
-    - { name: database, group: back, volumes: [{ name: orders-data, path: /var/lib/postgresql/data }] }
+    - { name: database, group: back, criticality: N1, volumes: [{ name: orders-data, path: /var/lib/postgresql/data }] }
   # and, if they are needed, nodes, sites, order, defaults
 infrastructure:
-  mappings:                        # what the metrics are called in a source (§7.1)
+  deployTool: { file: deploy/tool.yaml }   # docker or kubernetes, in a file of its own that the IDE edits; or written here
+  mappings:                        # what the metrics are called in a store (§7.1)
     - { name: mine, entities: {…}, presets: {…}, hostPresets: {…} }
-  sources:
-    # of deployment: where the services run (§4.5)
-    - { name: local, adapter: docker, compose: { project: shop } }
-    - { name: cluster, adapter: kubernetes, namespace: shop }
-    # of observability: where the telemetry is
-    - { name: prometheus, adapter: prometheus, url: "${PROMETHEUS_URL}", mapping: mine }
-    - { name: loki, adapter: loki, url: "${LOKI_URL}" }
-    - name: elasticsearch          # one with several signals: what is of each one
-      adapter: elasticsearch
-      url: "${ELASTIC_URL}"
-      signals: { metrics: { mapping: mine }, logs: { index: logs }, traces: { index: traces } }
-    - { name: grafana, adapter: grafana, url: "${GRAFANA_URL}" }
+  observability:                   # where the telemetry is, by signal
+    logs: { adapter: loki, url: "${LOKI_URL}" }
+    metrics: { adapter: prometheus, url: "${PROMETHEUS_URL}", mapping: mine }
+    traces: { adapter: tempo, url: "${TEMPO_URL}" }
+    ui: { adapter: grafana, url: "${GRAFANA_URL}" }
   networks:                        # which services belong to each one
     - { name: back, network: shop_back, services: [{ group: back }] }
   volumeMappings:                  # what each volume is on the platform
-    - { name: compose, volumes: { orders-data: shop_orders } }
-    - { name: claims, volumes: { orders-data: { type: pvc, source: orders-claim } } }
-  stages:                          # the configurations
-    - { name: default, sources: [local, victoriametrics, victorialogs], volumeMappings: [compose] }
-    - { name: production, sources: [cluster, prometheus, loki, grafana], volumeMappings: [claims], vars: { namespace: shop } }
+    orders-data: shop_orders       # or { type: pvc, source: orders-claim }
   views:                           # each one in its file (§6.8)
     - { name: default, file: views/default.yaml }
     - { name: sales, file: views/sales.yaml }
 ```
 
+```yaml
+# deploy/tool.yaml
+adapter: docker                    # docker | kubernetes
+endpoint: "${DOCKER_ENDPOINT:unix:///var/run/docker.sock}"
+compose: { project: "${COMPOSE_PROJECT:shop}" }
+```
+
 - What has a name is written as a list (`- name: …`) or as a map by name. Lists are joined **by name** when files are merged, not
   replaced. `title` is what people read.
-- **Sources** are of two kinds, told by their adapter:
-  - **of deployment** (`docker`, `kubernetes`, and `fake` for tests): where the services run. oversight deploys nothing: it
-    connects by the adapter to read their state and to act on them (§8). In a file of the older form they are its `platforms`;
-  - **of observability** (the rest): where the telemetry is.
-- **Signals.** They come from the adapter; `signals` says others (a list), or what is particular to each one (a map). Without
-  `stages`, all of them are used, and `default: true` marks the default one of its signal.
+- **`deployTool`** is what runs the services, one: `adapter` and its settings (§4.5). oversight deploys nothing: it connects by the
+  adapter to read their state and to act on them (§8). With `file`, it is in a file of its own, relative to the one that names it:
+  - it can then be tried and saved from the IDE (§12.1) or by the API, with permission `admin`. Saving writes the file and supervises
+    with it at once, without a restart; if it can't be loaded, the file stays as it was. oversight has to be able to write it;
+  - if the file isn't there yet, oversight starts with a warning, and the state of every service is `unknown` until it is saved;
+  - it is kept as written, with its variables: `${NAME}` and `${NAME:default}` are of the scenario's `vars`, then of the environment of
+    oversight (§4.3). Credentials belong there, not in the file.
+- **What each one needs.** `docker`: how to reach the engine (`endpoint`, a socket or `tcp://host:port`) and the compose project.
+  `kubernetes`: a kubeconfig (`kubeconfig`, by default `~/.kube/config`), with a token or a certificate (not a program that logs in),
+  and `context` and `namespace` if they aren't the kubeconfig's. **Of kubernetes, this version only tries the connection**: it can't be
+  saved nor supervised with yet.
+- **`observability`** has one store by signal: `logs`, `metrics`, `traces`, `errors` and `ui`, each with its `adapter`, its connection
+  and the `mapping` of its metrics. An environment with two of a signal is two files.
+- The services of observability are services as any other: with a `group`, a view includes them (`services: [{ group: observability }]`).
 - **Volumes** are of the domain: `domain.volumes` (`name`, `title`, `description`), and in each service `volumes`, by name or
-  `{ name, path, readOnly }`. What each one is on a platform is infrastructure: **`volumeMappings`**, whose `volumes` give each one its
-  source, or `{ type, source }` (`volume`, `bind`, `pvc`…, as the platform calls it). Several can be used at once; the last one wins.
+  `{ name, path, readOnly }`. What each one is on the platform is infrastructure: **`volumeMappings`** gives each one its source, or
+  `{ type, source }` (`volume`, `bind`, `pvc`…, as the platform calls it).
 - **Networks** are infrastructure: `network` is what the platform calls it (without it, its name) and `services`, which ones belong to
   it, chosen as in a view (§6.8); without them, all.
 - Volumes and networks **describe**: oversight creates none. The networks a container is in now are the ones of its instances.
-- **Stages.** One is a configuration of the same domain:
-
-  | Key | What it is |
-  |---|---|
-  | `sources` | The ones it uses, by name, of both kinds. **The first one of deployment is where its services run** (another one is for the services that name it in `platform`), and **the first one of each signal is its default.** `{ name, signals: [logs] }` takes only some. Without the key, all; without one of deployment, the ones there are. |
-  | `platform` | The same as naming its source of deployment, as 0.7.0 had it. |
-  | `services` | The services it has, chosen as in a view (§6.8). Without the key, all. A relation with one that it doesn't have isn't there; neither is it in `order`. |
-  | `networks`, `volumeMappings` | The ones it uses, by name. Without the key, all. |
-  | `vars` | Over the ones of the scenario (§4.3). |
-  | `placement`, `crossings` | Which groups run on which site (§6.4). |
-
-  A relation with `stages: [...]` is only of those.
-- **Which stage:** `--stage` or `OVERSIGHT_STAGE`, else the first of `instance.stages`, else **`default`**. There is always
-  one: a scenario without stages has it, with everything; one with stages and none called so uses its first, with a warning. It is of the process:
-  another stage is another start, or another process. `oversight` and `oversight-ops` need the same one.
-- **What the other stages need isn't asked for:** a `${VARIABLE}` of a source that isn't used may be missing.
-- A source, a mapping or a view that is wrong is left out with a warning; an unknown stage is fatal (§4.7).
-- **What there is** is told by `GET /v1/definition` (`read`): the stages and the active one, the sources with their kind and whether the
-  active stage uses them, the platforms, the networks and the volumes. No credential is in it; where a source is, only with `telemetry`.
-- `config check --show` prints the scenario as the stage leaves it, by sections (§4.1). [`examples/definition`](../packages/oversight/examples/definition)
-  is a whole one, and [`lab/oversight`](../lab/oversight) has five stages.
+- **`placement`** says which groups run on which site, with several (§6.4).
+- **There are no `platforms`, `sources` nor `stages`** as 0.7.0 had: they are an error that says what to write. What was a stage is a file
+  of its own, that includes the common one; `--stage` and `OVERSIGHT_STAGE` are gone, and what is chosen is `--config`.
+- A store, a mapping or a view that is wrong is left out with a warning (§4.7).
+- **What there is** is told by `GET /v1/definition` (`read`): the deploy tool, the observability, the networks and the volumes. No
+  credential is in it; where a store is, only with `telemetry`.
+- `config check --show` prints the scenario by sections (§4.1). [`examples/definition`](../packages/oversight/examples/definition)
+  is a whole one, and [`lab/oversight`](../lab/oversight) has a file for each of its five labs.
 
 ## 5. Services
 
@@ -275,10 +269,11 @@ Key = the service's **id**. The id is unique in the catalog; if the same service
 | Field | What it is |
 |---|---|
 | `name`, `description` | Name for people and a one-line description. Per-language texts are accepted: `{ en: …, es: … }`. |
-| `group` | Unit that moves together between sites (used by the stages, §6.4). |
+| `group` | Unit that moves together between sites (used by `placement`, §6.4, and by the views, §6.8). |
 | `layer` | Its layer in the graph (§6.3); by default, its group's. |
 | `icon` | The node's icon. |
-| `criticality`, `tags`, `attributes` | Free metadata to filter and show: oversight does not interpret them. |
+| `criticality` | How much it matters, in the words of who writes it (`N1`, `high`…). It is shown next to the service and searched by; oversight does not interpret it. |
+| `tags`, `attributes` | Free metadata to filter and show: oversight does not interpret them. |
 | `repositoryUrl`, `siteUrl`, `wikiUrl` | Its code, its web site and its wiki, if it has them: http(s) URLs. (`site` is where it runs.) |
 | `license` | `name` and `url` of its licence: `{ name: MIT, url: https://… }`. |
 | `protocols` | What it speaks: `[http, sse, websocket]`. Without it, the ones of its `ports`. |
@@ -292,7 +287,7 @@ Key = the service's **id**. The id is unique in the catalog; if the same service
 | `requires` | External conditions to run (for example a device: `devices: [/dev/…]`); without them the state is `blocked`. |
 | `links` | `docs`, `source`, `api`, `site`, `open` (its UI) and other named ones. |
 | `volumes[]` | The volumes of the domain it uses (§4.9): `name`, `path`, `readOnly`. |
-| `relations[]` | `to` (node id), `label` (what travels), `kind` (`calls`, `reads`, `writes`, `publishes`), `required`, `stages` (only in those, §4.9). |
+| `relations[]` | `to` (node id), `label` (what travels), `kind` (`calls`, `reads`, `writes`, `publishes`), `required`. |
 | `observability` | `service` (name in the telemetry; by default `{{name}}`), `attributes`, source per signal (name or `false`), `ui`, `queries` (escape hatch). |
 | `expose` | Which peers its state is exposed to (§6.5). |
 
@@ -357,36 +352,22 @@ layers:
 A node falls in its group's layer, or in the one its `layer` says. These are the layers of a scenario without views, or of the views
 that don't say theirs: what is written now is the `layers` of each view (§6.8). A scenario that declares none has one for each group.
 
-### 6.4 Sites and stages
+### 6.4 Sites and placement
 
 - A **site** is a place where services run, with its own oversight (for example `home`, `cloud`, `edge-3`).
-- A **stage** is a deployment variant: which groups (or services) run on which site. In `infrastructure.stages` it also has its
-  sources, its platform and its services (§4.9).
+- **`placement`** says which groups (or services) run on which site; in the definition, `infrastructure.placement` (§4.9).
 
 ```yaml
 sites:
   home:  { name: Home }
   cloud: { name: Cloud }
-stages:
-  full:
-    name: Full
-    description: Everything movable at home
-    placement: { groups: { edge: home, orchestrator: home, backend: cloud }, services: { auth: home } }
-    crossings:                       # how each relation crosses between sites (computed by whoever generates, or declared)
-      - { from: home/gateway, to: cloud/orders, via: service-entry }
-  lite: { … }
+placement: { groups: { edge: home, orchestrator: home, backend: cloud }, services: { auth: home } }
 ```
 
-- **What an instance supervises** = the services its `instance.stages` place on its `instance.site` (§4.4). The rest of the
-  catalog are nodes that are drawn and whose state comes from a peer.
-- **Sites and stages are optional.** Without `stages`, each service is on its `site`, or on the instance's if it says
-  nothing. Without `sites`, there is only one, the instance's. A simple environment (one compose on one machine) writes none
-  of this.
-- A relation between nodes of different sites with no `crossings` is drawn anyway, without `via`.
-- **View per stage**: a grid **layers × sites**. It shows what each site consumes from the other.
-- An **active stage** shows live state. An **inactive** one is shown as a design: a node that exists in the real deployment
-  shows its state; one that does not exist, no indicator.
-- `via` is free text that draws the arrow (for example `link`, `service-entry`).
+- **What an instance supervises** = the services placed on its `instance.site` (§4.4). The rest of the catalog are nodes that are
+  drawn and whose state comes from a peer.
+- **Where a service runs:** its own `site`, else what `placement.services` says of it, else its group's in `placement.groups`, else the instance's site.
+- **Both are optional.** A simple environment (one compose on one machine) writes none of this.
 
 ### 6.5 Federation: state of other sites
 
@@ -497,8 +478,8 @@ adapter with its connection.
   (the labels that stay; the others are added up), `complement` (1 − value), and `quantile` with `bounds`: the query counts
   the rows up to `bound`, and is asked for once by each. A numeric column is declared `number:<column>`. The step is never
   under `minStep` (default 30 s).
-- **In `infrastructure`** (§4.9) `entities` and `presets` are of a **mapping**, that a source names: a stage can have
-  sources whose metrics are called in different ways, each one with its own.
+- **In `infrastructure`** (§4.9) `entities` and `presets` are of a **mapping**, that the
+  store of the metrics names.
 - **`ui`**: Grafana, vmui, the VictoriaLogs UI, Jaeger UI, Kibana, OpenSearch Dashboards, Sentry. It builds the node's URL
   with the same `fields`. A node picks one tool for everything or one per signal.
 
@@ -584,7 +565,8 @@ Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit,
 
 - **D1: Docker through the Engine API**, with a minimal HTTP/1.1 client over the unix socket. Compose only for `up`, `build`
   and `--scale`.
-- **K1: Kubernetes through the REST API** (`ureq` + rustls, sync). Streams are run by `kubectl` from the CLI.
+- **K1: Kubernetes through the REST API** (`ureq` + rustls, sync). Streams are run by `kubectl` from the CLI. Built: trying the
+  connection (§4.9); supervising by it comes next.
 - **`fake`: an in-memory platform**, configured with scripted states and events. It is used for the tests of the
   application, the contract and the UI, and for the `oversight-ui` example app without Docker. It proves the core does not
   depend on docker.
@@ -593,7 +575,7 @@ Dependencies of oversight itself: only permissive licences (`ureq`, rustls, Lit,
 
 ### 9.1 Crates
 
-- `oversight-domain`: nodes, services, workloads, instances, relations, layers, sites, stages, capabilities, pure rules.
+- `oversight-domain`: nodes, services, workloads, instances, relations, layers, sites, capabilities, pure rules.
 - `oversight-config`: scenario, fragments, merge, interpolation, validation.
 - `oversight-application`: ports, use cases, Facade with its guard (§11).
 - `oversight-platform-docker`, `oversight-platform-kubernetes` (feature).
@@ -686,7 +668,7 @@ No component offers a console or port-forward over HTTP. `oversight-ui` shows th
 - `oversight start | stop | restart <id>`, `oversight scale <id> <n>`.
 - `oversight port-forward <id> [local:]remote`, `oversight console <id>`.
 - `oversight logs | metrics | traces | errors <id>`, `oversight links <id>`.
-- `oversight topology [--stage s]`.
+- `oversight topology`.
 - `oversight config check <file>`.
 - `oversight serve [--read-only]`: with `--read-only` it reads and serves, but does not control or run extensions. Useful to
   run next to another instance (parity, testing).
@@ -701,11 +683,12 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | Method and path | What it does | Permission |
 |---|---|---|
 | `GET /v1/nodes`, `GET /v1/nodes/{id}` | Nodes and detail (§5.2) | `read` |
-| `GET /v1/topology?stage=` | Nodes, relations, layers, sites, stage, with state and capabilities | `read` |
+| `GET /v1/topology` | Nodes, relations, layers, sites, with state and capabilities | `read` |
 | `GET /v1/topology/status` | States only, filtered by what is exposed to the caller (peers) | `read` |
-| `GET /v1/stages` | Stages and which are active | `read` |
 | `GET /v1/hosts`, `GET /v1/hosts/{id}` | Hosts or nodes, with their state and their instances (§6.6) | `read` |
-| `GET /v1/definition` | Stages, sources and platforms (§4.9) | `read` |
+| `GET /v1/definition` | Deploy tool, observability, networks and volumes (§4.9) | `read` |
+| `GET\|PUT /v1/config/deploy-tool` | The deploy tool as written, its file and whether it can be saved; saving it, and supervising with it at once (§4.9) | `admin` |
+| `POST /v1/config/deploy-tool/test` | Tries the one of the body, without saving: version, hosts, and which services it has or not. An error names the variables, not their values | `admin` |
 | `GET /v1/events` | Live state changes (Server-Sent Events: `node`, `relation`, `peer`, `config`). The UI uses it and reads `/v1/topology` again if it drops. | `read` |
 | `GET /health/live`, `GET /health/ready` | Health of oversight itself (`ready`: it loaded the scenario and read each platform at least once) | no credential, state only |
 | `POST /v1/nodes/{id}/{start\|stop\|restart}` | Control | `control` |
@@ -716,6 +699,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `GET\|PUT /v1/layouts/{view}` | Graph layout per view, kept in the view's file | `read` / `layout` |
 | `PUT\|DELETE /v1/views[/{id}]` | Pending: each person's personal views (groups, visible nodes), by their `sub` | `read` |
 | `GET /v1/config`, `POST /v1/config/reload` | Resolved configuration (secrets masked), warnings; reload | `admin` |
+| `oversight-ops`: `GET /v1/telemetry/{signal}/{name}/test` | Whether a store answers, and in how long (`logs`, `metrics`, `traces`) | `telemetry` |
 | `/v1/ext/<name>/…` | Extension routes | whatever each one declares |
 | `oversight-ops`: `GET /v1/nodes/{id}/{metrics\|logs\|traces\|errors}` | Telemetry | `telemetry` |
 
@@ -788,6 +772,8 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `services_stats` | `GET /v1/stats`, `GET /v1/services/{id}/stats` | |
 | `topology_get`, `views_list`, `hosts_list` | `GET /v1/topology`, `GET /v1/views`, `GET /v1/hosts` | |
 | `service_start`, `service_stop`, `service_restart` | `POST /v1/services/{id}/{start\|stop\|restart}` | `control` |
+| `definition_get` | `GET /v1/definition` | |
+| `deploy_tool_get`, `deploy_tool_test`, `deploy_tool_save` | `GET /v1/config/deploy-tool`, `POST …/test`, `PUT` | `admin` |
 | `layout_get` | `GET /v1/layouts/{view}` | |
 | `layout_put`, `layout_delete` | `PUT`, `DELETE /v1/layouts/{view}` | `layout` |
 
@@ -795,6 +781,7 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 |---|---|
 | `telemetry_whoami`, `telemetry_guide` | `GET /v1/whoami`; the guide for agents (any credential) |
 | `telemetry_sources` | `GET /v1/telemetry` |
+| `telemetry_test` | `GET /v1/telemetry/{signal}/{name}/test` |
 | `logs_search` | `GET /v1/services/{id}/logs` |
 | `metrics_presets`, `metrics_query`, `metrics_compare` | `GET /v1/services/{id}/metrics[/{preset}]`, `GET /v1/metrics/{preset}` |
 | `traces_search`, `trace_get` | `GET /v1/services/{id}/traces`, `GET /v1/traces/{id}` |
@@ -826,8 +813,8 @@ portal**, whatever its framework.
 - **Technology:** standard Custom Elements with Lit (BSD-3); the graph with JointJS (MPL 2.0), the series charts with uPlot
   (MIT). An npm package `@lambdaorm/oversight-ui` and an example app (standalone) built with the same components.
 - **Components:**
-  - `<ov-topology>`: view by layers, by stage (layers × sites) and by personal view, with live state, actions, layout
-    editing, personal views and a stage selector
+  - `<ov-topology>`: view by layers and by personal view, with live state, actions, layout
+    editing, and personal views
     (since UI 0.5.0, the layers on a grid of 12 columns and as many rows as needed: `grid` in the view's layout, per layer
     `{ x, y, w, h?, direction: horizontal | vertical }`; `h` only to give it more height than its services need);
   - `<ov-nodes>`: list and cards, search and filters by layer, site, tags and state;
@@ -840,7 +827,7 @@ portal**, whatever its framework.
   - `getToken()` (how to get the portal's credential);
   - `lang`, `theme` (CSS variables: the portal passes its colours);
   - layouts and personal views are stored **in oversight** (`/v1/layouts`, `/v1/views`), per person (the `sub` of their
-    credential) and per view or stage. The portal does not store them.
+    credential) and per view. The portal does not store them.
   - `onNavigate`: the portal's internal links (for example, opening a service's API on its own page).
 - **Live:** it subscribes to `/v1/events`. Without that, it polls every `pollInterval`.
 - **What it shows depends on what is allowed.** Without the `control` permission there are no control buttons, and without
@@ -855,8 +842,13 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
 
 - **Bar:** the menu of the application (preferences, about), show or hide the tree, **`+`: a new connection**, and what the tab shown
   offers (the diagram's tools, refresh, search).
-- **Tree:** each connection with its services by layer, its views, its sources (of deployment and of observability), its stages, its
-  networks and volumes, and its hosts (docker) or nodes (kubernetes). With an oversight before 0.8.0, only what it tells.
+- **Tree:** each connection with its **domain** (its services in one list, with a search by name, description, criticality, tag, group or
+  protocol; and its volumes), its **infrastructure** (the deploy tool, the observability by signal, the networks, and the hosts of
+  docker or the nodes of kubernetes) and its **views**.
+- **Deploy tool:** its tab chooses docker or kubernetes, has what each one needs (§4.9), with variables, and **Test** and **Save**. It
+  is oversight that connects, not the browser. It needs `admin`, and to be saved, a `file` of its own.
+- **Observability:** the tab of the logs, metrics or traces has **Test**, by the oversight-ops of the connection. Its stores are edited in
+  the YAML.
 - **A service by each protocol it speaks**, under it in the tree: **HTTP** (a request and its answer, chosen from its OpenAPI if
   `docs` says where it is), **SSE** (its events), **WebSocket** (messages both ways) and **MCP** (tools, resources and prompts). They are its
   `endpoints`; without any, its ports at its name. Another protocol (a database's) isn't opened.
@@ -884,10 +876,10 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
 
 | # | Stage | What | Done when |
 |---|---|---|---|
-| A0 | Scenario + `fake` platform | `oversight-domain`, `oversight-config`: types, fragments, merge, interpolation, validation, canonical ids, what is supervised by `site` + `stages`. Platform and stack fragments. `config check`. Example catalogs (one with a single site, one with two sites and three stages). `fake` platform. | Every platform × stack × catalog combination loads; use cases tested on `fake`. |
+| A0 | Scenario + `fake` platform | `oversight-domain`, `oversight-config`: types, fragments, merge, interpolation, validation, canonical ids, what is supervised by `site` + `placement`. Platform and stack fragments. `config check`. Example catalogs (one with a single site, one with two sites and three stages). `fake` platform. | Every platform × stack × catalog combination loads; use cases tested on `fake`. |
 | A1 | Docker | Engine API, `WorkloadReader`/`Control`, `HostReader`, state, events, logs and stats, order, desired state, `--read-only`. | It supervises and controls the example catalog in compose. |
 | A2 | HTTP API + permissions | OpenAPI, `auth` (`jwt`, `token`), capabilities by permissions, layouts, `/v1/events`, health and its own metrics, audit. | Contract and permission tests (fail closed included) on `fake`. |
-| A3 | Topology and federation | Nodes, relations, layers, sites, stages, `peers`, `expose` / scope. | Two instances (two sites) show each other only what is exposed. |
+| A3 | Topology and federation | Nodes, relations, layers, sites, `peers`, `expose` / scope. | Two instances (two sites) show each other only what is exposed. |
 | A4 | `oversight-ui` | The components of §12 over the API, example app. | The example app operates the two-site catalog with two different roles. |
 | A5 | Access + scaling | `TargetResolver`, port-forward and console in the CLI, docker scaling. | Commands working on the example. |
 | A6 | Extensions | `Extension` + registry + `/v1/ext` routes. | An example extension runs and is reported. |
@@ -901,14 +893,13 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
 in `packages/oversight`, a Cargo workspace:
 
 - `packages/oversight/crates/domain` (`oversight-domain`): `<site>/<name>` ids, per-language texts, catalog (services, nodes,
-  layers, sites, stages, crossings, order), placement by stage (`place`: the service's own site, then the first active stage
+  layers, sites, order), placement (`place`: the service's own site, then the placement
   by name and then by group, and otherwise the instance's), start and stop order, scale, state (`aggregate`, §6.7).
 - `packages/oversight/crates/config` (`oversight-config`): YAML with numeric keys as text, deep `include` (next to the file,
   then in `fragmentPath`; cycles and missing files are fatal), merge with the origin of each key, `${…}` with nested defaults
   and `vars` that name each other (in any order, cycles fatal), checked `{{…}}` (fatal in `instance`, `platforms` and `auth`,
   with `claims.*` only there, and warnings elsewhere), fatal or warning validation per §4.7 with the key of each problem,
-  permissions of `auth`, peers and extensions, secrets hidden in `--show`. The crossings of an inactive stage are only
-  validated by their shape: their nodes are on another site.
+  permissions of `auth`, peers and extensions, secrets hidden in `--show`.
 - `packages/oversight/crates/application` (`oversight-application`): the ports of §9.2 that A0 needs (`WorkloadReader`,
   `WorkloadControl`, `Scaler`, `HostReader`, `StateStore`, `Devices`), `PlatformFactory` + `Registry`, and `Oversight` with
   its use cases:
@@ -956,8 +947,7 @@ in `packages/oversight`, a Cargo workspace:
 - `packages/oversight/fragments/`: platforms `docker-compose`, `kubernetes` and `fake`; stacks `victoria`, `lgtm`, `elk`,
   `opensearch`, `tig`, `sentry` and `glitchtip`, with OpenTelemetry `fields` and presets (PromQL, ES|QL, PPL, SQL). Its
   `README.md` lists the `vars` and the secrets of each one.
-- `packages/oversight/examples/`: `shop` (one site) and `plant` (two sites, three stages, hardware nodes and a service pinned
-  by stage), with example scenarios.
+- `packages/oversight/examples/`: `shop` (one site) and `plant` (two sites, a `placement` and hardware nodes), with example scenarios.
 - The IDE (web image and desktop) shows the status of the services of each connected oversight with `<ov-status>` from
   `@lambdaorm/oversight-ui`. The UI (0.2.0) adds `<ov-node>` (a service's detail: instances, dependencies, ports, logs with
   follow, controls offered by its capabilities, each confirmed) and `<ov-services>` (list + detail, for a portal). 0.3.0:

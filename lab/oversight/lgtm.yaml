@@ -1,0 +1,55 @@
+# The lab lgtm: Prometheus, Loki, Tempo and Grafana
+version: 1
+include: [common.yaml, grafana.yaml, stacks/lgtm.yaml]
+vars: { grafanaUrl: "${GRAFANA_URL}" }
+
+domain:
+  volumes:
+    - { name: metrics, title: { en: Metrics, es: Métricas } }
+    - { name: logs, title: { en: Logs, es: Logs } }
+    - { name: traces, title: { en: Traces, es: Trazas } }
+  services:
+    - name: otel-collector
+      relations:
+        - { to: postgres, kind: reads, label: metrics }
+        - { to: prometheus, kind: writes, label: metrics }
+        - { to: loki, kind: writes, label: logs }
+        - { to: tempo, kind: writes, label: traces }
+    - { name: grafana, relations: [{ to: prometheus, kind: reads }, { to: loki, kind: reads }, { to: tempo, kind: reads }] }
+    - { name: oversight-ops, relations: [{ to: prometheus, kind: reads }, { to: loki, kind: reads }, { to: tempo, kind: reads }] }
+    - name: prometheus
+      description: { en: Metrics, es: Métricas }
+      criticality: N2
+      repositoryUrl: https://github.com/prometheus/prometheus
+      siteUrl: https://prometheus.io
+      license: { name: Apache-2.0, url: "https://github.com/prometheus/prometheus/blob/main/LICENSE" }
+      tags: [store, metrics]
+      group: observability
+      volumes: [{ name: metrics, path: /prometheus }]
+      ports: { 9090: { name: http, protocol: http } }
+    - name: loki
+      description: { en: Logs, es: Logs }
+      criticality: N2
+      repositoryUrl: https://github.com/grafana/loki
+      siteUrl: https://grafana.com/oss/loki/
+      license: { name: AGPL-3.0, url: "https://github.com/grafana/loki/blob/main/LICENSE" }
+      tags: [store, logs]
+      group: observability
+      volumes: [{ name: logs, path: /loki }]
+      ports: { 3100: { name: http, protocol: http } }
+    - name: tempo
+      description: { en: Traces, es: Trazas }
+      criticality: N2
+      repositoryUrl: https://github.com/grafana/tempo
+      siteUrl: https://grafana.com/oss/tempo/
+      license: { name: AGPL-3.0, url: "https://github.com/grafana/tempo/blob/main/LICENSE" }
+      tags: [store, traces]
+      group: observability
+      volumes: [{ name: traces, path: /var/tempo }]
+      ports: { 3200: { name: http, protocol: http } }
+
+infrastructure:
+  volumeMappings:
+    metrics: "${composeProject}_prometheus"
+    logs: "${composeProject}_loki"
+    traces: "${composeProject}_tempo"

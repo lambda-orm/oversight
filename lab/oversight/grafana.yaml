@@ -1,0 +1,12 @@
+# Grafana, in the labs that have it: each one says what it reads.
+domain:
+  services:
+    - name: grafana
+      description: { en: Dashboards, es: Tableros }
+      criticality: N3
+      repositoryUrl: https://github.com/grafana/grafana
+      siteUrl: https://grafana.com/oss/grafana/
+      license: { name: AGPL-3.0, url: "https://github.com/grafana/grafana/blob/main/LICENSE" }
+      tags: [dashboards]
+      group: observability
+      ports: { 3000: { name: http, protocol: http } }

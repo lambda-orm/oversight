@@ -76,25 +76,23 @@ fn check(file: &Path) -> oversight_config::Loaded {
 #[test]
 fn every_combination_loads() {
     let dir = tempfile::tempdir().unwrap();
-    // (catalog, site, stages, supervised)
-    let cases: [(&str, &str, &str, usize); 5] = [
-        ("shop", "main", "", 7),
-        ("plant", "plant", "full", 5),
-        ("plant", "plant", "lite", 3),
-        ("plant", "plant", "edge", 2),
-        ("plant", "cloud", "lite", 3),
+    // (catalog, site, supervised)
+    let cases: [(&str, &str, usize); 3] = [
+        ("shop", "main", 7),
+        ("plant", "plant", 3),
+        ("plant", "cloud", 3),
     ];
     let mut n = 0;
     for platform in names("platforms") {
         for stack in names("stacks") {
-            for (catalog, site, stages, supervised) in cases {
+            for (catalog, site, supervised) in cases {
                 let file = dir.path().join(format!("{n}.yaml"));
                 let catalog_file = root().join("examples").join(catalog).join("catalog.yaml");
                 std::fs::write(
                     &file,
                     format!(
                         "version: 1\ninclude: [platforms/{platform}, stacks/{stack}, {}]\nvars: {{ composeProject: demo }}\n\
-                         instance: {{ name: t, site: {site}, stages: [{stages}] }}\n",
+                         instance: {{ name: t, site: {site} }}\n",
                         catalog_file.display()
                     ),
                 )
@@ -104,13 +102,13 @@ fn every_combination_loads() {
                 assert_eq!(
                     c.supervised().count(),
                     supervised,
-                    "{platform} {stack} {catalog} {site} {stages}"
+                    "{platform} {stack} {catalog} {site}"
                 );
                 n += 1;
             }
         }
     }
-    assert_eq!(n, 3 * 7 * 5);
+    assert_eq!(n, 3 * 7 * 3);
 }
 
 #[test]
@@ -146,38 +144,33 @@ fn every_platform_and_stack_scenario_loads() {
     }
 }
 
-/// The stages of the example, and the ones of the lab, load too.
+/// The example of a definition, and the file of each lab, load too.
 #[test]
-fn every_stage_of_a_definition_loads() {
-    let lab = root().join("../../lab/oversight/oversight.yaml");
+fn the_definitions_load() {
+    let lab = root().join("../../lab/oversight");
     let example = root().join("examples/definition/oversight.yaml");
-    for (file, stages, views) in [
-        (example, vec!["default", "production"], 2),
-        (
-            lab,
-            vec!["default", "lgtm", "victoria", "elk", "tig", "sentry"],
-            3,
-        ),
-    ] {
-        for stage in &stages {
-            let options = Options {
-                stage: Some((*stage).to_owned()),
-                ..options()
-            };
-            let env = |name: &str| env(name).map(|_| name.to_lowercase());
-            let l = match load_with(&file, &options, &env) {
-                Ok(l) => l,
-                Err(f) => panic!("{stage}: {:?}", f.errors),
-            };
-            assert!(l.warnings.is_empty(), "{stage}: {:?}", l.warnings);
-            assert_eq!(l.scenario.stages, stages);
-            assert_eq!(l.scenario.views.len(), views, "{stage}");
+    let labs = ["lgtm", "victoria", "elk", "tig", "sentry"].map(|n| lab.join(format!("{n}.yaml")));
+    for (file, views) in std::iter::once((example, 2)).chain(labs.map(|f| (f, 3))) {
+        let env = |name: &str| env(name).map(|_| name.to_lowercase());
+        let l = match load_with(&file, &options(), &env) {
+            Ok(l) => l,
+            Err(f) => panic!("{}: {:?}", file.display(), f.errors),
+        };
+        assert!(
+            l.warnings.is_empty(),
+            "{}: {:?}",
+            file.display(),
+            l.warnings
+        );
+        assert_eq!(l.scenario.views.len(), views, "{}", file.display());
+        for s in l.scenario.catalog.services.values() {
+            assert!(s.criticality.is_some(), "{}: {}", file.display(), s.id);
         }
     }
 }
 
 #[test]
-fn a_stage_moves_services_between_sites() {
+fn services_are_placed_by_site() {
     let file = root().join("examples/plant/scenario-plant.yaml");
     let c = check(&file).scenario.catalog;
     let site_of = |name: &str| {
@@ -188,7 +181,6 @@ fn a_stage_moves_services_between_sites() {
     };
     assert_eq!(site_of("vision").as_deref(), Some("plant"));
     assert_eq!(site_of("analytics").as_deref(), Some("cloud"));
-    // The broker is pinned to the plant by the edge stage only; in lite its group decides.
     assert_eq!(site_of("broker").as_deref(), Some("plant"));
     assert_eq!(
         c.nodes

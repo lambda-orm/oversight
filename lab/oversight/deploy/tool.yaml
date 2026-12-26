@@ -1,0 +1,6 @@
+# What runs the services (docs/OVERSIGHT.md §4.9). The IDE of oversight writes it; it can be edited by hand too, and then
+# oversight is restarted. ${NAME} and ${NAME:default} are variables of the scenario or of the environment of oversight.
+adapter: docker
+endpoint: "${DOCKER_ENDPOINT:unix:///var/run/docker.sock}"
+compose:
+  project: "${composeProject}"

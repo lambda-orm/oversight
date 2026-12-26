@@ -5,20 +5,20 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod auth;
+mod live;
 mod mcp;
 mod ops;
 mod serve;
 
-const USAGE: &str = "usage: oversight config check [--config FILE] [--stage NAME] [--show] [--json]
-       oversight status [--config FILE] [--stage NAME] [--json]
-       oversight serve [--config FILE] [--stage NAME] [--listen ADDR] [--state DIR] [--layout FILE] [--mcp MODE] [--read-only]
+const USAGE: &str = "usage: oversight config check [--config FILE] [--show] [--json]
+       oversight status [--config FILE] [--json]
+       oversight serve [--config FILE] [--listen ADDR] [--state DIR] [--layout FILE] [--mcp MODE] [--read-only]
                                                         the HTTP API and its MCP: status, topology, control, logs, hosts, layouts (auth from the scenario)
-       oversight ops serve [--config FILE] [--stage NAME] [--listen ADDR] [--mcp MODE]
+       oversight ops serve [--config FILE] [--listen ADDR] [--mcp MODE]
                                                         the telemetry API, by the binary oversight-ops next to this one
        oversight health [--listen ADDR]                 exit 0 if serve answers /health/live (an image's healthcheck)
 
   --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
-  --stage NAME   which of its stages (default $OVERSIGHT_STAGE, else the instance's, else the first one)
   --show         print the merged scenario, secrets hidden, each key with its file
   --json         the result as JSON
   --listen ADDR  where serve listens (default $OVERSIGHT_LISTEN, else 127.0.0.1:9480);
@@ -27,11 +27,10 @@ const USAGE: &str = "usage: oversight config check [--config FILE] [--stage NAME
   --mcp MODE     what /mcp offers: write (every tool the credential may use), read or off (default $OVERSIGHT_MCP, else write)
   --read-only    serve says what it would do and changes nothing";
 
-const OPS_USAGE: &str = "usage: oversight-ops serve [--config FILE] [--stage NAME] [--listen ADDR] [--mcp MODE]
+const OPS_USAGE: &str = "usage: oversight-ops serve [--config FILE] [--listen ADDR] [--mcp MODE]
                                                         the telemetry API: logs, metrics and traces from the scenario's backends (no platform)
 
   --config FILE  the scenario (default $OVERSIGHT_CONFIG, else /etc/oversight/config.yaml)
-  --stage NAME   which of its stages (default $OVERSIGHT_STAGE, else the instance's, else the first one)
   --listen ADDR  where it listens (default $OVERSIGHT_OPS_LISTEN, else 127.0.0.1:9481)
   --mcp MODE     /mcp: on (write, read: it only reads) or off (default $OVERSIGHT_MCP, else on)";
 
@@ -111,21 +110,13 @@ const TELEMETRY: [&str; 20] = [
     "platform",
 ];
 
-fn options(stage: Option<String>) -> oversight_config::Options {
+fn options() -> oversight_config::Options {
     oversight_config::Options {
-        stage,
         fragment_dirs: vec![PathBuf::from("/etc/oversight/fragments")],
         platform_adapters: Some(PLATFORMS.iter().map(|s| (*s).to_owned()).collect()),
         telemetry_adapters: Some(TELEMETRY.iter().map(|s| (*s).to_owned()).collect()),
         ..oversight_config::Options::default()
     }
-}
-
-/// The stage of the environment.
-fn default_stage() -> Option<String> {
-    std::env::var("OVERSIGHT_STAGE")
-        .ok()
-        .filter(|s| !s.is_empty())
 }
 
 fn default_config() -> PathBuf {
@@ -135,28 +126,31 @@ fn default_config() -> PathBuf {
     )
 }
 
-/// Loads the scenario and builds the use cases over the platforms this binary
-/// has; returns them with its views and the scenario's `auth` block. The desired state is
-/// kept in `state` (DIR/desired.json) when given, else in memory.
-fn build(
+/// The platforms this binary has.
+fn registry() -> oversight_application::Registry {
+    oversight_application::Registry::default()
+        .with(Box::new(oversight_platform_fake::FakeFactory::default()))
+        .with(Box::new(oversight_platform_docker::DockerFactory))
+        .with(Box::new(oversight_platform_kubernetes::KubernetesFactory))
+}
+
+/// A scenario, with its use cases built.
+struct Built {
+    oversight: oversight_application::Oversight,
+    views: oversight_application::Views,
+    auth: serde_json::Value,
+    tool: oversight_config::DeployToolSource,
+    vars: serde_json::Value,
+}
+
+/// Loads the scenario and builds the use cases over the platforms this binary has. The desired state is kept in `store`.
+fn assemble(
     config: &std::path::Path,
-    stage: Option<String>,
     read_only: bool,
-    state: Option<&std::path::Path>,
-) -> Option<(
-    oversight_application::Oversight,
-    oversight_application::Views,
-    serde_json::Value,
-)> {
-    let loaded = match oversight_config::load(config, &options(stage)) {
-        Ok(l) => l,
-        Err(f) => {
-            for e in &f.errors {
-                eprintln!("error: {e}");
-            }
-            return None;
-        }
-    };
+    store: Box<dyn oversight_application::StateStore>,
+) -> Result<Built, Vec<String>> {
+    let mut loaded = oversight_config::load(config, &options())
+        .map_err(|f| f.errors.iter().map(ToString::to_string).collect::<Vec<_>>())?;
     for w in &loaded.warnings {
         eprintln!("warning: {w}");
     }
@@ -166,28 +160,27 @@ fn build(
         loaded.scenario.views.clone(),
     )
     .with_definition(loaded.scenario.definition.clone());
-    let registry = oversight_application::Registry::default()
-        .with(Box::new(oversight_platform_fake::FakeFactory::default()))
-        .with(Box::new(oversight_platform_docker::DockerFactory));
-    let store: Box<dyn oversight_application::StateStore> = match state {
-        Some(p) => Box::new(oversight_application::FileStateStore::new(p)),
-        None => Box::new(oversight_application::MemoryStateStore::default()),
-    };
-    match oversight_application::Oversight::new(
+    let oversight = oversight_application::Oversight::new(
         loaded.scenario,
-        &registry,
+        &registry(),
         store,
         Box::new(oversight_application::HostDevices),
         read_only,
-    ) {
-        Ok(s) => Some((s, views, auth)),
-        Err(errors) => {
-            for e in errors {
-                eprintln!("error: {e}");
-            }
-            None
-        }
+    )?;
+    Ok(Built {
+        oversight,
+        views,
+        auth,
+        tool: loaded.deploy_tool,
+        vars: loaded.merged["vars"].take(),
+    })
+}
+
+fn failed(errors: &[String]) -> ExitCode {
+    for e in errors {
+        eprintln!("error: {e}");
     }
+    ExitCode::FAILURE
 }
 
 fn usage(message: &str) -> ExitCode {
@@ -197,7 +190,6 @@ fn usage(message: &str) -> ExitCode {
 
 fn status(args: &[String]) -> ExitCode {
     let mut config = default_config();
-    let mut stage = default_stage();
     let mut json = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -206,16 +198,14 @@ fn status(args: &[String]) -> ExitCode {
                 Some(f) => config = PathBuf::from(f),
                 None => return usage("--config needs a file"),
             },
-            "--stage" => match it.next() {
-                Some(s) => stage = Some(s.clone()),
-                None => return usage("--stage needs a name"),
-            },
             "--json" => json = true,
             other => return usage(&format!("unknown option {other}")),
         }
     }
-    let Some((oversight, ..)) = build(&config, stage, true, None) else {
-        return ExitCode::FAILURE;
+    let store = Box::new(oversight_application::MemoryStateStore::default());
+    let oversight = match assemble(&config, true, store) {
+        Ok(built) => built.oversight,
+        Err(errors) => return failed(&errors),
     };
     let st = oversight.status(&oversight_application::Caller::local());
     if json {
@@ -230,12 +220,7 @@ fn status(args: &[String]) -> ExitCode {
             }
         };
     }
-    println!(
-        "site {} — stages [{}] — {:?}",
-        st.site,
-        st.stages.join(", "),
-        st.state
-    );
+    println!("site {} — {:?}", st.site, st.state);
     for s in &st.services {
         let down: Vec<&str> = s
             .dependencies
@@ -266,7 +251,6 @@ fn status(args: &[String]) -> ExitCode {
 
 fn check(args: &[String]) -> ExitCode {
     let mut config = default_config();
-    let mut stage = default_stage();
     let (mut show, mut json) = (false, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -278,10 +262,6 @@ fn check(args: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             },
-            "--stage" => match it.next() {
-                Some(s) => stage = Some(s.clone()),
-                None => return usage("--stage needs a name"),
-            },
             "--show" => show = true,
             "--json" => json = true,
             other => {
@@ -290,7 +270,7 @@ fn check(args: &[String]) -> ExitCode {
             }
         }
     }
-    match oversight_config::load(&config, &options(stage)) {
+    match oversight_config::load(&config, &options()) {
         Ok(loaded) => {
             let c = &loaded.scenario.catalog;
             if json {
@@ -298,9 +278,6 @@ fn check(args: &[String]) -> ExitCode {
                     "ok": true,
                     "warnings": loaded.warnings,
                     "site": c.site,
-                    "stages": c.stages_active,
-                    "stage": loaded.scenario.stage,
-                    "allStages": loaded.scenario.stages,
                     "views": loaded.scenario.views.iter().map(|v| &v.view.name).collect::<Vec<_>>(),
                     "supervised": c.supervised().map(|s| s.id.to_string()).collect::<Vec<_>>(),
                     "services": c.services.len(),
@@ -321,10 +298,9 @@ fn check(args: &[String]) -> ExitCode {
                     }
                 }
                 println!(
-                    "ok: {} — site {}, stages [{}]: {} services ({} supervised), {} nodes, {} views, {} warnings",
+                    "ok: {} — site {}: {} services ({} supervised), {} nodes, {} views, {} warnings",
                     config.display(),
                     c.site,
-                    c.stages_active.join(", "),
                     c.services.len(),
                     c.supervised().count(),
                     c.nodes.len(),

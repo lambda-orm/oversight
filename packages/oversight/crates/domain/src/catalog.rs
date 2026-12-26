@@ -1,5 +1,5 @@
-//! The catalog: every service and node of every site, the layers, sites and
-//! stages (§5, §6), and which of them this instance supervises.
+//! The catalog: every service and node of every site, the layers and sites
+//! (§5, §6), and which of them this instance supervises.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -12,14 +12,11 @@ use crate::text::Text;
 pub struct Catalog {
     /// The site this instance supervises.
     pub site: String,
-    /// Its active stages.
-    pub stages_active: Vec<String>,
     pub services: BTreeMap<NodeId, Service>,
     pub nodes: BTreeMap<NodeId, Node>,
     /// In their order.
     pub layers: Vec<Layer>,
     pub sites: BTreeMap<String, Site>,
-    pub stages: BTreeMap<String, Stage>,
     pub order: Order,
 }
 
@@ -67,25 +64,20 @@ impl Catalog {
     }
 }
 
-/// Where a service runs: its own `site`, else the first active stage that
-/// places it (by name, then by group), else the instance's site.
+/// Where a service runs: its own `site`, else where the placement
+/// puts it (by name, then by group), else the instance's site.
 pub fn place<'a>(
     name: &str,
     group: Option<&str>,
     own: Option<&'a str>,
-    stages: &[&'a Stage],
+    placement: &'a Placement,
     default: &'a str,
 ) -> &'a str {
-    if let Some(site) = own {
+    if let Some(site) = own
+        .or_else(|| placement.services.get(name).map(String::as_str))
+        .or_else(|| placement.groups.get(group?).map(String::as_str))
+    {
         return site;
-    }
-    for stage in stages {
-        if let Some(site) = stage.services.get(name) {
-            return site;
-        }
-        if let Some(site) = group.and_then(|g| stage.groups.get(g)) {
-            return site;
-        }
     }
     default
 }
@@ -310,23 +302,16 @@ pub struct Site {
     pub description: Text,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct Stage {
-    pub id: String,
-    pub name: Text,
-    pub description: Text,
+/// Which site each thing runs in, when there is more than one.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
     /// group → site.
+    #[serde(default)]
     pub groups: BTreeMap<String, String>,
     /// service name → site (wins over its group).
+    #[serde(default)]
     pub services: BTreeMap<String, String>,
-    pub crossings: Vec<Crossing>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Crossing {
-    pub from: NodeId,
-    pub to: NodeId,
-    pub via: Option<String>,
 }
 
 /// Start order: groups or services; what isn't named goes last. Stop: the
@@ -376,8 +361,8 @@ impl Order {
 mod tests {
     use super::*;
 
-    fn stage(groups: &[(&str, &str)], services: &[(&str, &str)]) -> Stage {
-        Stage {
+    fn placement(groups: &[(&str, &str)], services: &[(&str, &str)]) -> Placement {
+        Placement {
             groups: groups
                 .iter()
                 .map(|(a, b)| ((*a).into(), (*b).into()))
@@ -386,20 +371,16 @@ mod tests {
                 .iter()
                 .map(|(a, b)| ((*a).into(), (*b).into()))
                 .collect(),
-            ..Stage::default()
         }
     }
 
     #[test]
-    fn placement_own_then_stage_then_default() {
-        let s = stage(&[("data", "cloud")], &[("db", "home")]);
-        assert_eq!(place("db", Some("data"), None, &[&s], "home"), "home");
-        assert_eq!(place("cache", Some("data"), None, &[&s], "home"), "cloud");
-        assert_eq!(place("web", Some("apps"), None, &[&s], "home"), "home");
-        assert_eq!(
-            place("web", Some("data"), Some("edge"), &[&s], "home"),
-            "edge"
-        );
+    fn placement_own_then_placed_then_default() {
+        let s = placement(&[("data", "cloud")], &[("db", "home")]);
+        assert_eq!(place("db", Some("data"), None, &s, "home"), "home");
+        assert_eq!(place("cache", Some("data"), None, &s, "home"), "cloud");
+        assert_eq!(place("web", Some("apps"), None, &s, "home"), "home");
+        assert_eq!(place("web", Some("data"), Some("edge"), &s, "home"), "edge");
     }
 
     fn svc(name: &str, group: Option<&str>) -> Service {

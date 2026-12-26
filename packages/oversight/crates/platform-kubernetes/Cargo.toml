@@ -1,0 +1,19 @@
+[package]
+name = "oversight-platform-kubernetes"
+description = "Kubernetes: the connection to a cluster by its kubeconfig (the platform itself comes with K1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+oversight-application.workspace = true
+base64 = "0.23"
+oversight-config.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+[lints]
+workspace = true

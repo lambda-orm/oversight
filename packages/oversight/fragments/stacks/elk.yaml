@@ -3,23 +3,33 @@
 # a cumulativetodelta, and an index template that keeps the texts as keyword. lab/stacks/elk has all of it. Elastic:
 # ELv2/AGPL/SSPL — check §7.4 before using it in a product.
 infrastructure:
-  sources:
-    - name: elasticsearch
+  observability:
+    logs:
       adapter: elasticsearch
-      default: true
       url: ${elasticsearchUrl:http://elasticsearch:9200}
       user: ${elasticsearchUser:}
       password: ${elasticsearchPassword:}
       apiKey: ${elasticsearchApiKey:}
-      signals:
-        metrics: { mapping: elasticsearch }
-        logs: { index: telemetry-logs, maxLines: 5000, fields: { severity: SeverityText, trace.id: TraceId } }
-        traces:
-          index: telemetry-traces
-          # the ones a span shows
-          attributes: [http.request.method, http.route, http.response.status_code, url.path, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
-    - { name: platform, adapter: platform }
-    - { name: kibana, adapter: kibana, default: true, url: "${kibanaUrl:http://kibana:5601}" }
+      index: telemetry-logs
+      maxLines: 5000
+      fields: { severity: SeverityText, trace.id: TraceId }
+    metrics:
+      adapter: elasticsearch
+      url: ${elasticsearchUrl:http://elasticsearch:9200}
+      user: ${elasticsearchUser:}
+      password: ${elasticsearchPassword:}
+      apiKey: ${elasticsearchApiKey:}
+      mapping: elasticsearch
+    traces:
+      adapter: elasticsearch
+      url: ${elasticsearchUrl:http://elasticsearch:9200}
+      user: ${elasticsearchUser:}
+      password: ${elasticsearchPassword:}
+      apiKey: ${elasticsearchApiKey:}
+      index: telemetry-traces
+      # the ones a span shows
+      attributes: [http.request.method, http.route, http.response.status_code, url.path, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
+    ui: { adapter: kibana, url: "${kibanaUrl:http://kibana:5601}" }
   mappings:
     - name: elasticsearch
       # What there is to read: an entity by index, a column by metric (the exporter writes together the ones with the same attributes).

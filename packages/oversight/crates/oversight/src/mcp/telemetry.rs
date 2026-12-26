@@ -8,10 +8,11 @@ use super::{
 use crate::serve::{decode, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 11] = [
+pub const NAMES: [&str; 12] = [
     "telemetry_whoami",
     "telemetry_guide",
     "telemetry_sources",
+    "telemetry_test",
     "logs_search",
     "metrics_presets",
     "metrics_query",
@@ -186,6 +187,20 @@ impl Server for TelemetryMcp<'_> {
                 json!({}),
             ),
             reads(
+                "telemetry_test",
+                "Try a source",
+                "Whether a source of logs, metrics or traces answers: it is asked for a little of one service. `found` 0 is an answer too: it has nothing of it in the last hour.",
+                json!({ "signal": text("logs, metrics or traces"), "name": text("The source, as telemetry_sources names it") }),
+                &["signal", "name"],
+                json!({
+                    "ok": flag("It answered"),
+                    "error": { "type": ["string", "null"], "description": "Why it didn't" },
+                    "found": integer("How many it answered"),
+                    "ms": integer("How long it took, in milliseconds")
+                }),
+                json!({ "signal": "logs", "name": "loki" }),
+            ),
+            reads(
                 "logs_search",
                 "Search logs",
                 "The logs of a service in a period, oldest first: time, severity, traceId (for trace_get), text, labels. With more lines than `limit`, narrow it with `since` or `contains`.",
@@ -304,6 +319,9 @@ impl Server for TelemetryMcp<'_> {
             })),
             "telemetry_guide" => Ok(json!({ "guide": self.guide() })),
             "telemetry_sources" => t.sources(caller).and_then(|s| to_json(&s)),
+            "telemetry_test" => {
+                crate::ops::tested(t, args.needed("signal")?, args.needed("name")?, caller)
+            }
             "logs_search" => t
                 .logs(
                     service()?,
@@ -474,7 +492,7 @@ mod tests {
     fn plant() -> Telemetry {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plant/scenario-plant.yaml");
-        crate::ops::build(&path, None).unwrap().0
+        crate::ops::build(&path).unwrap().0
     }
 
     #[test]

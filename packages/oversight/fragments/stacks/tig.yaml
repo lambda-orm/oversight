@@ -2,21 +2,29 @@
 # InfluxDB what an OpenTelemetry Collector or the services send. InfluxDB 3 Core: MIT/Apache-2.0; Grafana: AGPL-3.0
 # (unmodified, §7.4).
 infrastructure:
-  sources:
-    - name: influxdb
+  observability:
+    logs:
       adapter: influxdb
-      default: true
       url: ${influxdbUrl:http://influxdb:8181}
       database: ${influxdbDatabase:telemetry}
       token: ${influxdbToken:}
-      signals:
-        metrics: { mapping: influxdb }
-        logs: { table: logs, maxLines: 5000, fields: { severity: severity_text, trace.id: trace_id } }
-        traces: { table: spans }
-    - { name: platform, adapter: platform }
-    - name: grafana
+      table: logs
+      maxLines: 5000
+      fields: { severity: severity_text, trace.id: trace_id }
+    metrics:
+      adapter: influxdb
+      url: ${influxdbUrl:http://influxdb:8181}
+      database: ${influxdbDatabase:telemetry}
+      token: ${influxdbToken:}
+      mapping: influxdb
+    traces:
+      adapter: influxdb
+      url: ${influxdbUrl:http://influxdb:8181}
+      database: ${influxdbDatabase:telemetry}
+      token: ${influxdbToken:}
+      table: spans
+    ui:
       adapter: grafana
-      default: true
       url: ${grafanaUrl:http://grafana:3000}
       orgId: 1
       datasources: { influxdb: influxdb }

@@ -2,8 +2,11 @@
 
 ### Unreleased
 
-- **A tree at the left and tabs**, as the Data Gateway's IDE: each connection with its services by layer, views, sources (of deployment
-  and of observability), stages, networks, volumes and hosts, or nodes of kubernetes. The open tabs, what is folded and the width of the tree are remembered.
+- **A tree at the left and tabs**, as the Data Gateway's IDE: each connection with its domain (services in one list, with a
+  search, and volumes), its infrastructure (deploy tool, observability, networks, and hosts or nodes of kubernetes) and its views. The open tabs, what is folded and the width of the tree are remembered.
+- **The deploy tool is configured in a tab**: docker or kubernetes, with variables, a button to try the connection and another to save it.
+- **A button to try each store** of logs, metrics and traces.
+- The criticality of each service, in the tree, the list and its details.
 - **`+` in the bar: a new connection.** A connection can be edited. The language and the theme are in the preferences, in the menu of the application.
 - **A service is opened by each protocol it speaks**, in a tab: HTTP (with its OpenAPI), SSE, WebSocket and MCP, with the token of the
   connection, another one or none. The backend proxies WebSockets, only from its own page. Its services have to be in `OVERSIGHT_IDE_TARGETS`.

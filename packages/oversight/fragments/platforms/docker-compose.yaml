@@ -1,12 +1,9 @@
 # Docker Engine with a compose project (§4.5, §8): the project's containers are the workloads.
-# It is a source of deployment: a stage names it in its `sources`.
 infrastructure:
-  sources:
-    docker:
-      adapter: docker
-      default: true
-      endpoint: ${dockerEndpoint:unix:///var/run/docker.sock}
-      compose:
-        project: ${composeProject}
-        dir: ${composeDir:}
-      events: true
+  deployTool:
+    adapter: docker
+    endpoint: ${dockerEndpoint:unix:///var/run/docker.sock}
+    compose:
+      project: ${composeProject}
+      dir: ${composeDir:}
+    events: true

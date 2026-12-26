@@ -1,0 +1,47 @@
+# The lab sentry: GlitchTip
+version: 1
+include: [common.yaml]
+
+domain:
+  volumes:
+    - { name: errors, title: { en: Errors, es: Errores } }
+  services:
+    - name: otel-collector
+      relations:
+        - { to: glitchtip, kind: writes, label: "traces, logs" }
+        - { to: issues, kind: writes, label: traces }
+    - name: glitchtip
+      description: { en: "Errors, traces and logs", es: "Errores, trazas y logs" }
+      criticality: N2
+      repositoryUrl: https://gitlab.com/glitchtip/glitchtip-backend
+      siteUrl: https://glitchtip.com
+      license: { name: MIT, url: "https://gitlab.com/glitchtip/glitchtip-backend/-/blob/master/LICENSE" }
+      tags: [store, errors, traces]
+      group: observability
+      ports: { 8000: { name: http, protocol: http } }
+      relations: [{ to: glitchtip-db, kind: reads, required: true }]
+    - name: glitchtip-db
+      description: { en: The database of GlitchTip, es: La base de datos de GlitchTip }
+      criticality: N2
+      repositoryUrl: https://github.com/postgres/postgres
+      siteUrl: https://www.postgresql.org
+      wikiUrl: https://wiki.postgresql.org
+      license: { name: PostgreSQL License, url: "https://www.postgresql.org/about/licence/" }
+      tags: [database, sql]
+      protocols: [postgresql]
+      group: observability
+      volumes: [{ name: errors, path: /var/lib/postgresql/data }]
+      ports: { 5432: { name: postgres, protocol: tcp } }
+    - name: issues
+      description: { en: "The failed requests, as errors of Sentry", es: "Los pedidos fallidos, como errores de Sentry" }
+      criticality: N3
+      repositoryUrl: https://github.com/lambda-orm/oversight
+      license: { name: Elastic License 2.0, url: "https://github.com/lambda-orm/oversight/blob/main/LICENSE" }
+      tags: [errors]
+      group: observability
+      relations: [{ to: glitchtip, kind: writes, label: errors }]
+
+infrastructure:
+  # oversight doesn't read GlitchTip: the logs are the ones of the containers, and there are no metrics or traces
+  volumeMappings:
+    errors: "${composeProject}_glitchtip"

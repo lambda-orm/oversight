@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use oversight_domain::{Catalog, NodeId, Selector, Text, VolumeTarget, chosen};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::{Problems, entries};
 
@@ -14,10 +14,10 @@ pub struct VolumeInfo {
     pub name: String,
     pub title: Text,
     pub description: Text,
-    /// What it is on the platform, if a mapping of the stage says it.
+    /// What it is on the platform, if `volumeMappings` says it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mapped: Option<VolumeTarget>,
-    /// The services of the stage that use it.
+    /// The services that use it.
     pub services: Vec<String>,
 }
 
@@ -28,7 +28,7 @@ pub struct NetworkInfo {
     pub description: Text,
     /// What the platform calls it.
     pub network: String,
-    /// The services of the stage that belong to it.
+    /// The services that belong to it.
     pub services: Vec<String>,
 }
 
@@ -55,7 +55,7 @@ struct NetworkDoc {
     services: Value,
 }
 
-/// A volume of a mapping: its source, or a map with its type too.
+/// What a volume is: its source, or a map with its type too.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum TargetDoc {
@@ -82,25 +82,18 @@ pub(crate) fn attach(
             (name, info)
         })
         .collect();
-    for (mapping, body) in entries::<Map<String, Value>>(doc, "volumeMappings", p) {
-        let path = format!("volumeMappings.{mapping}");
-        for key in body.keys().filter(|k| *k != "volumes") {
-            p.warn(format!("{path}.{key}"), "unknown key (volumes)");
-        }
-        let all = body.get("volumes").and_then(Value::as_object);
-        for (name, target) in all.into_iter().flatten() {
-            let path = format!("{path}.volumes.{name}");
-            let Some(volume) = volumes.get_mut(name) else {
-                p.warn(path, "no volume of the domain is called so: left out");
-                continue;
-            };
-            match serde_json::from_value(target.clone()) {
-                Ok(TargetDoc::Source(source)) => {
-                    volume.mapped = Some(VolumeTarget { kind: None, source });
-                }
-                Ok(TargetDoc::Whole(whole)) => volume.mapped = Some(whole),
-                Err(_) => p.warn(path, "its source, or `{ type, source }`: left out"),
+    for (name, target) in entries::<TargetDoc>(doc, "volumeMappings", p) {
+        match volumes.get_mut(&name) {
+            Some(volume) => {
+                volume.mapped = Some(match target {
+                    TargetDoc::Source(source) => VolumeTarget { kind: None, source },
+                    TargetDoc::Whole(whole) => whole,
+                });
             }
+            None => p.warn(
+                format!("volumeMappings.{name}"),
+                "no volume of the domain is called so: left out",
+            ),
         }
     }
     for s in catalog.services.values_mut() {

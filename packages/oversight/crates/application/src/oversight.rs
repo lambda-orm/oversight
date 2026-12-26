@@ -6,11 +6,12 @@ use std::sync::Mutex;
 use oversight_config::Scenario;
 use oversight_domain::{Catalog, NodeId, Service, State, aggregate};
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::desired::{Desired, InstanceState};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    Devices, Host, InstanceStats, Platform, PlatformFactory, PlatformSnapshot, ServiceRef,
+    Devices, Host, InstanceStats, Platform, PlatformFactory, PlatformSnapshot, Reached, ServiceRef,
     StateStore, Workload,
 };
 use crate::status::{
@@ -28,6 +29,15 @@ impl Registry {
     pub fn with(mut self, factory: Box<dyn PlatformFactory>) -> Self {
         self.platforms.insert(factory.adapter(), factory);
         self
+    }
+
+    /// Tries the connection a platform's settings say.
+    pub fn check(&self, adapter: &str, settings: &Map<String, Value>) -> Result<Reached, String> {
+        let known = self.platform_adapters().join(", ");
+        self.platforms
+            .get(adapter)
+            .ok_or_else(|| format!("no adapter `{adapter}` ({known})"))?
+            .check(settings)
     }
 
     pub fn platform_adapters(&self) -> Vec<String> {
@@ -245,7 +255,7 @@ impl Oversight {
         }
         Status {
             site: self.catalog.site.clone(),
-            stages: self.catalog.stages_active.clone(),
+            stages: vec![],
             state: desired.state,
             services,
             undeclared,

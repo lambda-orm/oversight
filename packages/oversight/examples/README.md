@@ -6,10 +6,10 @@ Every file here is loaded by the tests (`crates/config/tests/distribution.rs`): 
 
 | Folder | What it shows |
 | --- | --- |
-| [`definition/`](definition) | **Start here.** A whole definition by `domain` and `infrastructure` (docs/OVERSIGHT.md §4.9): its sources, two stages and two views, each in its file. On the `fake` platform: try it without containers. |
+| [`definition/`](definition) | **Start here.** A whole definition by `domain` and `infrastructure` (docs/OVERSIGHT.md §4.9): what deploys the services, where their logs, metrics and traces are, and two views, each in its file. On the `fake` platform: try it without containers. |
 | [`shop/`](shop) | A web shop on one site: `catalog.yaml` (proxy, web, api, worker, postgres, redis, backup and an external payment provider; layers, relations, scale, ports, health, start order) and `scenario.yaml` (Docker Compose + Victoria). `telemetry/<stack>.yaml`: the services of each telemetry stack, to add to the catalog so they are supervised too. |
 | [`scenarios/`](scenarios) | The shop on each platform with each stack: `docker-<stack>.yaml` and `kubernetes-<stack>.yaml`, for `victoria`, `lgtm`, `elk`, `opensearch`, `tig`, `sentry` and `glitchtip`. |
-| [`plant/`](plant) | Two sites (a plant and a cloud) and three stages (`full`, `lite`, `edge`: what runs where), hardware nodes and a service pinned by stage. `scenario-plant.yaml` is the plant's own oversight (on the `fake` platform: try it without containers); `scenario-cloud.yaml` the cloud's (Kubernetes + LGTM), which reads the plant's state through its peer. |
+| [`plant/`](plant) | Two sites (a plant and a cloud) and what runs in each one (`placement`), and hardware nodes. `scenario-plant.yaml` is the plant's own oversight (on the `fake` platform: try it without containers); `scenario-cloud.yaml` the cloud's (Kubernetes + LGTM), which reads the plant's state through its peer. |
 
 ## Try one
 
@@ -25,8 +25,8 @@ The stacks that need a secret read it from the environment (`ELASTIC_API_KEY`, `
 
 ## Write your own
 
-1. Write your catalog (`services`, `nodes`, `layers`, `sites`, `stages`, `order`: docs/OVERSIGHT.md §5–§6). It can be
+1. Write your catalog (`services`, `nodes`, `layers`, `sites`, `placement`, `order`: docs/OVERSIGHT.md §5–§6). It can be
    generated from your own sources: it is plain data.
 2. Pick a platform and a stack fragment and set their `vars` (`fragments/README.md`).
-3. Set `instance` (`name`, `site`, `stages`, `api`, `stateDir`) and, if it shows other sites, `peers`.
+3. Set `instance` (`name`, `site`, `api`, `stateDir`) and, if it shows other sites, `peers`.
 4. `oversight config check --config scenario.yaml` until it says `ok`.

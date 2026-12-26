@@ -17,7 +17,7 @@ export const close = (tabs: Tabs, gone: (target: Target) => boolean): Tabs => {
 	return { list, active: next && keyOf(next) }
 }
 
-const KINDS = new Set(['services', 'service', 'view', 'source', 'stage', 'hosts', 'host', 'open', 'network', 'volume'])
+const KINDS = new Set(['services', 'service', 'view', 'deployTool', 'signal', 'hosts', 'host', 'open', 'network', 'volume'])
 
 /** What was kept in the browser, if it is still of a connection there is */
 export const restored = (kept: unknown, connections: string[]): Tabs => {

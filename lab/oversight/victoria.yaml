@@ -1,0 +1,55 @@
+# The lab victoria: VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grafana
+version: 1
+include: [common.yaml, grafana.yaml, stacks/victoria.yaml]
+vars: { vmuiUrl: "${VMUI_URL}" }
+
+domain:
+  volumes:
+    - { name: metrics, title: { en: Metrics, es: Métricas } }
+    - { name: logs, title: { en: Logs, es: Logs } }
+    - { name: traces, title: { en: Traces, es: Trazas } }
+  services:
+    - name: otel-collector
+      relations:
+        - { to: postgres, kind: reads, label: metrics }
+        - { to: victoriametrics, kind: writes, label: metrics }
+        - { to: victorialogs, kind: writes, label: logs }
+        - { to: victoriatraces, kind: writes, label: traces }
+    - { name: grafana, relations: [{ to: victoriametrics, kind: reads }, { to: victorialogs, kind: reads }, { to: victoriatraces, kind: reads }] }
+    - { name: oversight-ops, relations: [{ to: victoriametrics, kind: reads }, { to: victorialogs, kind: reads }, { to: victoriatraces, kind: reads }] }
+    - name: victoriametrics
+      description: { en: Metrics, es: Métricas }
+      criticality: N2
+      repositoryUrl: https://github.com/VictoriaMetrics/VictoriaMetrics
+      siteUrl: https://victoriametrics.com
+      license: { name: Apache-2.0, url: "https://github.com/VictoriaMetrics/VictoriaMetrics/blob/master/LICENSE" }
+      tags: [store, metrics]
+      group: observability
+      volumes: [{ name: metrics, path: /data }]
+      ports: { 8428: { name: http, protocol: http } }
+    - name: victorialogs
+      description: { en: Logs, es: Logs }
+      criticality: N2
+      repositoryUrl: https://github.com/VictoriaMetrics/VictoriaLogs
+      siteUrl: https://docs.victoriametrics.com/victorialogs/
+      license: { name: Apache-2.0, url: "https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/LICENSE" }
+      tags: [store, logs]
+      group: observability
+      volumes: [{ name: logs, path: /data }]
+      ports: { 9428: { name: http, protocol: http } }
+    - name: victoriatraces
+      description: { en: Traces, es: Trazas }
+      criticality: N2
+      repositoryUrl: https://github.com/VictoriaMetrics/VictoriaTraces
+      siteUrl: https://docs.victoriametrics.com/victoriatraces/
+      license: { name: Apache-2.0, url: "https://github.com/VictoriaMetrics/VictoriaTraces/blob/master/LICENSE" }
+      tags: [store, traces]
+      group: observability
+      volumes: [{ name: traces, path: /data }]
+      ports: { 10428: { name: http, protocol: http } }
+
+infrastructure:
+  volumeMappings:
+    metrics: "${composeProject}_victoriametrics"
+    logs: "${composeProject}_victorialogs"
+    traces: "${composeProject}_victoriatraces"

@@ -1,5 +1,5 @@
 //! The graph's layouts (docs/OVERSIGHT.md §11.1, §12): where each node and each link's bends are drawn, one per view (a
-//! view, a stage, `layers`). oversight keeps them so no portal stores anything of its UI. Read with `read`, written with
+//! view, `layers`). oversight keeps them so no portal stores anything of its UI. Read with `read`, written with
 //! `layout`. One layout per view for everyone for now (per person by the credential's `sub` comes later), all of them in
 //! one hand-editable YAML document (`layout.yaml`, FileLayoutStore).
 use std::collections::BTreeMap;
@@ -25,7 +25,7 @@ pub trait LayoutStore: Send + Sync {
 ///
 /// ```yaml
 /// views:
-///   layers:                      # the view: `layers`, a stage, a personal view
+///   layers:                      # the view: `layers`, a personal view
 ///     direction: right           # where the layers go: right (columns) or down (rows)
 ///     layers: [facing, backend]  # their order, if not the catalog's
 ///     hidden: [cloud/alloy]      # nodes not drawn
@@ -151,6 +151,13 @@ pub(crate) fn emit_layout(layout: &Map<String, Value>) -> String {
     out
 }
 
+/// A map as YAML, a key by line.
+pub fn emit_yaml(map: &Map<String, Value>) -> String {
+    let mut out = String::new();
+    emit_map(map, 0, 0, &mut out);
+    out
+}
+
 /// `lines`: from which depth a map goes on one line.
 fn emit_map(map: &Map<String, Value>, depth: usize, lines: usize, out: &mut String) {
     let indent = "  ".repeat(depth);
@@ -229,6 +236,20 @@ fn scalar_text(s: &str) -> String {
 #[derive(Default)]
 pub struct MemoryLayoutStore {
     layouts: Mutex<BTreeMap<String, Value>>,
+}
+
+impl LayoutStore for std::sync::Arc<dyn LayoutStore> {
+    fn get(&self, view: &str) -> AppResult<Option<Value>> {
+        (**self).get(view)
+    }
+
+    fn put(&self, view: &str, layout: &Value) -> AppResult<()> {
+        (**self).put(view, layout)
+    }
+
+    fn delete(&self, view: &str) -> AppResult<()> {
+        (**self).delete(view)
+    }
 }
 
 impl LayoutStore for MemoryLayoutStore {
@@ -376,7 +397,7 @@ mod tests {
         assert!(store.put("layers", &layout).is_ok());
         assert!(
             store
-                .put("stage-dev", &json!({ "direction": "down" }))
+                .put("view-dev", &json!({ "direction": "down" }))
                 .is_ok()
         );
         assert_eq!(store.get("layers").ok().flatten(), Some(layout));
@@ -397,7 +418,7 @@ mod tests {
             store.get("layers").ok().flatten(),
             Some(json!({ "direction": "down" }))
         );
-        assert_eq!(store.get("stage-dev").ok().flatten(), None);
+        assert_eq!(store.get("view-dev").ok().flatten(), None);
         assert!(store.delete("layers").is_ok());
         assert_eq!(store.get("layers").ok().flatten(), None);
         let _ = std::fs::remove_dir_all(dir);
