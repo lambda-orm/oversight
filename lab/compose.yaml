@@ -54,8 +54,13 @@ services:
       retries: 30
   data-gateway-ide:
     <<: *restart
-    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.40.1", CONNECTION: data-gateway-ide.js } }
-    environment: { DATA_GATEWAY_IDE_TARGETS: "http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293" }
+    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.41.0", CONNECTION: data-gateway-ide.js } }
+    environment:
+      DATA_GATEWAY_IDE_TARGETS: "http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293"
+      # its requests to the gateway, in the same traces, and the same part of them
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "${TRACES_RATIO:-1}"
     ports: ["127.0.0.1:${GATEWAY_IDE_PORT:-28098}:8080"]
     healthcheck: { interval: 5s }
   # where ./run runs the cases

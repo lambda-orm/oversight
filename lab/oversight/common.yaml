@@ -37,7 +37,7 @@ domain:
       tags: [lambdaorm, ide]
       group: clients
       ports: { 8080: { name: http, protocol: http } }
-      relations: [{ to: data-gateway, label: management }]
+      relations: [{ to: data-gateway, label: management }, { to: otel-collector, kind: writes, label: OTLP }]
     - name: data-gateway
       description: { en: "λORM over TPC-H: REST, WebSocket and management", es: "λORM sobre TPC-H: REST, WebSocket y administración" }
       repositoryUrl: https://github.com/lambda-orm/data-gateway
