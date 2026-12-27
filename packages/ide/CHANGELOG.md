@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.7.1 (2026-12-27)
 
 - **The preferences open in a tab**, as in the Data Gateway's IDE: they were a window over the page.
 
