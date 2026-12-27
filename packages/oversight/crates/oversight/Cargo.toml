@@ -19,6 +19,7 @@ path = "src/bin/oversight-ops.rs"
 [dependencies]
 oversight-config.workspace = true
 oversight-domain.workspace = true
+oversight-known.workspace = true
 oversight-application.workspace = true
 oversight-platform-fake.workspace = true
 oversight-platform-docker.workspace = true

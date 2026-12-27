@@ -39,7 +39,7 @@ metrics).
 
 ## Theme
 
-CSS variables on the element or any ancestor: `--ov-bg`, `--ov-fg`, `--ov-muted`, `--ov-border`, `--ov-accent`,
+CSS variables on the element or any ancestor: `--ov-bg`, `--ov-fg`, `--ov-muted`, `--ov-border`, `--ov-accent`, `--ov-on-accent` (what is written on it),
 `--ov-font`, and one per state: `--ov-running`, `--ov-starting`, `--ov-degraded`, `--ov-blocked`, `--ov-stopped`,
 `--ov-missing`, `--ov-unknown`; the chart's series `--ov-series-1` … `--ov-series-6`;
 the services in the history, `--ov-service-1` … `--ov-service-12` (from the 13th, the same ones, dashed).
@@ -47,7 +47,7 @@ the services in the history, `--ov-service-1` … `--ov-service-12` (from the 13
 ## Also exported
 
 `createClient(api, getToken)` (`status()`, `service(id)`, `logs(id, tail)`, `stats(id)`, `allStats()`, `hosts()`,
-`act(id, op)`, `whoami()`, `live()`, `definition()`, `stages()`, `source(name)`, `testSource(name, source)`, `saveSource(name, source)`), `createOpsClient(opsApi, getToken)` (`sources()`, `test(signal, name)`, `logs(id, {since, limit, contains})`,
+`act(id, op)`, `whoami()`, `live()`, `definition()`, `stages()`, `source(name)`, `testSource(name, source)`, `saveSource(name, source)`, `things()`, `thing(section, name)`, `saveThing(section, name, change)`, `deleteThing(section, name, file?)`, `toYaml(from)`, `knownServices({q, category, offset, limit})`, `knownService(name, as?)`), `createOpsClient(opsApi, getToken)` (`sources()`, `test(signal, name)`, `logs(id, {since, limit, contains})`,
 `presets(id)`, `metric(id, preset, range)`), the types of the APIs (`Status`, `ServiceStatus`, `InstanceStats`, `Series`, …)
 and the pure helpers the elements use (`textOf`, `byLayer`, `matches`, `missingDependencies`, `countByState`, `formatBytes`,
 `formatValue`, `presetUnit`, `totalOf`, `rankStats`, `bounds`, `pathOf`).

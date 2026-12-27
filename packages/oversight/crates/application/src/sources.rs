@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use oversight_config::{Loaded, SourceDoc, StageInfo};
+use oversight_config::{Loaded, SourceDoc, StageInfo, emit_yaml};
 use oversight_domain::{Catalog, Service};
 use serde_json::{Map, Value, json};
 
-use crate::{AppError, AppResult, Caller, Reached, Registry, emit_yaml};
+use crate::{AppError, AppResult, Caller, Reached, Registry};
 
 /// The files the sources are in.
 pub trait SourceFiles: Send + Sync {
@@ -17,6 +17,8 @@ pub trait SourceFiles: Send + Sync {
     fn read(&self, file: &Path) -> AppResult<Option<Vec<u8>>>;
     fn write(&self, file: &Path, text: &[u8]) -> AppResult<()>;
     fn remove(&self, file: &Path) -> AppResult<()>;
+    /// Whether it can be written, there or not.
+    fn writable(&self, file: &Path) -> bool;
 }
 
 /// The variables of the environment.
@@ -85,12 +87,12 @@ pub struct SourceAdmin<'a> {
 }
 
 impl SourceAdmin<'_> {
-    fn allowed(&self) -> AppResult<()> {
+    pub(crate) fn allowed(&self) -> AppResult<()> {
         if self.caller.local || self.everywhere {
             Ok(())
         } else {
             Err(AppError::Forbidden(
-                "the sources: permission `admin`, in every stage".into(),
+                "the definition: permission `admin`, in every stage".into(),
             ))
         }
     }

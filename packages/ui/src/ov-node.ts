@@ -150,7 +150,7 @@ export class OvNode extends LitElement {
 		button.tool:hover:not(:disabled) { border-color: var(--ov-border, #d9dee4); background: color-mix(in srgb, var(--ov-fg, #1f2933) 5%, transparent); }
 		button.tool:disabled { opacity: .35; cursor: default; }
 		button.tool.danger:not(:disabled) { color: var(--ov-blocked, #d64545); }
-		button.primary { background: var(--ov-accent, #2f6fde); border-color: var(--ov-accent, #2f6fde); color: #fff; }
+		button.primary { background: var(--ov-accent, #2f6fde); border-color: var(--ov-accent, #2f6fde); color: var(--ov-on-accent, #fff); }
 		button.stop { background: var(--ov-blocked, #d64545); border-color: var(--ov-blocked, #d64545); color: #fff; }
 		.sep { width: 1px; margin: 5px 3px; background: var(--ov-border, #d9dee4); }
 		.confirm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--ov-degraded, #d99a1e) 12%, transparent); }

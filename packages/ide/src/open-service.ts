@@ -61,7 +61,7 @@ export class OpenService extends LitElement {
 		textarea { min-height: 72px; resize: vertical; }
 		button { cursor: pointer; }
 		button:disabled { opacity: .5; cursor: default; }
-		button.primary { color: #fff; background: var(--ov-accent); border-color: var(--ov-accent); }
+		button.primary { color: var(--ov-on-accent, #fff); background: var(--ov-accent); border-color: var(--ov-accent); }
 		:focus-visible { outline: 2px solid var(--ov-accent); outline-offset: -1px; }
 		pre { margin: 0; padding: 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--ov-border); border-radius: 6px; }
 		.error { margin: 0 0 12px; padding: 7px 10px; border-radius: 6px; color: var(--ov-blocked, #d64545); background: color-mix(in srgb, var(--ov-blocked, #d64545) 10%, transparent); overflow-wrap: anywhere; }

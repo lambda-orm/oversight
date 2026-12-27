@@ -11,13 +11,17 @@ import { type Connection, forget, loadConnections, saveConnections, setToken, to
 import { icon } from './icons.ts'
 import './open-service.ts'
 import './source-page.ts'
+import type { DefinePage } from './define-page.ts'
+import './define-page.ts'
 import type { OpenService } from './open-service.ts'
 import { ofStage, viaProxy } from './proxy.ts'
 import { close, open, restored, type Tabs } from './tabs.ts'
 import type { ServiceStatus, Text } from '@lambdaorm/oversight-ui'
 import { entriesOf, PROTOCOL } from './transport.ts'
-import { type Lang, t, type TextKey } from './texts.ts'
-import { type Data, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
+import { fill, type Lang, t, type TextKey } from './texts.ts'
+import { IMAGE, latestRelease, newer, type Release, REPOSITORY, wikiUrl } from './releases.ts'
+import { SYSTEM, type Theme, themeOf, THEMES, variablesOf } from './themes.ts'
+import { type Data, define, defined, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
 
 const KEYS = { lang: 'oversight-ide.lang', theme: 'oversight-ide.theme', panel: 'oversight-ide.panel', width: 'oversight-ide.width', folded: 'oversight-ide.folded', tabs: 'oversight-ide.tabs' }
 const EVERY = 10000
@@ -26,8 +30,9 @@ const keep = (key: string, value: unknown) => localStorage.setItem(key, JSON.str
 
 const prefs = {
 	lang: (localStorage.getItem(KEYS.lang) as Lang) ?? (navigator.language.startsWith('es') ? 'es' : 'en'),
-	theme: localStorage.getItem(KEYS.theme) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+	theme: localStorage.getItem(KEYS.theme) ?? SYSTEM
 }
+const systemDark = matchMedia('(prefers-color-scheme: dark)')
 let connections = loadConnections()
 let folded = (kept(KEYS.folded) ?? {}) as Record<string, boolean>
 let tabs: Tabs = restored(kept(KEYS.tabs), connections.map(c => c.id))
@@ -66,7 +71,9 @@ const readAll = async (c: Connection) => {
 			mine.topology = await api.topology(undefined, views.find(v => v.default)?.name)
 		}).catch(() => {}),
 		api.definition().then(d => { mine.definition = d }).catch(() => {}),
-		api.hosts().then(h => { mine.hosts = h }).catch(() => {})
+		api.hosts().then(h => { mine.hosts = h }).catch(() => {}),
+		// only who may change it is told
+		api.things().then(x => { mine.things = x }, () => { mine.things = undefined })
 	])
 	draw()
 	refreshPages(c.id)
@@ -123,6 +130,27 @@ const make = (target: Target): HTMLElement => {
 			page.addEventListener('ov-saved', () => readAll(c))
 			return page
 		}
+		case 'define': {
+			const page = Object.assign(document.createElement('ov-define') as DefinePage, { lang: L(), api: common.api, getToken: common.getToken, ...defined(target) })
+			page.addEventListener('ov-saved', async e => {
+				const { section, name, fresh, warnings } = (e as CustomEvent<{ section: Parameters<typeof define>[1], name: string, fresh: boolean, warnings: string[] }>).detail
+				await readAll(c)
+				if (!fresh) return
+				leave(x => keyOf(x) === keyOf(target))
+				// a source is tried where it is edited
+				const there: Target = section === 'sources' && !warnings.length ? { conn: c.id, kind: 'source', id: name } : define(c.id, section, name)
+				show(there)
+				if (there.kind === 'define') Object.assign(pages.get(keyOf(there))!, { warnings, saved: true })
+			})
+			page.addEventListener('ov-deleted', async e => {
+				const { section, name, warnings } = (e as CustomEvent<{ section: string, name: string, warnings: string[] }>).detail
+				const kind = section.slice(0, -1)
+				leave(x => x.conn === c.id && (keyOf(x) === keyOf(target) || (x.kind === kind && x.id?.split('/').at(-1) === name)))
+				if (warnings.length) dialog(tr('savedBut'), () => warnings.map(w => html`<p>${w}</p>`))
+				await readAll(c)
+			})
+			return page
+		}
 		case 'open':
 			return Object.assign(document.createElement('ov-open-service'), { lang: L(), getToken: () => tokenOf(c) })
 		default: {
@@ -165,10 +193,13 @@ const place = (main: HTMLElement, bar: OvToolbar) => {
 	if (page.classList.contains('info')) render(info(target), page)
 	// its status may come after the tab, restored
 	if (target.kind === 'source') Object.assign(page, { services: serviceNames(target.conn) })
+	if (target.kind === 'define') Object.assign(page, { things: data[target.conn]?.things, groups: groupsOf(target.conn) })
 	if (target.kind === 'open') (page as unknown as OpenService).entry ??= entryOf(target)
 }
 
 const serviceNames = (conn: string) => (data[conn]?.status?.services ?? []).map(s => s.name).sort((a, b) => a.localeCompare(b))
+
+const groupsOf = (conn: string) => [...new Set((data[conn]?.status?.services ?? []).map(s => s.group).filter((g): g is string => !!g))].sort()
 
 /** Where the service of a tab answers, once its state is known: what the person wrote since stays */
 const entryOf = (target: Target) => {
@@ -231,9 +262,13 @@ const dialog = (title: string, body: (done: () => void) => unknown) => {
 	const box = document.createElement('dialog')
 	const done = () => box.close()
 	box.addEventListener('close', () => box.remove())
-	render(html`<header><strong>${title}</strong><button type="button" class="tool" aria-label=${tr('close')} title=${tr('close')} @click=${done}>${icon('close')}</button></header>${body(done)}`, box)
+	// a click out of it closes it, unless something is being written
+	box.addEventListener('mousedown', e => { if (e.target === box && !box.querySelector('form')) done() })
+	const fill = (title: string, body: unknown) => render(html`<header><strong>${title}</strong><button type="button" class="tool" aria-label=${tr('close')} title=${tr('close')} @click=${done}>${icon('close')}</button></header>${body}`, box)
 	document.body.append(box)
+	fill(title, body(done))
 	box.showModal()
+	return Object.assign(box, { fill })
 }
 
 const askConnection = (c?: Connection) => dialog(tr(c ? 'editConnection' : 'newConnection'), done => {
@@ -299,15 +334,49 @@ const askRemove = (c: Connection) => dialog(c.name, done => html`<p>${tr('remove
 		leave(x => x.conn === c.id)
 	}}>${tr('remove')}</button></footer>`)
 
-const askPreferences = () => dialog(tr('preferences'), () => {
-	const set = (key: 'lang' | 'theme') => (e: Event) => { (prefs as Record<string, string>)[key] = (e.target as HTMLSelectElement).value; localStorage.setItem(KEYS[key], prefs[key]); draw() }
-	return html`<form @submit=${(e: Event) => e.preventDefault()}>
-		<label>${tr('language')}<select @change=${set('lang')}>${[['en', 'English'], ['es', 'Español']].map(([v, name]) => html`<option value=${v} ?selected=${v === prefs.lang}>${name}</option>`)}</select></label>
-		<label>${tr('theme')}<select @change=${set('theme')}>${(['light', 'dark'] as const).map(v => html`<option value=${v} ?selected=${v === prefs.theme}>${tr(v)}</option>`)}</select></label></form>`
-})
+/** A theme with its own colors, not the ones of the page: a card with a text, a muted line and a button */
+const swatch = (label: string, on: boolean, themes: Theme[], pick: () => void) => html`<button type="button" role="radio" aria-checked=${on ? 'true' : 'false'} class="swatch ${on ? 'on' : ''}" @click=${pick}>
+	<span class="preview">${themes.map(({ colors: c }) => html`<span class="half" style="background:${c.background}"><span class="card" style="background:${c.surface};border-color:${c.border}">
+		<span class="line" style="background:${c.text};width:70%"></span><span class="line" style="background:${c.muted};width:45%"></span><span class="pill" style="background:${c.primary}"></span></span></span>`)}</span>
+	<span>${label}</span></button>`
 
-const askAbout = () => dialog(tr('about'), () => html`<p><strong>oversight IDE</strong> ${__APP_VERSION__}<br><span class="muted">${tr('aboutText')}</span></p>
-	<dl><dt>${tr('source')}</dt><dd><a href="https://github.com/lambda-orm/oversight" target="_blank" rel="noopener noreferrer">github.com/lambda-orm/oversight</a></dd><dt>${tr('license')}</dt><dd>Elastic License 2.0</dd></dl>`)
+const askPreferences = () => {
+	const again = () => { draw(); box.fill(tr('preferences'), preferences()) }
+	const set = (key: 'lang' | 'theme', value: string) => { (prefs as Record<string, string>)[key] = value; localStorage.setItem(KEYS[key], value); again() }
+	const preferences = (): TemplateResult => html`<div class="prefs"><strong id="language">${tr('language')}</strong>
+		<div class="pills" role="radiogroup" aria-labelledby="language">${[['en', 'English'], ['es', 'Español']].map(([v, name]) => html`<button type="button" role="radio" lang=${v} aria-checked=${v === prefs.lang ? 'true' : 'false'} class="choice ${v === prefs.lang ? 'on' : ''}" @click=${() => set('lang', v)}>${name}</button>`)}</div>
+		<strong id="theme">${tr('theme')}</strong>
+		<div class="swatches" role="radiogroup" aria-labelledby="theme">${swatch(tr('system'), !THEMES.some(x => x.id === prefs.theme), [themeOf('light', false), themeOf('dark', true)], () => set('theme', SYSTEM))}
+			${THEMES.map(x => swatch(x.id === 'light' || x.id === 'dark' ? tr(x.id) : x.name, x.id === prefs.theme, [x], () => set('theme', x.id)))}</div></div>`
+	const box = dialog(tr('preferences'), preferences)
+	box.classList.add('wide')
+}
+
+const OUT = { target: '_blank', rel: 'noopener noreferrer' }
+const link = (url: string, text: string) => html`<a href=${url} target=${OUT.target} rel=${OUT.rel}>${text}</a>`
+/** What the desktop app gives the page (ide-desktop/src/preload.cjs) */
+const desktop = () => (window as { oversightDesktop?: { platform?: string, checkForUpdates?: () => Promise<void> } }).oversightDesktop
+
+/** The desktop app looks for its updates and installs them; the web one says how to take its image */
+const askUpdate = () => {
+	const app = desktop()
+	if (app?.checkForUpdates) { app.checkForUpdates().catch(() => undefined); return }
+	const current = __APP_VERSION__
+	const box = dialog(tr('update'), () => html`<p class="muted">${tr('checkingUpdates')}</p>`)
+	const told = (latest?: Release) => latest && newer(latest.version, current)
+		? html`<p role="status"><strong>${fill(tr('updateAvailable'), { version: latest.version, current })}</strong></p><p class="muted">${tr('updateHowWeb')}</p>
+			<pre>docker pull ${IMAGE}:${latest.version}</pre><p>${link(latest.url, tr('releaseNotes'))}</p>`
+		: html`<p role="status">${fill(tr('upToDate'), { version: current })}</p>`
+	latestRelease().then(latest => box.fill(tr('update'), told(latest)), (e: Error) => box.fill(tr('update'), html`<p role="alert">${fill(tr('updateFailed'), { error: e.message })}</p>`))
+}
+
+const askAbout = () => {
+	const app = desktop()
+	const row = (label: TextKey, value: unknown) => html`<dt>${tr(label)}</dt><dd>${value}</dd>`
+	dialog(tr('about'), () => html`<p><strong>oversight IDE</strong><br><span class="muted">${tr('aboutText')}</span></p>
+		<dl>${row('version', __APP_VERSION__)}${row('runsAs', app ? fill(tr('runsDesktop'), { platform: app.platform ?? '' }) : tr('runsWeb'))}
+			${row('source', link(REPOSITORY, 'github.com/lambda-orm/oversight'))}${row('wiki', link(wikiUrl(L()), 'lambda-orm.github.io/oversight-wiki'))}${row('license', 'Elastic License 2.0')}</dl>`)
+}
 
 // ---- the tree
 
@@ -341,10 +410,12 @@ const treeRow = (conn: string) => ({ row, level, open: isOpen }: ReturnType<type
 		if (row.target) { if (isOpen === false) fold(row.key, false); show(row.target) }
 		else if (isOpen !== undefined) fold(row.key, isOpen)
 	}
+	const action = (shape: 'edit' | 'plus', key: TextKey, to?: Target) => to ? html`<button type="button" class="tool small ${shape}" aria-label=${`${tr(key)}: ${row.label}`} title=${tr(key)}
+		@click=${(e: Event) => { e.stopPropagation(); show(to) }} @keydown=${(e: Event) => e.stopPropagation()}>${icon(shape, 14)}</button>` : nothing
 	return html`<div class="row ${on ? 'on' : ''} ${row.faint ? 'faint' : ''}" role="treeitem" tabindex="0" aria-level=${level + 1} aria-selected=${on ? 'true' : 'false'} aria-expanded=${isOpen === undefined ? nothing : String(isOpen)}
 		style="padding-left:${6 + level * 14}px" title=${row.title ?? row.label} @click=${act} @keydown=${(e: KeyboardEvent) => treeKey(e, row, isOpen, act)}>
 		<span class="chevron ${isOpen ? 'open' : ''}" @click=${(e: Event) => { if (isOpen === undefined) return; e.stopPropagation(); fold(row.key, isOpen) }}>${isOpen === undefined ? nothing : icon('chevron', 14)}</span>
-		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.state ? dot(row.state) : nothing}</div>${row.search && isOpen ? searchBox(conn, level + 1, !row.children?.length) : nothing}`
+		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.edit || row.add ? html`<span class="actions">${action('edit', 'edit', row.edit)}${action('plus', 'add', row.add)}</span>` : nothing}${row.state ? dot(row.state) : nothing}</div>${row.search && isOpen ? searchBox(conn, level + 1, !row.children?.length) : nothing}`
 }
 
 const card = (c: Connection) => {
@@ -365,6 +436,11 @@ const card = (c: Connection) => {
 
 const label = (target: Target) => {
 	const row = rowOf(treeOf(target.conn, data[target.conn] ?? {}, L()), target)
+	if (target.kind === 'define') {
+		const { section, name } = defined(target)
+		const kind = tr(section === 'nodes' ? 'otherNodes' : section)
+		return { text: name === section ? kind : `${name || tr('newOne')} · ${kind}`, icon: icon(name ? 'edit' : 'plus', 14), state: undefined }
+	}
 	if (target.kind === 'open') {
 		const [id, name] = target.id!.split('#')
 		return { text: `${id.split('/').at(-1)} · ${name}`, icon: icon('open', 14), state: undefined }
@@ -395,17 +471,27 @@ const resize = (e: PointerEvent) => {
 
 const item = (shape: Parameters<typeof icon>[0], key: TextKey, run: () => void) => html`<button type="button" role="menuitem" @click=${() => { menu = undefined; draw(); run() }}>${icon(shape)}${tr(key)}</button>`
 
+/** The colors of the theme, where the elements take them from */
+const paint = () => {
+	const theme = themeOf(prefs.theme, systemDark.matches)
+	const { style, dataset } = document.documentElement
+	if (dataset.theme === theme.id) return
+	dataset.theme = theme.id
+	style.colorScheme = theme.dark ? 'dark' : 'light'
+	for (const [name, value] of Object.entries(variablesOf(theme))) style.setProperty(name, value)
+}
+
 function draw () {
-	document.documentElement.dataset.theme = prefs.theme
+	paint()
 	document.documentElement.lang = prefs.lang
 	const ofTab = typeof menu === 'object' ? menu : undefined
 	render(html`<ov-toolbar .lang=${L()}><div slot="start" class="lead">
 			<div class="menu"><button type="button" class="app" aria-haspopup="menu" aria-expanded=${String(menu === 'app')} @click=${(e: Event) => { e.stopPropagation(); menu = menu === 'app' ? undefined : 'app'; draw() }}><img src="./favicon.svg" alt="">oversight${icon('down', 14)}</button>
-				${menu === 'app' ? html`<div class="popover" role="menu">${item('settings', 'preferences', askPreferences)}${item('info', 'about', askAbout)}</div>` : nothing}</div>
+				${menu === 'app' ? html`<div class="popover" role="menu">${item('settings', 'preferences', askPreferences)}${item('book', 'wiki', () => { window.open(wikiUrl(L()), '_blank', 'noopener,noreferrer') })}${item('refresh', 'update', askUpdate)}${item('info', 'about', askAbout)}</div>` : nothing}</div>
 			<span class="sep"></span>
 			<button type="button" class="tool" aria-label=${tr('panel')} title=${tr('panel')} aria-pressed=${String(!root.classList.contains('alone'))} @click=${togglePanel}>${icon('panel', 18)}</button>
 			<button type="button" class="tool" aria-label=${tr('newConnection')} title=${tr('newConnection')} @click=${() => askConnection()}>${icon('plus', 18)}</button></div></ov-toolbar>
-		<aside aria-label=${tr('connections')}>${connections.length ? repeat(connections, c => c.id, card) : html`<p class="muted">${tr('none')}</p>`}</aside>
+		<aside aria-label=${tr('connections')}><div class="connections"><strong>${tr('connections')}</strong><button type="button" class="tool small" aria-label=${tr('newConnection')} title=${tr('newConnection')} @click=${() => askConnection()}>${icon('plus', 14)}</button></div>${connections.length ? repeat(connections, c => c.id, card) : html`<p class="muted">${tr('none')}</p>`}</aside>
 		<div class="grip" title=${tr('resize')} @pointerdown=${resize}></div>
 		<main><div class="tabs" role="tablist">${repeat(tabs.list, keyOf, tabItem)}</div>
 			${tabs.list.length ? nothing : html`<div class="empty">${tr(connections.length ? 'pick' : 'none')}</div>`}<div class="pages" ?hidden=${!tabs.list.length}></div></main>
@@ -414,6 +500,7 @@ function draw () {
 	place(root.querySelector<HTMLElement>('.pages')!, root.querySelector('ov-toolbar')!)
 }
 
+systemDark.addEventListener('change', draw)
 addEventListener('click', () => { if (menu) { menu = undefined; draw() } })
 addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { menu = undefined; draw() } })
 root.classList.toggle('alone', localStorage.getItem(KEYS.panel) === 'hidden')

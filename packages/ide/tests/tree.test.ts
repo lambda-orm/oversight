@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { close, open, restored } from '../src/tabs.ts'
-import { type Data, type Kind, keyOf, type Row, rowOf, treeOf, visible } from '../src/tree.ts'
+import { type Data, define, defined, type Kind, keyOf, type Row, rowOf, treeOf, visible } from '../src/tree.ts'
 
 const service = (name: string, state: string, more = {}) => ({ id: `lab/${name}`, name, workload: { state }, ...more })
 const data = {
@@ -78,4 +78,17 @@ test('a service of another stage is not counted, and it is not a failure', () =>
 	const all = treeOf('c', { status: { services } } as unknown as Data, 'en')[0].children![0]
 	assert.equal(all.note, '1/1')
 	assert.deepEqual([all.children![1].state, all.children![1].faint], [undefined, true])
+})
+
+test('who may change the definition sees all of it, with what adds and changes each thing', () => {
+	const things = { files: [], sections: { services: [{ name: 'db', files: ['a'] }], stages: [{ name: 'production', files: ['a'] }], observability: [{ name: 'one/logs', files: ['a'] }, { name: 'two/logs', files: ['a'] }] } }
+	const rows = treeOf('c', { ...data, things }, 'en')
+	const all = visible(rows, new Proxy({}, { get: () => false }) as Record<string, boolean>).map(x => x.row)
+	const adds = all.flatMap(r => r.add ? [defined(r.add).section] : [])
+	assert.deepEqual(adds, ['services', 'volumes', 'nodes', 'layers', 'sites', 'sources', 'stages', 'observability', 'networks', 'volumeMappings', 'mappings', 'views'])
+	assert.deepEqual(all.find(r => r.label === 'db')!.edit, define('c', 'services', 'db'))
+	assert.equal(all.find(r => r.label === 'api')!.edit, undefined)
+	assert.deepEqual(defined(rowOf(rows, define('c', 'observability', 'two/logs'))!.target!), { section: 'observability', name: 'two/logs' })
+	assert.deepEqual(['order', 'defaults', 'placement', 'vars'].map(s => !!rowOf(rows, define('c', s as 'order', s))), [true, true, true, true])
+	assert.ok(!visible(treeOf('c', data, 'en'), {}).some(x => x.row.add || x.row.edit))
 })

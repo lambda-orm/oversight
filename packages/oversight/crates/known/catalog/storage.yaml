@@ -1,0 +1,58 @@
+# Known services: storage. Their ports and paths are the ones of the official image, by default.
+category: storage
+title: { en: "Storage", es: "Almacenamiento" }
+services:
+  - name: minio
+    title: "MinIO"
+    description: { en: "Objects, compatible with S3", es: "Objetos, compatible con S3" }
+    license: "AGPL-3.0"
+    siteUrl: https://min.io
+    repositoryUrl: https://github.com/minio/minio
+    tags: [objects]
+    protocols: [s3, http]
+    ports: { 9000: { name: s3, protocol: http }, 9001: { name: console, protocol: http } }
+    health: { path: "/minio/health/live", port: 9000 }
+    data: /data
+  - name: garage
+    title: "Garage"
+    description: { en: "Distributed objects, compatible with S3", es: "Objetos distribuidos, compatible con S3" }
+    license: "AGPL-3.0"
+    siteUrl: https://garagehq.deuxfleurs.fr
+    repositoryUrl: https://git.deuxfleurs.fr/Deuxfleurs/garage
+    tags: [objects]
+    protocols: [s3, http]
+    ports: { 3900: { name: s3, protocol: http }, 3903: { name: admin, protocol: http } }
+    health: { path: "/health", port: 3903 }
+    data: /var/lib/garage/data
+  - name: seaweedfs
+    title: "SeaweedFS"
+    description: { en: "Distributed files and objects", es: "Archivos y objetos distribuidos" }
+    license: "Apache-2.0"
+    siteUrl: https://seaweedfs.com
+    repositoryUrl: https://github.com/seaweedfs/seaweedfs
+    tags: [objects, files]
+    protocols: [s3, http]
+    ports: { 9333: { name: master, protocol: http }, 8888: { name: filer, protocol: http }, 8333: { name: s3, protocol: http } }
+    data: /data
+  - name: nextcloud
+    title: "Nextcloud"
+    description: { en: "Files and collaboration", es: "Archivos y colaboración" }
+    license: "AGPL-3.0"
+    siteUrl: https://nextcloud.com
+    repositoryUrl: https://github.com/nextcloud/server
+    tags: [files]
+    protocols: [http, webdav]
+    ports: { 80: { name: http, protocol: http } }
+    health: { path: "/status.php", port: 80 }
+    data: /var/www/html
+  - name: registry
+    title: "Distribution (registry)"
+    description: { en: "Registry of container images", es: "Registro de imágenes de contenedores" }
+    license: "Apache-2.0"
+    siteUrl: https://distribution.github.io/distribution/
+    repositoryUrl: https://github.com/distribution/distribution
+    tags: [images]
+    protocols: [http]
+    ports: { 5000: { name: http, protocol: http } }
+    health: { path: "/v2/", port: 5000 }
+    data: /var/lib/registry

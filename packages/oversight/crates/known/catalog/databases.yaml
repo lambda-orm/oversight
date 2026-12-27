@@ -1,0 +1,224 @@
+# Known services: databases. Their ports and paths are the ones of the official image, by default.
+category: databases
+title: { en: "Databases", es: "Bases de datos" }
+services:
+  - name: postgres
+    title: "PostgreSQL"
+    description: { en: "Relational database", es: "Base de datos relacional" }
+    license: "PostgreSQL"
+    siteUrl: https://www.postgresql.org
+    repositoryUrl: https://github.com/postgres/postgres
+    tags: [sql]
+    protocols: [postgresql]
+    ports: { 5432: { name: postgres, protocol: tcp } }
+    data: /var/lib/postgresql/data
+  - name: mysql
+    title: "MySQL"
+    description: { en: "Relational database", es: "Base de datos relacional" }
+    license: "GPL-2.0"
+    siteUrl: https://www.mysql.com
+    repositoryUrl: https://github.com/mysql/mysql-server
+    tags: [sql]
+    protocols: [mysql]
+    ports: { 3306: { name: mysql, protocol: tcp } }
+    data: /var/lib/mysql
+  - name: mariadb
+    title: "MariaDB"
+    description: { en: "Relational database compatible with MySQL", es: "Base de datos relacional compatible con MySQL" }
+    license: "GPL-2.0"
+    siteUrl: https://mariadb.org
+    repositoryUrl: https://github.com/MariaDB/server
+    tags: [sql]
+    protocols: [mysql]
+    ports: { 3306: { name: mysql, protocol: tcp } }
+    data: /var/lib/mysql
+  - name: sqlserver
+    title: "SQL Server"
+    description: { en: "Relational database of Microsoft", es: "Base de datos relacional de Microsoft" }
+    license: "Commercial"
+    siteUrl: https://www.microsoft.com/sql-server
+    tags: [sql]
+    protocols: [tds]
+    ports: { 1433: { name: tds, protocol: tcp } }
+    data: /var/opt/mssql
+  - name: oracle
+    title: "Oracle Database"
+    description: { en: "Relational database of Oracle", es: "Base de datos relacional de Oracle" }
+    license: "Commercial"
+    siteUrl: https://www.oracle.com/database/
+    tags: [sql]
+    protocols: [tns]
+    ports: { 1521: { name: tns, protocol: tcp } }
+    data: /opt/oracle/oradata
+  - name: cockroachdb
+    title: "CockroachDB"
+    description: { en: "Distributed SQL compatible with PostgreSQL", es: "SQL distribuido compatible con PostgreSQL" }
+    license: "CockroachDB Software License"
+    siteUrl: https://www.cockroachlabs.com
+    repositoryUrl: https://github.com/cockroachdb/cockroach
+    tags: [sql, distributed]
+    protocols: [postgresql, http]
+    ports: { 26257: { name: sql, protocol: tcp }, 8080: { name: console, protocol: http } }
+    health: { path: "/health", port: 8080 }
+    data: /cockroach/cockroach-data
+  - name: yugabytedb
+    title: "YugabyteDB"
+    description: { en: "Distributed SQL compatible with PostgreSQL", es: "SQL distribuido compatible con PostgreSQL" }
+    license: "Apache-2.0"
+    siteUrl: https://www.yugabyte.com
+    repositoryUrl: https://github.com/yugabyte/yugabyte-db
+    tags: [sql, distributed]
+    protocols: [postgresql, cql, http]
+    ports: { 5433: { name: ysql, protocol: tcp }, 9042: { name: ycql, protocol: tcp }, 7000: { name: master, protocol: http } }
+    data: /home/yugabyte/yb_data
+  - name: timescaledb
+    title: "TimescaleDB"
+    description: { en: "PostgreSQL for time series", es: "PostgreSQL para series temporales" }
+    license: "Apache-2.0 / Timescale License"
+    siteUrl: https://www.timescale.com
+    repositoryUrl: https://github.com/timescale/timescaledb
+    tags: [sql, timeseries]
+    protocols: [postgresql]
+    ports: { 5432: { name: postgres, protocol: tcp } }
+    data: /var/lib/postgresql/data
+  - name: mongodb
+    title: "MongoDB"
+    description: { en: "Document database", es: "Base de datos de documentos" }
+    license: "SSPL-1.0"
+    siteUrl: https://www.mongodb.com
+    repositoryUrl: https://github.com/mongodb/mongo
+    tags: [documents]
+    protocols: [mongodb]
+    ports: { 27017: { name: mongodb, protocol: tcp } }
+    data: /data/db
+  - name: ferretdb
+    title: "FerretDB"
+    description: { en: "MongoDB's protocol over PostgreSQL", es: "El protocolo de MongoDB sobre PostgreSQL" }
+    license: "Apache-2.0"
+    siteUrl: https://www.ferretdb.com
+    repositoryUrl: https://github.com/FerretDB/FerretDB
+    tags: [documents]
+    protocols: [mongodb]
+    ports: { 27017: { name: mongodb, protocol: tcp } }
+  - name: couchdb
+    title: "CouchDB"
+    description: { en: "Document database over HTTP", es: "Base de datos de documentos por HTTP" }
+    license: "Apache-2.0"
+    siteUrl: https://couchdb.apache.org
+    repositoryUrl: https://github.com/apache/couchdb
+    tags: [documents]
+    protocols: [http]
+    ports: { 5984: { name: http, protocol: http } }
+    health: { path: "/_up", port: 5984 }
+    data: /opt/couchdb/data
+  - name: arangodb
+    title: "ArangoDB"
+    description: { en: "Documents, graphs and search", es: "Documentos, grafos y búsqueda" }
+    license: "BUSL-1.1"
+    siteUrl: https://arangodb.com
+    repositoryUrl: https://github.com/arangodb/arangodb
+    tags: [documents, graph]
+    protocols: [http]
+    ports: { 8529: { name: http, protocol: http } }
+    data: /var/lib/arangodb3
+  - name: cassandra
+    title: "Cassandra"
+    description: { en: "Distributed wide-column database", es: "Base de datos distribuida de columnas anchas" }
+    license: "Apache-2.0"
+    siteUrl: https://cassandra.apache.org
+    repositoryUrl: https://github.com/apache/cassandra
+    tags: [columns, distributed]
+    protocols: [cql]
+    ports: { 9042: { name: cql, protocol: tcp } }
+    data: /var/lib/cassandra
+  - name: scylladb
+    title: "ScyllaDB"
+    description: { en: "Wide-column database compatible with Cassandra", es: "Base de columnas anchas compatible con Cassandra" }
+    license: "ScyllaDB Source Available"
+    siteUrl: https://www.scylladb.com
+    repositoryUrl: https://github.com/scylladb/scylladb
+    tags: [columns, distributed]
+    protocols: [cql, http]
+    ports: { 9042: { name: cql, protocol: tcp }, 10000: { name: api, protocol: http } }
+    data: /var/lib/scylla
+  - name: neo4j
+    title: "Neo4j"
+    description: { en: "Graph database", es: "Base de datos de grafos" }
+    license: "GPL-3.0"
+    siteUrl: https://neo4j.com
+    repositoryUrl: https://github.com/neo4j/neo4j
+    tags: [graph]
+    protocols: [http, bolt]
+    ports: { 7474: { name: browser, protocol: http }, 7687: { name: bolt, protocol: tcp } }
+    data: /data
+  - name: clickhouse
+    title: "ClickHouse"
+    description: { en: "Columnar database for analytics", es: "Base de datos columnar para analítica" }
+    license: "Apache-2.0"
+    siteUrl: https://clickhouse.com
+    repositoryUrl: https://github.com/ClickHouse/ClickHouse
+    tags: [sql, columns]
+    protocols: [http, clickhouse]
+    ports: { 8123: { name: http, protocol: http }, 9000: { name: native, protocol: tcp } }
+    health: { path: "/ping", port: 8123 }
+    data: /var/lib/clickhouse
+  - name: influxdb
+    title: "InfluxDB"
+    description: { en: "Time series database", es: "Base de datos de series temporales" }
+    license: "MIT / Apache-2.0"
+    siteUrl: https://www.influxdata.com
+    repositoryUrl: https://github.com/influxdata/influxdb
+    tags: [timeseries]
+    protocols: [http]
+    ports: { 8086: { name: http, protocol: http } }
+    health: { path: "/health", port: 8086 }
+    data: /var/lib/influxdb2
+  - name: questdb
+    title: "QuestDB"
+    description: { en: "Time series database with SQL", es: "Base de series temporales con SQL" }
+    license: "Apache-2.0"
+    siteUrl: https://questdb.com
+    repositoryUrl: https://github.com/questdb/questdb
+    tags: [sql, timeseries]
+    protocols: [http, postgresql]
+    ports: { 9000: { name: http, protocol: http }, 8812: { name: postgres, protocol: tcp }, 9009: { name: ilp, protocol: tcp } }
+    data: /var/lib/questdb
+  - name: greptimedb
+    title: "GreptimeDB"
+    description: { en: "Metrics, logs and traces in one database", es: "Métricas, logs y trazas en una base" }
+    license: "Apache-2.0"
+    siteUrl: https://greptime.com
+    repositoryUrl: https://github.com/GreptimeTeam/greptimedb
+    tags: [sql, timeseries]
+    protocols: [http, grpc, mysql, postgresql]
+    ports: { 4000: { name: http, protocol: http }, 4001: { name: grpc, protocol: grpc }, 4002: { name: mysql, protocol: tcp }, 4003: { name: postgres, protocol: tcp } }
+    health: { path: "/health", port: 4000 }
+  - name: trino
+    title: "Trino"
+    description: { en: "SQL over many sources", es: "SQL sobre muchas fuentes" }
+    license: "Apache-2.0"
+    siteUrl: https://trino.io
+    repositoryUrl: https://github.com/trinodb/trino
+    tags: [sql]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/v1/info", port: 8080 }
+  - name: surrealdb
+    title: "SurrealDB"
+    description: { en: "Multi-model database", es: "Base de datos multimodelo" }
+    license: "BUSL-1.1"
+    siteUrl: https://surrealdb.com
+    repositoryUrl: https://github.com/surrealdb/surrealdb
+    tags: [documents, graph]
+    protocols: [http, websocket]
+    ports: { 8000: { name: http, protocol: http } }
+    health: { path: "/health", port: 8000 }
+  - name: pgbouncer
+    title: "PgBouncer"
+    description: { en: "Connection pool of PostgreSQL", es: "Pool de conexiones de PostgreSQL" }
+    license: "ISC"
+    siteUrl: https://www.pgbouncer.org
+    repositoryUrl: https://github.com/pgbouncer/pgbouncer
+    tags: [pool]
+    protocols: [postgresql]
+    ports: { 6432: { name: postgres, protocol: tcp } }

@@ -1,0 +1,68 @@
+# Known services: ai and models. Their ports and paths are the ones of the official image, by default.
+category: ai
+title: { en: "AI and models", es: "IA y modelos" }
+services:
+  - name: ollama
+    title: "Ollama"
+    description: { en: "Runs language models", es: "Ejecuta modelos de lenguaje" }
+    license: "MIT"
+    siteUrl: https://ollama.com
+    repositoryUrl: https://github.com/ollama/ollama
+    tags: [models]
+    protocols: [http]
+    ports: { 11434: { name: http, protocol: http } }
+    health: { path: "/api/version", port: 11434 }
+    data: /root/.ollama
+  - name: vllm
+    title: "vLLM"
+    description: { en: "Serves language models", es: "Sirve modelos de lenguaje" }
+    license: "Apache-2.0"
+    siteUrl: https://docs.vllm.ai
+    repositoryUrl: https://github.com/vllm-project/vllm
+    tags: [models]
+    protocols: [http]
+    ports: { 8000: { name: http, protocol: http } }
+    health: { path: "/health", port: 8000 }
+    data: /root/.cache/huggingface
+  - name: litellm
+    title: "LiteLLM"
+    description: { en: "Gateway of language models", es: "Gateway de modelos de lenguaje" }
+    license: "MIT"
+    siteUrl: https://www.litellm.ai
+    repositoryUrl: https://github.com/BerriAI/litellm
+    tags: [models, gateway]
+    protocols: [http]
+    ports: { 4000: { name: http, protocol: http } }
+    health: { path: "/health/liveliness", port: 4000 }
+  - name: open-webui
+    title: "Open WebUI"
+    description: { en: "Chat with language models", es: "Chat con modelos de lenguaje" }
+    license: "Open WebUI License"
+    siteUrl: https://openwebui.com
+    repositoryUrl: https://github.com/open-webui/open-webui
+    tags: [chat]
+    protocols: [http, websocket]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/health", port: 8080 }
+    data: /app/backend/data
+  - name: langfuse
+    title: "Langfuse"
+    description: { en: "Traces and evaluation of language models", es: "Trazas y evaluación de modelos de lenguaje" }
+    license: "MIT"
+    siteUrl: https://langfuse.com
+    repositoryUrl: https://github.com/langfuse/langfuse
+    tags: [traces]
+    protocols: [http]
+    ports: { 3000: { name: http, protocol: http } }
+    health: { path: "/api/public/health", port: 3000 }
+  - name: jupyterlab
+    title: "JupyterLab"
+    description: { en: "Notebooks", es: "Cuadernos" }
+    license: "BSD-3-Clause"
+    siteUrl: https://jupyter.org
+    repositoryUrl: https://github.com/jupyterlab/jupyterlab
+    tags: [notebooks]
+    protocols: [http, websocket]
+    ports: { 8888: { name: http, protocol: http } }
+    health: { path: "/api", port: 8888 }
+    data: /home/jovyan/work

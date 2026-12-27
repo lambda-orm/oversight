@@ -91,7 +91,7 @@ services:
     <<: *restart
     build: ../packages/oversight
     image: oversight-lab/oversight
-    # what it writes in oversight/views is of whoever starts the lab
+    # what it writes in oversight/ is of whoever starts the lab
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     # it reads the containers and starts and stops them: the socket gives control of the engine
     group_add: ["${DOCKER_GID:?run ./start, that gives the id of the group of the socket of docker}"]
@@ -102,11 +102,8 @@ services:
       OVERSIGHT_TOKEN: administrator
       LAB_PROJECT: ${COMPOSE_PROJECT_NAME}
     volumes:
-      - ./oversight:/etc/oversight/lab:ro
-      # how each view is drawn is saved in its file
-      - ./oversight/views:/etc/oversight/lab/views
-      # and what runs the services, when it is saved from the IDE
-      - ./oversight/sources:/etc/oversight/lab/sources
+      # what is changed from the IDE is written here: services, sources, views and how they are drawn
+      - ./oversight:/etc/oversight/lab
       - /var/run/docker.sock:/var/run/docker.sock
     # the desired state lives as long as the container; the layout of the diagrams stays in oversight/views
     tmpfs: ["/var/lib/oversight:mode=1777"]

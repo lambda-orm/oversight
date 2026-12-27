@@ -1,0 +1,98 @@
+# Known services: search and vectors. Their ports and paths are the ones of the official image, by default.
+category: search
+title: { en: "Search and vectors", es: "Búsqueda y vectores" }
+services:
+  - name: elasticsearch
+    title: "Elasticsearch"
+    description: { en: "Search and analytics engine", es: "Motor de búsqueda y analítica" }
+    license: "AGPL-3.0 / SSPL-1.0 / Elastic-2.0"
+    siteUrl: https://www.elastic.co/elasticsearch
+    repositoryUrl: https://github.com/elastic/elasticsearch
+    tags: [logs]
+    protocols: [http]
+    ports: { 9200: { name: http, protocol: http }, 9300: { name: transport, protocol: tcp } }
+    health: { path: "/_cluster/health", port: 9200 }
+    data: /usr/share/elasticsearch/data
+  - name: opensearch
+    title: "OpenSearch"
+    description: { en: "Search and analytics engine", es: "Motor de búsqueda y analítica" }
+    license: "Apache-2.0"
+    siteUrl: https://opensearch.org
+    repositoryUrl: https://github.com/opensearch-project/OpenSearch
+    tags: [logs]
+    protocols: [http]
+    ports: { 9200: { name: http, protocol: http }, 9300: { name: transport, protocol: tcp } }
+    health: { path: "/_cluster/health", port: 9200 }
+    data: /usr/share/opensearch/data
+  - name: solr
+    title: "Solr"
+    description: { en: "Search server over Lucene", es: "Servidor de búsqueda sobre Lucene" }
+    license: "Apache-2.0"
+    siteUrl: https://solr.apache.org
+    repositoryUrl: https://github.com/apache/solr
+    protocols: [http]
+    ports: { 8983: { name: http, protocol: http } }
+    health: { path: "/solr/admin/info/system", port: 8983 }
+    data: /var/solr
+  - name: meilisearch
+    title: "Meilisearch"
+    description: { en: "Search as you type", es: "Búsqueda mientras se escribe" }
+    license: "MIT / BUSL-1.1"
+    siteUrl: https://www.meilisearch.com
+    repositoryUrl: https://github.com/meilisearch/meilisearch
+    protocols: [http]
+    ports: { 7700: { name: http, protocol: http } }
+    health: { path: "/health", port: 7700 }
+    data: /meili_data
+  - name: typesense
+    title: "Typesense"
+    description: { en: "Search tolerant to typos", es: "Búsqueda tolerante a errores" }
+    license: "GPL-3.0"
+    siteUrl: https://typesense.org
+    repositoryUrl: https://github.com/typesense/typesense
+    protocols: [http]
+    ports: { 8108: { name: http, protocol: http } }
+    health: { path: "/health", port: 8108 }
+    data: /data
+  - name: qdrant
+    title: "Qdrant"
+    description: { en: "Vector database", es: "Base de datos vectorial" }
+    license: "Apache-2.0"
+    siteUrl: https://qdrant.tech
+    repositoryUrl: https://github.com/qdrant/qdrant
+    tags: [vectors]
+    protocols: [http, grpc]
+    ports: { 6333: { name: http, protocol: http }, 6334: { name: grpc, protocol: grpc } }
+    health: { path: "/healthz", port: 6333 }
+    data: /qdrant/storage
+  - name: weaviate
+    title: "Weaviate"
+    description: { en: "Vector database", es: "Base de datos vectorial" }
+    license: "BSD-3-Clause"
+    siteUrl: https://weaviate.io
+    repositoryUrl: https://github.com/weaviate/weaviate
+    tags: [vectors]
+    protocols: [http, grpc]
+    ports: { 8080: { name: http, protocol: http }, 50051: { name: grpc, protocol: grpc } }
+    health: { path: "/v1/.well-known/ready", port: 8080 }
+    data: /var/lib/weaviate
+  - name: milvus
+    title: "Milvus"
+    description: { en: "Vector database", es: "Base de datos vectorial" }
+    license: "Apache-2.0"
+    siteUrl: https://milvus.io
+    repositoryUrl: https://github.com/milvus-io/milvus
+    tags: [vectors]
+    protocols: [grpc, http]
+    ports: { 19530: { name: grpc, protocol: grpc }, 9091: { name: metrics, protocol: http } }
+    health: { path: "/healthz", port: 9091 }
+    data: /var/lib/milvus
+  - name: chroma
+    title: "Chroma"
+    description: { en: "Vector database for AI applications", es: "Base vectorial para aplicaciones de IA" }
+    license: "Apache-2.0"
+    siteUrl: https://www.trychroma.com
+    repositoryUrl: https://github.com/chroma-core/chroma
+    tags: [vectors]
+    protocols: [http]
+    ports: { 8000: { name: http, protocol: http } }

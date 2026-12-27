@@ -1,0 +1,45 @@
+# Known services: iot. Their ports and paths are the ones of the official image, by default.
+category: iot
+title: { en: "IoT", es: "IoT" }
+services:
+  - name: mosquitto
+    title: "Mosquitto"
+    description: { en: "MQTT broker", es: "Broker MQTT" }
+    license: "EPL-2.0 / EDL-1.0"
+    siteUrl: https://mosquitto.org
+    repositoryUrl: https://github.com/eclipse-mosquitto/mosquitto
+    tags: [mqtt]
+    protocols: [mqtt, websocket]
+    ports: { 1883: { name: mqtt, protocol: tcp }, 9001: { name: websocket, protocol: http } }
+    data: /mosquitto/data
+  - name: emqx
+    title: "EMQX"
+    description: { en: "Distributed MQTT broker", es: "Broker MQTT distribuido" }
+    license: "BUSL-1.1"
+    siteUrl: https://www.emqx.com
+    repositoryUrl: https://github.com/emqx/emqx
+    tags: [mqtt]
+    protocols: [mqtt, websocket, http]
+    ports: { 1883: { name: mqtt, protocol: tcp }, 8083: { name: websocket, protocol: http }, 18083: { name: dashboard, protocol: http } }
+    health: { path: "/status", port: 18083 }
+    data: /opt/emqx/data
+  - name: home-assistant
+    title: "Home Assistant"
+    description: { en: "Home automation", es: "Automatización del hogar" }
+    license: "Apache-2.0"
+    siteUrl: https://www.home-assistant.io
+    repositoryUrl: https://github.com/home-assistant/core
+    tags: [home]
+    protocols: [http, websocket]
+    ports: { 8123: { name: http, protocol: http } }
+    data: /config
+  - name: thingsboard
+    title: "ThingsBoard"
+    description: { en: "Devices and their telemetry", es: "Dispositivos y su telemetría" }
+    license: "Apache-2.0"
+    siteUrl: https://thingsboard.io
+    repositoryUrl: https://github.com/thingsboard/thingsboard
+    tags: [devices]
+    protocols: [http, mqtt, coap]
+    ports: { 8080: { name: http, protocol: http }, 1883: { name: mqtt, protocol: tcp }, 5683: { name: coap, protocol: udp } }
+    data: /data

@@ -1,0 +1,104 @@
+# Known services: identity and access. Their ports and paths are the ones of the official image, by default.
+category: identity
+title: { en: "Identity and access", es: "Identidad y acceso" }
+services:
+  - name: keycloak
+    title: "Keycloak"
+    description: { en: "Identity and access management", es: "Gestión de identidad y acceso" }
+    license: "Apache-2.0"
+    siteUrl: https://www.keycloak.org
+    repositoryUrl: https://github.com/keycloak/keycloak
+    tags: [oidc, saml]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http }, 9000: { name: management, protocol: http } }
+    health: { path: "/health/ready", port: 9000 }
+  - name: authentik
+    title: "authentik"
+    description: { en: "Identity provider", es: "Proveedor de identidad" }
+    license: "MIT"
+    siteUrl: https://goauthentik.io
+    repositoryUrl: https://github.com/goauthentik/authentik
+    tags: [oidc, saml]
+    protocols: [http]
+    ports: { 9000: { name: http, protocol: http }, 9443: { name: https, protocol: https } }
+    health: { path: "/-/health/ready/", port: 9000 }
+  - name: authelia
+    title: "Authelia"
+    description: { en: "Single sign-on and second factor", es: "Inicio de sesión único y segundo factor" }
+    license: "Apache-2.0"
+    siteUrl: https://www.authelia.com
+    repositoryUrl: https://github.com/authelia/authelia
+    tags: [oidc]
+    protocols: [http]
+    ports: { 9091: { name: http, protocol: http } }
+    health: { path: "/api/health", port: 9091 }
+    data: /config
+  - name: dex
+    title: "Dex"
+    description: { en: "OpenID Connect over other providers", es: "OpenID Connect sobre otros proveedores" }
+    license: "Apache-2.0"
+    siteUrl: https://dexidp.io
+    repositoryUrl: https://github.com/dexidp/dex
+    tags: [oidc]
+    protocols: [http]
+    ports: { 5556: { name: http, protocol: http }, 5558: { name: telemetry, protocol: http } }
+    health: { path: "/healthz", port: 5558 }
+  - name: ory-hydra
+    title: "Ory Hydra"
+    description: { en: "OAuth 2 and OpenID Connect server", es: "Servidor OAuth 2 y OpenID Connect" }
+    license: "Apache-2.0"
+    siteUrl: https://www.ory.sh/hydra
+    repositoryUrl: https://github.com/ory/hydra
+    tags: [oidc]
+    protocols: [http]
+    ports: { 4444: { name: public, protocol: http }, 4445: { name: admin, protocol: http } }
+    health: { path: "/health/ready", port: 4445 }
+  - name: ory-kratos
+    title: "Ory Kratos"
+    description: { en: "Users and their sessions", es: "Usuarios y sus sesiones" }
+    license: "Apache-2.0"
+    siteUrl: https://www.ory.sh/kratos
+    repositoryUrl: https://github.com/ory/kratos
+    tags: [users]
+    protocols: [http]
+    ports: { 4433: { name: public, protocol: http }, 4434: { name: admin, protocol: http } }
+    health: { path: "/health/ready", port: 4434 }
+  - name: zitadel
+    title: "ZITADEL"
+    description: { en: "Identity and access management", es: "Gestión de identidad y acceso" }
+    license: "AGPL-3.0"
+    siteUrl: https://zitadel.com
+    repositoryUrl: https://github.com/zitadel/zitadel
+    tags: [oidc, saml]
+    protocols: [http, grpc]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/debug/healthz", port: 8080 }
+  - name: openfga
+    title: "OpenFGA"
+    description: { en: "Authorization by relations", es: "Autorización por relaciones" }
+    license: "Apache-2.0"
+    siteUrl: https://openfga.dev
+    repositoryUrl: https://github.com/openfga/openfga
+    tags: [authorization]
+    protocols: [http, grpc]
+    ports: { 8080: { name: http, protocol: http }, 8081: { name: grpc, protocol: grpc } }
+    health: { path: "/healthz", port: 8080 }
+  - name: openldap
+    title: "OpenLDAP"
+    description: { en: "Directory server", es: "Servidor de directorio" }
+    license: "OLDAP-2.8"
+    siteUrl: https://www.openldap.org
+    repositoryUrl: https://git.openldap.org/openldap/openldap
+    tags: [ldap]
+    protocols: [ldap]
+    ports: { 389: { name: ldap, protocol: tcp }, 636: { name: ldaps, protocol: tcp } }
+  - name: oauth2-proxy
+    title: "OAuth2 Proxy"
+    description: { en: "Asks for a login in front of a service", es: "Pide iniciar sesión delante de un servicio" }
+    license: "MIT"
+    siteUrl: https://oauth2-proxy.github.io/oauth2-proxy/
+    repositoryUrl: https://github.com/oauth2-proxy/oauth2-proxy
+    tags: [oidc, proxy]
+    protocols: [http]
+    ports: { 4180: { name: http, protocol: http } }
+    health: { path: "/ping", port: 4180 }

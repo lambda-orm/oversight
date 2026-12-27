@@ -1,0 +1,99 @@
+# Known services: platform and discovery. Their ports and paths are the ones of the official image, by default.
+category: platform
+title: { en: "Platform and discovery", es: "Plataforma y descubrimiento" }
+services:
+  - name: consul
+    title: "Consul"
+    description: { en: "Discovery of services", es: "Descubrimiento de servicios" }
+    license: "BUSL-1.1"
+    siteUrl: https://www.consul.io
+    repositoryUrl: https://github.com/hashicorp/consul
+    tags: [discovery]
+    protocols: [http, dns]
+    ports: { 8500: { name: http, protocol: http }, 8600: { name: dns, protocol: udp } }
+    health: { path: "/v1/status/leader", port: 8500 }
+    data: /consul/data
+  - name: etcd
+    title: "etcd"
+    description: { en: "Consistent key-value store", es: "Almacén clave-valor consistente" }
+    license: "Apache-2.0"
+    siteUrl: https://etcd.io
+    repositoryUrl: https://github.com/etcd-io/etcd
+    tags: [key-value, coordination]
+    protocols: [grpc, http]
+    ports: { 2379: { name: client, protocol: grpc }, 2380: { name: peer, protocol: tcp } }
+    health: { path: "/health", port: 2379 }
+    data: /etcd-data
+  - name: nomad
+    title: "Nomad"
+    description: { en: "Orchestrator of workloads", es: "Orquestador de cargas de trabajo" }
+    license: "BUSL-1.1"
+    siteUrl: https://www.nomadproject.io
+    repositoryUrl: https://github.com/hashicorp/nomad
+    tags: [orchestration]
+    protocols: [http]
+    ports: { 4646: { name: http, protocol: http } }
+    health: { path: "/v1/agent/health", port: 4646 }
+    data: /nomad/data
+  - name: portainer
+    title: "Portainer"
+    description: { en: "Administration of containers", es: "Administración de contenedores" }
+    license: "Zlib"
+    siteUrl: https://www.portainer.io
+    repositoryUrl: https://github.com/portainer/portainer
+    tags: [containers]
+    protocols: [http]
+    ports: { 9443: { name: https, protocol: https }, 9000: { name: http, protocol: http } }
+    health: { path: "/api/system/status", port: 9000 }
+    data: /data
+  - name: coredns
+    title: "CoreDNS"
+    description: { en: "DNS server", es: "Servidor DNS" }
+    license: "Apache-2.0"
+    siteUrl: https://coredns.io
+    repositoryUrl: https://github.com/coredns/coredns
+    tags: [dns]
+    protocols: [dns]
+    ports: { 53: { name: dns, protocol: udp }, 8080: { name: health, protocol: http } }
+    health: { path: "/health", port: 8080 }
+  - name: pihole
+    title: "Pi-hole"
+    description: { en: "DNS that blocks advertising", es: "DNS que bloquea publicidad" }
+    license: "EUPL-1.2"
+    siteUrl: https://pi-hole.net
+    repositoryUrl: https://github.com/pi-hole/pi-hole
+    tags: [dns]
+    protocols: [dns, http]
+    ports: { 53: { name: dns, protocol: udp }, 80: { name: http, protocol: http } }
+    data: /etc/pihole
+  - name: adguard-home
+    title: "AdGuard Home"
+    description: { en: "DNS that blocks advertising", es: "DNS que bloquea publicidad" }
+    license: "GPL-3.0"
+    siteUrl: https://adguard.com/adguard-home/overview.html
+    repositoryUrl: https://github.com/AdguardTeam/AdGuardHome
+    tags: [dns]
+    protocols: [dns, http]
+    ports: { 53: { name: dns, protocol: udp }, 3000: { name: http, protocol: http } }
+    data: /opt/adguardhome/work
+  - name: wireguard
+    title: "WireGuard"
+    description: { en: "Virtual private network", es: "Red privada virtual" }
+    license: "GPL-2.0"
+    siteUrl: https://www.wireguard.com
+    repositoryUrl: https://git.zx2c4.com/wireguard-linux/
+    tags: [vpn]
+    protocols: [wireguard]
+    ports: { 51820: { name: wireguard, protocol: udp } }
+    data: /config
+  - name: headscale
+    title: "Headscale"
+    description: { en: "Control server of Tailscale", es: "Servidor de control de Tailscale" }
+    license: "BSD-3-Clause"
+    siteUrl: https://headscale.net
+    repositoryUrl: https://github.com/juanfont/headscale
+    tags: [vpn]
+    protocols: [http, grpc]
+    ports: { 8080: { name: http, protocol: http }, 50443: { name: grpc, protocol: grpc } }
+    health: { path: "/health", port: 8080 }
+    data: /var/lib/headscale

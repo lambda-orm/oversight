@@ -1,0 +1,130 @@
+# Known services: development and delivery. Their ports and paths are the ones of the official image, by default.
+category: devops
+title: { en: "Development and delivery", es: "Desarrollo y entrega" }
+services:
+  - name: gitea
+    title: "Gitea"
+    description: { en: "Git repositories", es: "Repositorios git" }
+    license: "MIT"
+    siteUrl: https://about.gitea.com
+    repositoryUrl: https://github.com/go-gitea/gitea
+    tags: [git]
+    protocols: [http, ssh]
+    ports: { 3000: { name: http, protocol: http }, 22: { name: ssh, protocol: tcp } }
+    health: { path: "/api/healthz", port: 3000 }
+    data: /data
+  - name: forgejo
+    title: "Forgejo"
+    description: { en: "Git repositories", es: "Repositorios git" }
+    license: "GPL-3.0"
+    siteUrl: https://forgejo.org
+    repositoryUrl: https://codeberg.org/forgejo/forgejo
+    tags: [git]
+    protocols: [http, ssh]
+    ports: { 3000: { name: http, protocol: http }, 22: { name: ssh, protocol: tcp } }
+    health: { path: "/api/healthz", port: 3000 }
+    data: /data
+  - name: gitlab
+    title: "GitLab"
+    description: { en: "Repositories, issues and pipelines", es: "Repositorios, incidencias y pipelines" }
+    license: "MIT / GitLab EE"
+    siteUrl: https://about.gitlab.com
+    repositoryUrl: https://gitlab.com/gitlab-org/gitlab
+    tags: [git, ci]
+    protocols: [http, ssh]
+    ports: { 80: { name: http, protocol: http }, 443: { name: https, protocol: https }, 22: { name: ssh, protocol: tcp } }
+    health: { path: "/-/health", port: 80 }
+    data: /var/opt/gitlab
+  - name: jenkins
+    title: "Jenkins"
+    description: { en: "Continuous integration", es: "Integración continua" }
+    license: "MIT"
+    siteUrl: https://www.jenkins.io
+    repositoryUrl: https://github.com/jenkinsci/jenkins
+    tags: [ci]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http }, 50000: { name: agents, protocol: tcp } }
+    health: { path: "/login", port: 8080 }
+    data: /var/jenkins_home
+  - name: woodpecker
+    title: "Woodpecker CI"
+    description: { en: "Continuous integration", es: "Integración continua" }
+    license: "Apache-2.0"
+    siteUrl: https://woodpecker-ci.org
+    repositoryUrl: https://github.com/woodpecker-ci/woodpecker
+    tags: [ci]
+    protocols: [http, grpc]
+    ports: { 8000: { name: http, protocol: http }, 9000: { name: grpc, protocol: grpc } }
+    health: { path: "/healthz", port: 8000 }
+  - name: argocd
+    title: "Argo CD"
+    description: { en: "Delivery to Kubernetes from git", es: "Entrega a Kubernetes desde git" }
+    license: "Apache-2.0"
+    siteUrl: https://argo-cd.readthedocs.io
+    repositoryUrl: https://github.com/argoproj/argo-cd
+    tags: [gitops]
+    protocols: [http, grpc]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/healthz", port: 8080 }
+  - name: harbor
+    title: "Harbor"
+    description: { en: "Registry of images with scans", es: "Registro de imágenes con análisis" }
+    license: "Apache-2.0"
+    siteUrl: https://goharbor.io
+    repositoryUrl: https://github.com/goharbor/harbor
+    tags: [images]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/api/v2.0/ping", port: 8080 }
+  - name: nexus
+    title: "Nexus Repository"
+    description: { en: "Repository of packages", es: "Repositorio de paquetes" }
+    license: "EPL-1.0 / Commercial"
+    siteUrl: https://www.sonatype.com/products/sonatype-nexus-repository
+    tags: [packages]
+    protocols: [http]
+    ports: { 8081: { name: http, protocol: http } }
+    health: { path: "/service/rest/v1/status", port: 8081 }
+    data: /nexus-data
+  - name: sonarqube
+    title: "SonarQube"
+    description: { en: "Analysis of code", es: "Análisis de código" }
+    license: "LGPL-3.0 / SSAL-1.0"
+    siteUrl: https://www.sonarsource.com/products/sonarqube/
+    repositoryUrl: https://github.com/SonarSource/sonarqube
+    tags: [quality]
+    protocols: [http]
+    ports: { 9000: { name: http, protocol: http } }
+    health: { path: "/api/system/status", port: 9000 }
+    data: /opt/sonarqube/data
+  - name: dependency-track
+    title: "Dependency-Track"
+    description: { en: "Vulnerabilities of the components", es: "Vulnerabilidades de los componentes" }
+    license: "Apache-2.0"
+    siteUrl: https://dependencytrack.org
+    repositoryUrl: https://github.com/DependencyTrack/dependency-track
+    tags: [security]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/health", port: 8080 }
+    data: /data
+  - name: unleash
+    title: "Unleash"
+    description: { en: "Feature flags", es: "Activación de funciones" }
+    license: "AGPL-3.0"
+    siteUrl: https://www.getunleash.io
+    repositoryUrl: https://github.com/Unleash/unleash
+    tags: [flags]
+    protocols: [http]
+    ports: { 4242: { name: http, protocol: http } }
+    health: { path: "/health", port: 4242 }
+  - name: mailpit
+    title: "Mailpit"
+    description: { en: "Mail server for tests", es: "Servidor de correo para pruebas" }
+    license: "MIT"
+    siteUrl: https://mailpit.axllent.org
+    repositoryUrl: https://github.com/axllent/mailpit
+    tags: [mail, tests]
+    protocols: [http, smtp]
+    ports: { 8025: { name: http, protocol: http }, 1025: { name: smtp, protocol: tcp } }
+    health: { path: "/livez", port: 8025 }

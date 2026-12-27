@@ -1,0 +1,40 @@
+# Known services: λorm. Their ports and paths are the ones of the official image, by default.
+category: lambdaorm
+title: { en: "λORM", es: "λORM" }
+services:
+  - name: data-gateway
+    title: "λORM Data Gateway"
+    description: { en: "Queries over the data by REST and WebSocket", es: "Consultas sobre los datos por REST y WebSocket" }
+    license: "Elastic-2.0"
+    siteUrl: https://lambda-orm.github.io/wiki/
+    repositoryUrl: https://github.com/lambda-orm/data-gateway
+    tags: [api, data]
+    protocols: [http, sse, websocket]
+    ports: { 9291: { name: http, protocol: http }, 9292: { name: management, protocol: http }, 9293: { name: websocket, protocol: http } }
+    data: /workspace
+  - name: data-gateway-ide
+    title: "λORM Data Gateway IDE"
+    description: { en: "The IDE of the Data Gateway", es: "El IDE del Data Gateway" }
+    license: "Elastic-2.0"
+    siteUrl: https://lambda-orm.github.io/wiki/
+    repositoryUrl: https://github.com/lambda-orm/data-gateway
+    tags: [ide]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+  - name: oversight
+    title: "oversight"
+    description: { en: "State of the services and their control", es: "Estado de los servicios y su control" }
+    license: "Elastic-2.0"
+    repositoryUrl: https://github.com/lambda-orm/oversight
+    tags: [supervision]
+    protocols: [http, mcp]
+    ports: { 9480: { name: http, protocol: http } }
+    health: { path: "/health/ready", port: 9480 }
+  - name: oversight-ide
+    title: "oversight IDE"
+    description: { en: "The IDE of oversight", es: "El IDE de oversight" }
+    license: "Elastic-2.0"
+    repositoryUrl: https://github.com/lambda-orm/oversight
+    tags: [supervision, ide]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }

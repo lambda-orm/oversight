@@ -1,0 +1,81 @@
+# Known services: automation and workflows. Their ports and paths are the ones of the official image, by default.
+category: automation
+title: { en: "Automation and workflows", es: "Automatización y flujos" }
+services:
+  - name: n8n
+    title: "n8n"
+    description: { en: "Automation of tasks between services", es: "Automatización de tareas entre servicios" }
+    license: "Sustainable Use License"
+    siteUrl: https://n8n.io
+    repositoryUrl: https://github.com/n8n-io/n8n
+    tags: [workflows]
+    protocols: [http]
+    ports: { 5678: { name: http, protocol: http } }
+    health: { path: "/healthz", port: 5678 }
+    data: /home/node/.n8n
+  - name: airflow
+    title: "Airflow"
+    description: { en: "Scheduled pipelines of data", es: "Procesos de datos programados" }
+    license: "Apache-2.0"
+    siteUrl: https://airflow.apache.org
+    repositoryUrl: https://github.com/apache/airflow
+    tags: [workflows, data]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+  - name: temporal
+    title: "Temporal"
+    description: { en: "Durable workflows", es: "Flujos de trabajo durables" }
+    license: "MIT"
+    siteUrl: https://temporal.io
+    repositoryUrl: https://github.com/temporalio/temporal
+    tags: [workflows]
+    protocols: [grpc]
+    ports: { 7233: { name: grpc, protocol: grpc } }
+  - name: kestra
+    title: "Kestra"
+    description: { en: "Orchestration of tasks", es: "Orquestación de tareas" }
+    license: "Apache-2.0"
+    siteUrl: https://kestra.io
+    repositoryUrl: https://github.com/kestra-io/kestra
+    tags: [workflows]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http }, 8081: { name: management, protocol: http } }
+    health: { path: "/health", port: 8081 }
+  - name: windmill
+    title: "Windmill"
+    description: { en: "Scripts as flows and applications", es: "Scripts como flujos y aplicaciones" }
+    license: "AGPL-3.0"
+    siteUrl: https://www.windmill.dev
+    repositoryUrl: https://github.com/windmill-labs/windmill
+    tags: [workflows]
+    protocols: [http]
+    ports: { 8000: { name: http, protocol: http } }
+    health: { path: "/api/version", port: 8000 }
+  - name: nifi
+    title: "NiFi"
+    description: { en: "Flows of data", es: "Flujos de datos" }
+    license: "Apache-2.0"
+    siteUrl: https://nifi.apache.org
+    repositoryUrl: https://github.com/apache/nifi
+    tags: [workflows, data]
+    protocols: [http]
+    ports: { 8443: { name: https, protocol: https } }
+  - name: node-red
+    title: "Node-RED"
+    description: { en: "Flows of events", es: "Flujos de eventos" }
+    license: "Apache-2.0"
+    siteUrl: https://nodered.org
+    repositoryUrl: https://github.com/node-red/node-red
+    tags: [workflows, iot]
+    protocols: [http, websocket]
+    ports: { 1880: { name: http, protocol: http } }
+    data: /data
+  - name: flowable
+    title: "Flowable"
+    description: { en: "Engine of BPMN processes", es: "Motor de procesos BPMN" }
+    license: "Apache-2.0"
+    siteUrl: https://www.flowable.com/open-source
+    repositoryUrl: https://github.com/flowable/flowable-engine
+    tags: [bpmn]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }

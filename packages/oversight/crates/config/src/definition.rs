@@ -56,9 +56,23 @@ pub struct SourceDoc {
     /// The file it is all in (`{ name: …, file: … }`), there or not.
     pub file: Option<PathBuf>,
 }
+/// A file of the definition, as it is.
+#[derive(Clone, Debug)]
+pub struct DefinitionFile {
+    pub path: PathBuf,
+    /// It comes with oversight: it isn't of this scenario.
+    pub shared: bool,
+    pub text: String,
+    pub doc: Value,
+}
+
 /// What isn't in the merged document: the order in which things were declared, and which form was used.
 #[derive(Default)]
 pub struct Notes {
+    /// The files, the first one that was asked for, and then what it includes.
+    pub files: Vec<DefinitionFile>,
+    /// Where what comes with oversight is.
+    pub fragments: Vec<PathBuf>,
     pub views: Vec<String>,
     domain: bool,
     infrastructure: bool,

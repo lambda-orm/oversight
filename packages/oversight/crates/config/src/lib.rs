@@ -3,9 +3,12 @@
 //! and the domain's catalog built from it. Only files are read.
 mod definition;
 mod doc;
+mod emit;
 mod interp;
+pub mod items;
 mod merge;
 mod places;
+mod rewrite;
 mod summary;
 mod view;
 mod yaml;
@@ -23,9 +26,13 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-pub use definition::{DEFAULT as DEFAULT_STAGE, SourceDoc, StageInfo, literal_secret, services_of};
+pub use definition::{
+    DEFAULT as DEFAULT_STAGE, DefinitionFile, SourceDoc, StageInfo, literal_secret, services_of,
+};
+pub use emit::{emit_map, emit_yaml};
 pub use interp::{expand, fill, known_placeholder, placeholders};
 pub use places::{NetworkInfo, VolumeInfo};
+pub use rewrite::{document, rewrite};
 pub use summary::{Definition, SignalInfo, SourceInfo};
 pub use view::{ViewSource, parse_view, read_view, role_name, valid_name as valid_view_name};
 pub use yaml::parse as parse_yaml;
@@ -296,6 +303,33 @@ pub fn stages(path: &Path, options: &Options) -> Result<Vec<StageInfo>, Failed> 
     }
 }
 
+/// The files of a definition, the first one `path`: what each one has, before they are joined.
+pub fn files(path: &Path, options: &Options) -> Result<Vec<DefinitionFile>, Failed> {
+    let mut p = Problems::default();
+    match read_all(path, options, &mut p) {
+        Some((_, _, notes)) => Ok(notes.files),
+        None => Err(p.into_failed()),
+    }
+}
+
+/// What the files of a definition have now, in a number: it is another one when any of them changes. None, if they can't be read.
+pub fn fingerprint(path: &Path, options: &Options) -> Option<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for f in files(path, options).ok()? {
+        f.text.hash(&mut h);
+        for section in ["sources", "views"] {
+            for (_, v) in items::items(&f.doc, section) {
+                if let Some(own) = v.get("file").and_then(Value::as_str) {
+                    let own = f.path.parent().unwrap_or(Path::new(".")).join(own);
+                    std::fs::read(own).ok().hash(&mut h);
+                }
+            }
+        }
+    }
+    Some(h.finish())
+}
+
 type Merged = (Value, BTreeMap<String, String>, definition::Notes);
 
 /// A file with all it includes, merged.
@@ -315,6 +349,7 @@ fn read_all(path: &Path, options: &Options, p: &mut Problems) -> Option<Merged> 
     }
     let mut seen = Vec::new();
     let mut notes = definition::Notes::default();
+    notes.fragments.clone_from(&options.fragment_dirs);
     read(
         path,
         &dirs,
@@ -435,6 +470,15 @@ fn read(
         Err(e) => return p.error("", format!("{shown}: {e}")),
     };
     seen.push(canonical);
+    if !notes.files.iter().any(|f| f.path == path) {
+        notes.files.push(DefinitionFile {
+            path: path.to_owned(),
+            // the first one is always of the scenario
+            shared: seen.len() > 1 && notes.fragments.iter().any(|d| path.starts_with(d)),
+            text,
+            doc: doc.clone(),
+        });
+    }
     let includes: Vec<String> = match doc.get("include") {
         None | Some(Value::Null) => vec![],
         Some(Value::Array(a)) => a

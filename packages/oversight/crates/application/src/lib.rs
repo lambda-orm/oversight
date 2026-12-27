@@ -3,7 +3,9 @@
 //! reconciliation, hosts. No transport, no adapter: those plug in.
 pub mod alerts;
 pub mod desired;
+mod editing;
 pub mod error;
+mod known;
 pub mod layouts;
 mod links;
 pub mod oversight;
@@ -16,10 +18,10 @@ pub mod views;
 
 pub use alerts::{Alert, Alerts, Level};
 pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
+pub use editing::{Change, Definitions, asked_value, converted};
 pub use error::{AppError, AppResult};
-pub use layouts::{
-    FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore, emit_yaml,
-};
+pub use known::{Known, KnownCategory, KnownFilter, KnownPage, KnownService, KnownServices};
+pub use layouts::{FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore};
 pub use links::{Link, Signal, Store};
 pub use oversight::{
     Action, AllStats, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,

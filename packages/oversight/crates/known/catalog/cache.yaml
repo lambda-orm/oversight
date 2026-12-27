@@ -1,0 +1,62 @@
+# Known services: cache. Their ports and paths are the ones of the official image, by default.
+category: cache
+title: { en: "Cache", es: "Caché" }
+services:
+  - name: redis
+    title: "Redis"
+    description: { en: "In-memory key-value store", es: "Almacén clave-valor en memoria" }
+    license: "AGPL-3.0 / RSALv2 / SSPL-1.0"
+    siteUrl: https://redis.io
+    repositoryUrl: https://github.com/redis/redis
+    tags: [key-value]
+    protocols: [redis]
+    ports: { 6379: { name: redis, protocol: tcp } }
+    data: /data
+  - name: valkey
+    title: "Valkey"
+    description: { en: "In-memory key-value store compatible with Redis", es: "Almacén clave-valor en memoria compatible con Redis" }
+    license: "BSD-3-Clause"
+    siteUrl: https://valkey.io
+    repositoryUrl: https://github.com/valkey-io/valkey
+    tags: [key-value]
+    protocols: [redis]
+    ports: { 6379: { name: redis, protocol: tcp } }
+    data: /data
+  - name: keydb
+    title: "KeyDB"
+    description: { en: "Multithreaded fork of Redis", es: "Variante multihilo de Redis" }
+    license: "BSD-3-Clause"
+    siteUrl: https://docs.keydb.dev
+    repositoryUrl: https://github.com/Snapchat/KeyDB
+    tags: [key-value]
+    protocols: [redis]
+    ports: { 6379: { name: redis, protocol: tcp } }
+    data: /data
+  - name: dragonfly
+    title: "Dragonfly"
+    description: { en: "In-memory store compatible with Redis and Memcached", es: "Almacén en memoria compatible con Redis y Memcached" }
+    license: "BUSL-1.1"
+    siteUrl: https://www.dragonflydb.io
+    repositoryUrl: https://github.com/dragonflydb/dragonfly
+    tags: [key-value]
+    protocols: [redis]
+    ports: { 6379: { name: redis, protocol: tcp } }
+    data: /data
+  - name: memcached
+    title: "Memcached"
+    description: { en: "In-memory cache", es: "Caché en memoria" }
+    license: "BSD-3-Clause"
+    siteUrl: https://memcached.org
+    repositoryUrl: https://github.com/memcached/memcached
+    tags: [key-value]
+    protocols: [memcached]
+    ports: { 11211: { name: memcached, protocol: tcp } }
+  - name: varnish
+    title: "Varnish"
+    description: { en: "HTTP cache", es: "Caché HTTP" }
+    license: "BSD-2-Clause"
+    siteUrl: https://varnish-cache.org
+    repositoryUrl: https://github.com/varnishcache/varnish-cache
+    tags: [http]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http } }

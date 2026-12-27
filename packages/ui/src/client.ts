@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { Alerts, AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, Trace, Traces, TraceSummary, TopologyLayout, View, Whoami } from './types.ts'
+import type { Alerts, AllStats, Definition, Hosts, InstanceStats, KnownPage, KnownService, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, Thing, ThingChange, Things, ToolLink, Topology, Trace, Traces, TraceSummary, TopologyLayout, View, Whoami } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -93,6 +93,20 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 		testSource: (name: string, source: Source) => call<SourceTest>('POST', `/v1/config/sources/${segment(name)}/test`, undefined, source),
 		/** Saves it, and oversight supervises with it at once */
 		saveSource: (name: string, source: Source) => call<{ ok: boolean }>('PUT', `/v1/config/sources/${segment(name)}`, undefined, source),
+		/** What the YAML of the definition has, by section, and in which files: needs `admin` in every stage (oversight 0.10.0) */
+		things: (signal?: AbortSignal) => call<Things>('GET', '/v1/config/definition', signal),
+		/** What is written of one thing of it, in each file */
+		thing: (section: string, name: string, signal?: AbortSignal) => call<Thing>('GET', `/v1/config/definition/${segment(section)}/${segment(name)}`, signal),
+		/** Writes it, there or new, and oversight supervises with it at once */
+		saveThing: (section: string, name: string, change: ThingChange) => call<{ ok: boolean, file: string, warnings: string[] }>('PUT', `/v1/config/definition/${segment(section)}/${segment(name)}`, undefined, change),
+		/** Takes it out: of a file or, without it, of every one */
+		deleteThing: (section: string, name: string, file?: string) => call<{ ok: boolean, warnings: string[] }>('DELETE', `/v1/config/definition/${segment(section)}/${segment(name)}${query({ file })}`),
+		/** From a value to its YAML, or back: nothing is saved */
+		toYaml: (from: { yaml: string } | { value: unknown }) => call<{ yaml: string, value: Record<string, unknown> | string | null }>('POST', '/v1/config/yaml', undefined, from),
+		/** A page of the services people commonly run (oversight 0.10.0) */
+		knownServices: (options: { q?: string, category?: string, offset?: number, limit?: number } = {}, signal?: AbortSignal) => call<KnownPage>('GET', `/v1/known-services${query(options)}`, signal),
+		/** One of them, and what is written for it in the definition for a service called `as` */
+		knownService: (name: string, as?: string, signal?: AbortSignal) => call<{ service: KnownService, definition: Record<string, unknown> }>('GET', `/v1/known-services/${segment(name)}${query({ as })}`, signal),
 		/** A view's saved layout of the graph (null: none, laid out automatically) */
 		layout: (view: string, signal?: AbortSignal) =>
 			call<{ layout: TopologyLayout | null }>('GET', `/v1/layouts/${encodeURIComponent(view)}`, signal).then(r => r.layout),

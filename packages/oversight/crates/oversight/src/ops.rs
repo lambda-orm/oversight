@@ -26,7 +26,8 @@
 //! Permission `telemetry` (§6.3); the credentials are the scenario's `auth`, as for `serve`.
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter, Views};
 use oversight_telemetry_lambdaorm::{
@@ -79,6 +80,9 @@ pub struct Ops {
     pub telemetry: Telemetry,
     auth: Auth,
 }
+
+/// How often the definition is looked at, at most.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 impl Guarded for Ops {
     fn auth(&self) -> &Auth {
@@ -153,12 +157,13 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(m) => m,
         Err(e) => return usage(&e),
     };
-    let stages = match Stages::load(&config, |stage| build(&config, Some(&stage.name))) {
-        Ok(stages) => stages,
+    let served = match Served::open(&config) {
+        Ok(served) => served,
         Err(errors) => return super::failed(&errors),
     };
     eprintln!("oversight ops: {} on http://{listen}", config.display());
     listen_on(&listen, move |method, url, authorization, body| {
+        let stages = served.now();
         let (stage, url) = stages::split(url);
         let path = url.split('?').next().unwrap_or(url);
         if path == "/v1/stages" && *method == tiny_http::Method::Get {
@@ -177,6 +182,62 @@ pub fn run(args: &[String]) -> ExitCode {
         }
         route(&ops.telemetry, &ops.auth, method, url, authorization)
     })
+}
+
+/// The stages as the definition says now. The daemon saves it, or somebody by hand: this process looks whether it is another one when
+/// it is asked for something, and goes on with it.
+struct Served {
+    config: PathBuf,
+    stages: RwLock<Arc<Stages<Ops>>>,
+    /// When it was looked at, and what it was.
+    seen: Mutex<(Instant, Option<u64>)>,
+}
+
+impl Served {
+    fn open(config: &std::path::Path) -> Result<Self, Vec<String>> {
+        Ok(Self {
+            stages: RwLock::new(Arc::new(Self::load(config)?)),
+            seen: Mutex::new((Instant::now(), Self::print(config))),
+            config: config.to_owned(),
+        })
+    }
+
+    fn load(config: &std::path::Path) -> Result<Stages<Ops>, Vec<String>> {
+        Stages::load(config, |stage| build(config, Some(&stage.name)))
+    }
+
+    fn print(config: &std::path::Path) -> Option<u64> {
+        oversight_config::fingerprint(config, &super::options())
+    }
+
+    fn now(&self) -> Arc<Stages<Ops>> {
+        // one looks; the others go on with what there is
+        if let Ok(mut seen) = self.seen.try_lock()
+            && seen.0.elapsed() >= LOOK_EVERY
+        {
+            self.look(&mut seen);
+        }
+        Arc::clone(&self.stages.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn look(&self, seen: &mut (Instant, Option<u64>)) {
+        let print = Self::print(&self.config);
+        // one that is being written can't be read: it is looked at again
+        if print.is_some() && print != seen.1 {
+            seen.1 = print;
+            match Self::load(&self.config) {
+                Ok(new) => {
+                    eprintln!("oversight ops: the definition has changed: read again");
+                    *self.stages.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(new);
+                }
+                Err(errors) => eprintln!(
+                    "error: the definition has changed and can't be loaded, the one before stays: {}",
+                    errors.join("; ")
+                ),
+            }
+        }
+        seen.0 = Instant::now();
+    }
 }
 
 /// `services=a,b`.
@@ -348,6 +409,38 @@ mod tests {
         for adapter in registry().adapters() {
             assert!(crate::TELEMETRY.contains(&adapter), "{adapter}");
         }
+    }
+
+    #[test]
+    fn it_goes_on_with_the_definition_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("main.yaml");
+        let of = |service: &str| {
+            format!(
+                "version: 1\ninstance: {{ name: t, site: main }}\ndomain: {{ services: [{service}] }}\ninfrastructure: {{ sources: [{{ name: here, adapter: fake }}] }}\n"
+            )
+        };
+        std::fs::write(&file, of("web")).unwrap();
+        let served = Served::open(&file).unwrap();
+        let has = |service: &str| {
+            served.look(&mut served.seen.lock().unwrap());
+            let ops = served.now().get(None).ok().unwrap();
+            ops.telemetry
+                .catalog()
+                .services
+                .values()
+                .any(|s| s.id.name == service)
+        };
+        assert!(has("web") && !has("db"));
+        std::fs::write(&file, of("db")).unwrap();
+        assert!(has("db"));
+        // one that is wrong leaves the one there was
+        std::fs::write(&file, "version: [").unwrap();
+        assert!(has("db"));
+        std::fs::write(&file, of("{ name: x, colour: red }")).unwrap();
+        assert!(has("db"));
+        std::fs::write(&file, of("web")).unwrap();
+        assert!(has("web"));
     }
 
     #[test]

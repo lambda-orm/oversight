@@ -58,7 +58,7 @@ export class SourcePage extends LitElement {
 		small { margin-top: 3px; }
 		code { font: 12px ui-monospace, monospace; }
 		button { padding: 6px 14px; font: inherit; color: var(--ov-fg); background: var(--ov-bg); border: 1px solid var(--ov-border); border-radius: 6px; cursor: pointer; }
-		button.primary { color: #fff; background: var(--ov-accent); border-color: var(--ov-accent); }
+		button.primary { color: var(--ov-on-accent, #fff); background: var(--ov-accent); border-color: var(--ov-accent); }
 		button:disabled { opacity: .5; cursor: default; }
 		:focus-visible { outline: 2px solid var(--ov-accent); outline-offset: -1px; }
 		.actions { display: flex; align-items: center; gap: 8px; margin: 18px 0 14px; }

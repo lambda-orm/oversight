@@ -155,13 +155,18 @@ export class OvTopology extends LitElement {
 		.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
 	`
 
+	/** The colors are written in the drawing: with another theme in the page (its class, style or data-theme), they are taken again */
+	private readonly themes = new MutationObserver(() => { this.tint(); this.paint() })
+
 	override connectedCallback () {
 		super.connectedCallback()
+		this.themes.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
 		this.load()
 	}
 
 	override disconnectedCallback () {
 		super.disconnectedCallback()
+		this.themes.disconnect()
 		clearTimeout(this.timer)
 		this.teardown()
 	}
