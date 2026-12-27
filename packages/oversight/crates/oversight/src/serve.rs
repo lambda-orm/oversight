@@ -39,7 +39,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Caller, Layouts, Look, Oversight, SourceAdmin, Views};
+use oversight_application::{
+    AppError, Caller, Known, KnownFilter, Layouts, Look, Oversight, SourceAdmin, Views,
+};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -164,6 +166,11 @@ pub fn answered(
     } else if url.starts_with("/v1/config/") {
         let admin = live.stages().admin(authorization);
         config_route(live, app, admin, method, url, authorization, body)
+    } else if url.split('?').next().is_some_and(|p| {
+        p.strip_prefix("/v1/known-services")
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    }) {
+        known_route(live.known(), &app.auth, method, url, authorization)
     } else {
         let (o, views) = (&app.oversight, &app.views);
         route(o, views, &app.auth, method, url, authorization)
@@ -499,6 +506,58 @@ fn layout_route(
 
 /// `GET /v1/config/sources`, `GET|PUT /v1/config/sources/{name}` and `POST /v1/config/sources/{name}/test`: where the services run,
 /// read, saved and tried (`admin` in every stage).
+/// The known services: a page of them, or one with what is written for it in the scenario.
+fn known_route(
+    known: &Known,
+    auth: &Auth,
+    method: &tiny_http::Method,
+    url: &str,
+    authorization: Option<&str>,
+) -> (u16, Value) {
+    if *method != tiny_http::Method::Get {
+        return (405, json!({ "error": "only GET" }));
+    }
+    let caller = match auth.caller(authorization) {
+        Ok(c) => c,
+        Err(r) => return (r.0, json!({ "error": r.1 })),
+    };
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    let asked = |name: &str| param(query, name).map(plain).filter(|v| !v.is_empty());
+    let number = |name: &str| {
+        asked(name)
+            .map(|v| {
+                v.parse::<usize>()
+                    .map_err(|_| AppError::Invalid(format!("`{name}` isn't a number")))
+            })
+            .transpose()
+    };
+    let name = path
+        .trim_start_matches("/v1/known-services")
+        .trim_matches('/');
+    let result = if name.is_empty() {
+        number("offset").and_then(|offset| {
+            let filter = KnownFilter {
+                text: asked("q"),
+                category: asked("category"),
+                offset: offset.unwrap_or(0),
+                limit: number("limit")?,
+            };
+            known.list(&filter, &caller).and_then(|p| to_json(&p))
+        })
+    } else {
+        known.get(&decode(name), asked("as").as_deref(), &caller)
+    };
+    match result {
+        Ok(v) => (200, v),
+        Err(e) => (code(&e), json!({ "error": e.to_string() })),
+    }
+}
+
+/// A value of a query: as a form writes it, a `+` is a space.
+fn plain(value: &str) -> String {
+    decode(&value.replace('+', " "))
+}
+
 fn config_route(
     live: &Live,
     app: &App,
@@ -659,6 +718,31 @@ mod tests {
         let built = crate::assemble(&path, None, read_only, store).ok().unwrap();
         let (oversight, views) = (built.oversight, built.views);
         (oversight, views)
+    }
+
+    #[test]
+    fn the_known_services_are_told() {
+        let known = Known::new(Box::new(oversight_known::Embedded::open().unwrap()));
+        let auth = Auth::from(&Value::Null).unwrap();
+        let get = |url| known_route(&known, &auth, &tiny_http::Method::Get, url, None);
+        let (status, page) = get("/v1/known-services?q=time+series&limit=2");
+        assert_eq!(
+            (status, page["services"].as_array().unwrap().len()),
+            (200, 2)
+        );
+        assert!(page["total"].as_u64().unwrap() > 2);
+        let (status, one) = get("/v1/known-services/redis?as=sessions");
+        assert_eq!(
+            (status, &one["definition"]["name"]),
+            (200, &json!("sessions"))
+        );
+        assert_eq!(get("/v1/known-services/nope").0, 404);
+        assert_eq!(get("/v1/known-services?limit=x").0, 400);
+        let post = tiny_http::Method::Post;
+        assert_eq!(
+            known_route(&known, &auth, &post, "/v1/known-services", None).0,
+            405
+        );
     }
 
     #[test]

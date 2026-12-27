@@ -1,0 +1,148 @@
+# Known services: applications. Their ports and paths are the ones of the official image, by default.
+category: applications
+title: { en: "Applications", es: "Aplicaciones" }
+services:
+  - name: wordpress
+    title: "WordPress"
+    description: { en: "Web sites and blogs", es: "Sitios web y blogs" }
+    license: "GPL-2.0"
+    siteUrl: https://wordpress.org
+    repositoryUrl: https://github.com/WordPress/WordPress
+    tags: [cms]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http } }
+    data: /var/www/html
+  - name: ghost
+    title: "Ghost"
+    description: { en: "Publications and newsletters", es: "Publicaciones y boletines" }
+    license: "MIT"
+    siteUrl: https://ghost.org
+    repositoryUrl: https://github.com/TryGhost/Ghost
+    tags: [cms]
+    protocols: [http]
+    ports: { 2368: { name: http, protocol: http } }
+    data: /var/lib/ghost/content
+  - name: directus
+    title: "Directus"
+    description: { en: "Content over a SQL database", es: "Contenido sobre una base SQL" }
+    license: "BUSL-1.1"
+    siteUrl: https://directus.io
+    repositoryUrl: https://github.com/directus/directus
+    tags: [cms]
+    protocols: [http]
+    ports: { 8055: { name: http, protocol: http } }
+    health: { path: "/server/ping", port: 8055 }
+    data: /directus/uploads
+  - name: odoo
+    title: "Odoo"
+    description: { en: "ERP and CRM", es: "ERP y CRM" }
+    license: "LGPL-3.0"
+    siteUrl: https://www.odoo.com
+    repositoryUrl: https://github.com/odoo/odoo
+    tags: [erp]
+    protocols: [http]
+    ports: { 8069: { name: http, protocol: http }, 8072: { name: live, protocol: http } }
+    health: { path: "/web/health", port: 8069 }
+    data: /var/lib/odoo
+  - name: mattermost
+    title: "Mattermost"
+    description: { en: "Messages of the team", es: "Mensajes del equipo" }
+    license: "MIT / AGPL-3.0"
+    siteUrl: https://mattermost.com
+    repositoryUrl: https://github.com/mattermost/mattermost
+    tags: [chat]
+    protocols: [http, websocket]
+    ports: { 8065: { name: http, protocol: http } }
+    health: { path: "/api/v4/system/ping", port: 8065 }
+    data: /mattermost/data
+  - name: chatwoot
+    title: "Chatwoot"
+    description: { en: "Customer support", es: "Atención al cliente" }
+    license: "MIT"
+    siteUrl: https://www.chatwoot.com
+    repositoryUrl: https://github.com/chatwoot/chatwoot
+    tags: [support]
+    protocols: [http, websocket]
+    ports: { 3000: { name: http, protocol: http } }
+    data: /app/storage
+  - name: zammad
+    title: "Zammad"
+    description: { en: "Help desk", es: "Mesa de ayuda" }
+    license: "AGPL-3.0"
+    siteUrl: https://zammad.com
+    repositoryUrl: https://github.com/zammad/zammad
+    tags: [support]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+  - name: moodle
+    title: "Moodle"
+    description: { en: "Learning platform", es: "Plataforma de aprendizaje" }
+    license: "GPL-3.0"
+    siteUrl: https://moodle.org
+    repositoryUrl: https://github.com/moodle/moodle
+    tags: [education]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http } }
+    data: /var/www/moodledata
+  - name: outline
+    title: "Outline"
+    description: { en: "Wiki of the team", es: "Wiki del equipo" }
+    license: "BUSL-1.1"
+    siteUrl: https://www.getoutline.com
+    repositoryUrl: https://github.com/outline/outline
+    tags: [wiki]
+    protocols: [http, websocket]
+    ports: { 3000: { name: http, protocol: http } }
+    health: { path: "/_health", port: 3000 }
+    data: /var/lib/outline/data
+  - name: bookstack
+    title: "BookStack"
+    description: { en: "Documentation and wiki", es: "Documentación y wiki" }
+    license: "MIT"
+    siteUrl: https://www.bookstackapp.com
+    repositoryUrl: https://github.com/BookStackApp/BookStack
+    tags: [wiki]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http } }
+    health: { path: "/status", port: 80 }
+    data: /config
+  - name: paperless-ngx
+    title: "Paperless-ngx"
+    description: { en: "Archive of documents", es: "Archivo de documentos" }
+    license: "GPL-3.0"
+    siteUrl: https://docs.paperless-ngx.com
+    repositoryUrl: https://github.com/paperless-ngx/paperless-ngx
+    tags: [documents]
+    protocols: [http]
+    ports: { 8000: { name: http, protocol: http } }
+    data: /usr/src/paperless/data
+  - name: immich
+    title: "Immich"
+    description: { en: "Photos and videos", es: "Fotos y videos" }
+    license: "AGPL-3.0"
+    siteUrl: https://immich.app
+    repositoryUrl: https://github.com/immich-app/immich
+    tags: [media]
+    protocols: [http]
+    ports: { 2283: { name: http, protocol: http } }
+    health: { path: "/api/server/ping", port: 2283 }
+  - name: netbox
+    title: "NetBox"
+    description: { en: "Inventory of networks", es: "Inventario de redes" }
+    license: "Apache-2.0"
+    siteUrl: https://netboxlabs.com
+    repositoryUrl: https://github.com/netbox-community/netbox
+    tags: [network]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/login/", port: 8080 }
+  - name: glpi
+    title: "GLPI"
+    description: { en: "Assets and help desk", es: "Activos y mesa de ayuda" }
+    license: "GPL-3.0"
+    siteUrl: https://glpi-project.org
+    repositoryUrl: https://github.com/glpi-project/glpi
+    tags: [assets]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http } }
+    data: /var/glpi

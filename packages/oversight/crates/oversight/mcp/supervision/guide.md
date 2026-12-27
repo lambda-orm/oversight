@@ -39,6 +39,7 @@ one the others need.
 | What does a team, or a part of the system, look at? | `views_list`, then `view` in `services_status` and `topology_get` |
 | What is using the machine? | `services_stats`, `hosts_list` |
 | Where do the services run, and where is their telemetry? | `definition_get`; with `admin`, `source_list` and `source_get` |
+| How is a service like PostgreSQL or Kafka written in the scenario? | `known_services_list`, then `known_service_get` with the name it has here |
 | How was it an hour ago? | The MCP of `oversight-ops`: `metrics_query`, `logs_search`, `traces_search` |
 
 ## Acting

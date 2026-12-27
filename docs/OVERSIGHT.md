@@ -351,6 +351,24 @@ why the rest cannot be done.
 `order.start`: a list of groups or ids; whatever is not named goes last. `order.stop`: the reverse, unless declared. The
 `required` relations refine the order within a group.
 
+### 5.4 Known services
+
+What people commonly run (PostgreSQL, Kafka, Keycloak, Grafana…) comes described: name, category, description in English and Spanish,
+licence, site, repository, tags, protocols, ports, health path, where it keeps its data and, for some, its logo. A service of the
+scenario starts from one of them:
+
+```
+GET /v1/known-services?q=postgres&category=databases&offset=0&limit=20
+GET /v1/known-services/postgres?as=orders-db      # { service, definition }: `definition` is what goes in domain.services
+```
+
+- It is a copy, not a reference: what is written in the scenario is all there is, and a new version of oversight doesn't change it.
+- Ports and paths are the ones of the official image by default. How it runs here is said by the platform.
+- `data` is told and isn't in `definition`: a volume is declared apart (§4.9), with a name of its own.
+- Each `http` port gives an endpoint by the name of the service, as another container of its network reaches it.
+- They are in the crate `oversight-known`: a YAML per category in `catalog/`, and `catalog/icons/<name>.svg`. Its tests load a
+  scenario made of all of them.
+
 ## 6. Topology
 
 ### 6.1 Nodes
@@ -731,6 +749,7 @@ ui: { adapter: web, title: Perses, metrics: "https://perses.example/projects/sho
   another machine.
 - `oversight-telemetry-lambdaorm`: the telemetry adapters, by λORM (§7.3); only `oversight-ops` has it; and `oversight-telemetry-jaeger`, the API of Jaeger. `oversight-telemetry`
   is the former ones (PromQL, LogQL and TraceQL by hand): only what the tests compare with, in no binary.
+- `oversight-known`: the known services (§5.4), embedded.
 - `oversight-federation`: peer client.
 - Binaries `oversight` (daemon + CLI) and `oversight-ops`.
 - A product adds its extensions in a crate of its own and builds its binary (§9.4).
@@ -837,6 +856,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `GET /v1/topology/status` | States only, filtered by what is exposed to the caller (peers) | `read` |
 | `GET /v1/hosts`, `GET /v1/hosts/{id}` | Hosts or nodes, with their state and their instances (§6.6) | `read` |
 | `GET /v1/definition` | The stage, its sources, observability, networks and volumes (§4.9) | `read` |
+| `GET /v1/known-services[?q=&category=&offset=&limit=]`, `GET /v1/known-services/{name}[?as=]` | The services people commonly run, by pages, and one with what the scenario writes for it (§5.4) | `read` |
 | `GET /v1/stages` | The stages this credential may read, and which one couldn't be loaded | `read` in some of them |
 | `/stages/{stage}/…` | Everything here, of that stage: `/stages/production/v1/status`, `/stages/production/mcp`. Without it, of the default one. A stage that couldn't be loaded answers `503` | the ones of that stage (§11.2) |
 | `GET /v1/config/sources` | Every source, of any stage | `admin` in every stage |
@@ -935,6 +955,7 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `topology_get`, `views_list`, `hosts_list` | `GET /v1/topology`, `GET /v1/views`, `GET /v1/hosts` | |
 | `service_start`, `service_stop`, `service_restart` | `POST /v1/services/{id}/{start\|stop\|restart}` | `control` |
 | `definition_get` | `GET /v1/definition` | |
+| `known_services_list`, `known_service_get` | `GET /v1/known-services`, `GET /v1/known-services/{name}` | |
 | `stages_list` | `GET /v1/stages`; the server of another stage is `/stages/{stage}/mcp` | |
 | `source_list`, `source_get`, `source_test`, `source_save` | `GET /v1/config/sources`, `GET …/{name}`, `POST …/{name}/test`, `PUT …/{name}` | `admin` in every stage |
 | `layout_get` | `GET /v1/layouts/{view}` | |

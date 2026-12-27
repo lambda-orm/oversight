@@ -1,0 +1,293 @@
+# Known services: observability. Their ports and paths are the ones of the official image, by default.
+category: observability
+title: { en: "Observability", es: "Observabilidad" }
+services:
+  - name: prometheus
+    title: "Prometheus"
+    description: { en: "Metrics and their alerts", es: "Métricas y sus alertas" }
+    license: "Apache-2.0"
+    siteUrl: https://prometheus.io
+    repositoryUrl: https://github.com/prometheus/prometheus
+    tags: [metrics]
+    protocols: [http]
+    ports: { 9090: { name: http, protocol: http } }
+    health: { path: "/-/ready", port: 9090 }
+    data: /prometheus
+  - name: alertmanager
+    title: "Alertmanager"
+    description: { en: "Notices of the alerts", es: "Avisos de las alertas" }
+    license: "Apache-2.0"
+    siteUrl: https://prometheus.io/docs/alerting/latest/alertmanager/
+    repositoryUrl: https://github.com/prometheus/alertmanager
+    tags: [alerts]
+    protocols: [http]
+    ports: { 9093: { name: http, protocol: http } }
+    health: { path: "/-/ready", port: 9093 }
+    data: /alertmanager
+  - name: grafana
+    title: "Grafana"
+    description: { en: "Dashboards and alerts", es: "Tableros y alertas" }
+    license: "AGPL-3.0"
+    siteUrl: https://grafana.com
+    repositoryUrl: https://github.com/grafana/grafana
+    tags: [dashboards]
+    protocols: [http]
+    ports: { 3000: { name: http, protocol: http } }
+    health: { path: "/api/health", port: 3000 }
+    data: /var/lib/grafana
+  - name: loki
+    title: "Loki"
+    description: { en: "Logs by labels", es: "Logs por etiquetas" }
+    license: "AGPL-3.0"
+    siteUrl: https://grafana.com/oss/loki/
+    repositoryUrl: https://github.com/grafana/loki
+    tags: [logs]
+    protocols: [http]
+    ports: { 3100: { name: http, protocol: http } }
+    health: { path: "/ready", port: 3100 }
+    data: /loki
+  - name: tempo
+    title: "Tempo"
+    description: { en: "Traces", es: "Trazas" }
+    license: "AGPL-3.0"
+    siteUrl: https://grafana.com/oss/tempo/
+    repositoryUrl: https://github.com/grafana/tempo
+    tags: [traces]
+    protocols: [http, grpc]
+    ports: { 3200: { name: http, protocol: http }, 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+    health: { path: "/ready", port: 3200 }
+    data: /var/tempo
+  - name: mimir
+    title: "Mimir"
+    description: { en: "Long-term metrics of Prometheus", es: "Métricas de Prometheus a largo plazo" }
+    license: "AGPL-3.0"
+    siteUrl: https://grafana.com/oss/mimir/
+    repositoryUrl: https://github.com/grafana/mimir
+    tags: [metrics]
+    protocols: [http]
+    ports: { 9009: { name: http, protocol: http } }
+    health: { path: "/ready", port: 9009 }
+    data: /data
+  - name: alloy
+    title: "Grafana Alloy"
+    description: { en: "Collector of telemetry", es: "Recolector de telemetría" }
+    license: "Apache-2.0"
+    siteUrl: https://grafana.com/oss/alloy-opentelemetry-collector/
+    repositoryUrl: https://github.com/grafana/alloy
+    tags: [metrics, logs, traces]
+    protocols: [http]
+    ports: { 12345: { name: http, protocol: http } }
+    health: { path: "/-/ready", port: 12345 }
+    data: /var/lib/alloy/data
+  - name: otel-collector
+    title: "OpenTelemetry Collector"
+    description: { en: "Receives, transforms and sends telemetry", es: "Recibe, transforma y envía telemetría" }
+    license: "Apache-2.0"
+    siteUrl: https://opentelemetry.io/docs/collector/
+    repositoryUrl: https://github.com/open-telemetry/opentelemetry-collector-contrib
+    tags: [metrics, logs, traces]
+    protocols: [grpc, http]
+    ports: { 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http }, 13133: { name: health, protocol: http } }
+    health: { path: "/", port: 13133 }
+  - name: jaeger
+    title: "Jaeger"
+    description: { en: "Traces", es: "Trazas" }
+    license: "Apache-2.0"
+    siteUrl: https://www.jaegertracing.io
+    repositoryUrl: https://github.com/jaegertracing/jaeger
+    tags: [traces]
+    protocols: [http, grpc]
+    ports: { 16686: { name: ui, protocol: http }, 4317: { name: otlp-grpc, protocol: grpc }, 4318: { name: otlp-http, protocol: http } }
+  - name: zipkin
+    title: "Zipkin"
+    description: { en: "Traces", es: "Trazas" }
+    license: "Apache-2.0"
+    siteUrl: https://zipkin.io
+    repositoryUrl: https://github.com/openzipkin/zipkin
+    tags: [traces]
+    protocols: [http]
+    ports: { 9411: { name: http, protocol: http } }
+    health: { path: "/health", port: 9411 }
+  - name: victoriametrics
+    title: "VictoriaMetrics"
+    description: { en: "Metrics", es: "Métricas" }
+    license: "Apache-2.0"
+    siteUrl: https://victoriametrics.com
+    repositoryUrl: https://github.com/VictoriaMetrics/VictoriaMetrics
+    tags: [metrics]
+    protocols: [http]
+    ports: { 8428: { name: http, protocol: http } }
+    health: { path: "/health", port: 8428 }
+    data: /victoria-metrics-data
+  - name: victorialogs
+    title: "VictoriaLogs"
+    description: { en: "Logs", es: "Logs" }
+    license: "Apache-2.0"
+    siteUrl: https://docs.victoriametrics.com/victorialogs/
+    repositoryUrl: https://github.com/VictoriaMetrics/VictoriaLogs
+    tags: [logs]
+    protocols: [http]
+    ports: { 9428: { name: http, protocol: http } }
+    health: { path: "/health", port: 9428 }
+    data: /victoria-logs-data
+  - name: victoriatraces
+    title: "VictoriaTraces"
+    description: { en: "Traces", es: "Trazas" }
+    license: "Apache-2.0"
+    siteUrl: https://docs.victoriametrics.com/victoriatraces/
+    repositoryUrl: https://github.com/VictoriaMetrics/VictoriaTraces
+    tags: [traces]
+    protocols: [http]
+    ports: { 10428: { name: http, protocol: http } }
+    health: { path: "/health", port: 10428 }
+    data: /victoria-traces-data
+  - name: kibana
+    title: "Kibana"
+    description: { en: "Dashboards of Elasticsearch", es: "Tableros de Elasticsearch" }
+    license: "AGPL-3.0 / SSPL-1.0 / Elastic-2.0"
+    siteUrl: https://www.elastic.co/kibana
+    repositoryUrl: https://github.com/elastic/kibana
+    tags: [dashboards]
+    protocols: [http]
+    ports: { 5601: { name: http, protocol: http } }
+    health: { path: "/api/status", port: 5601 }
+  - name: opensearch-dashboards
+    title: "OpenSearch Dashboards"
+    description: { en: "Dashboards of OpenSearch", es: "Tableros de OpenSearch" }
+    license: "Apache-2.0"
+    siteUrl: https://opensearch.org
+    repositoryUrl: https://github.com/opensearch-project/OpenSearch-Dashboards
+    tags: [dashboards]
+    protocols: [http]
+    ports: { 5601: { name: http, protocol: http } }
+    health: { path: "/api/status", port: 5601 }
+  - name: openobserve
+    title: "OpenObserve"
+    description: { en: "Metrics, logs and traces", es: "Métricas, logs y trazas" }
+    license: "AGPL-3.0"
+    siteUrl: https://openobserve.ai
+    repositoryUrl: https://github.com/openobserve/openobserve
+    tags: [metrics, logs, traces]
+    protocols: [http, grpc]
+    ports: { 5080: { name: http, protocol: http }, 5081: { name: grpc, protocol: grpc } }
+    health: { path: "/healthz", port: 5080 }
+    data: /data
+  - name: signoz
+    title: "SigNoz"
+    description: { en: "Metrics, logs and traces over ClickHouse", es: "Métricas, logs y trazas sobre ClickHouse" }
+    license: "MIT / SigNoz Enterprise"
+    siteUrl: https://signoz.io
+    repositoryUrl: https://github.com/SigNoz/signoz
+    tags: [metrics, logs, traces]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/api/v1/health", port: 8080 }
+    data: /var/lib/signoz
+  - name: quickwit
+    title: "Quickwit"
+    description: { en: "Search of logs and traces", es: "Búsqueda de logs y trazas" }
+    license: "Apache-2.0"
+    siteUrl: https://quickwit.io
+    repositoryUrl: https://github.com/quickwit-oss/quickwit
+    tags: [logs, traces]
+    protocols: [http, grpc]
+    ports: { 7280: { name: http, protocol: http }, 7281: { name: grpc, protocol: grpc } }
+    health: { path: "/health/readyz", port: 7280 }
+    data: /quickwit/qwdata
+  - name: netdata
+    title: "Netdata"
+    description: { en: "Metrics of hosts and containers", es: "Métricas de hosts y contenedores" }
+    license: "GPL-3.0"
+    siteUrl: https://www.netdata.cloud
+    repositoryUrl: https://github.com/netdata/netdata
+    tags: [metrics, hosts]
+    protocols: [http]
+    ports: { 19999: { name: http, protocol: http } }
+    health: { path: "/api/v1/info", port: 19999 }
+    data: /var/lib/netdata
+  - name: zabbix-server
+    title: "Zabbix server"
+    description: { en: "Monitoring of hosts and networks", es: "Monitoreo de hosts y redes" }
+    license: "AGPL-3.0"
+    siteUrl: https://www.zabbix.com
+    repositoryUrl: https://github.com/zabbix/zabbix
+    tags: [metrics, hosts]
+    protocols: [zabbix]
+    ports: { 10051: { name: trapper, protocol: tcp } }
+  - name: zabbix-web
+    title: "Zabbix web"
+    description: { en: "Web of Zabbix and its API", es: "La web de Zabbix y su API" }
+    license: "AGPL-3.0"
+    siteUrl: https://www.zabbix.com
+    repositoryUrl: https://github.com/zabbix/zabbix
+    tags: [dashboards]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+  - name: sentry
+    title: "Sentry"
+    description: { en: "Errors of the applications", es: "Errores de las aplicaciones" }
+    license: "FSL-1.1-Apache-2.0"
+    siteUrl: https://sentry.io
+    repositoryUrl: https://github.com/getsentry/sentry
+    tags: [errors]
+    protocols: [http]
+    ports: { 9000: { name: http, protocol: http } }
+    health: { path: "/_health/", port: 9000 }
+  - name: glitchtip
+    title: "GlitchTip"
+    description: { en: "Errors of the applications", es: "Errores de las aplicaciones" }
+    license: "MIT"
+    siteUrl: https://glitchtip.com
+    repositoryUrl: https://gitlab.com/glitchtip/glitchtip
+    tags: [errors]
+    protocols: [http]
+    ports: { 8000: { name: http, protocol: http } }
+    health: { path: "/_health/", port: 8000 }
+  - name: uptime-kuma
+    title: "Uptime Kuma"
+    description: { en: "Checks whether the services answer", es: "Comprueba si los servicios responden" }
+    license: "MIT"
+    siteUrl: https://uptimekuma.org
+    repositoryUrl: https://github.com/louislam/uptime-kuma
+    tags: [checks]
+    protocols: [http, websocket]
+    ports: { 3001: { name: http, protocol: http } }
+    data: /app/data
+  - name: node-exporter
+    title: "Node exporter"
+    description: { en: "Metrics of a host for Prometheus", es: "Métricas de un host para Prometheus" }
+    license: "Apache-2.0"
+    siteUrl: https://prometheus.io
+    repositoryUrl: https://github.com/prometheus/node_exporter
+    tags: [metrics, hosts]
+    protocols: [http]
+    ports: { 9100: { name: metrics, protocol: http } }
+  - name: cadvisor
+    title: "cAdvisor"
+    description: { en: "Metrics of the containers", es: "Métricas de los contenedores" }
+    license: "Apache-2.0"
+    repositoryUrl: https://github.com/google/cadvisor
+    tags: [metrics, containers]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/healthz", port: 8080 }
+  - name: fluent-bit
+    title: "Fluent Bit"
+    description: { en: "Collects and sends logs", es: "Recolecta y envía logs" }
+    license: "Apache-2.0"
+    siteUrl: https://fluentbit.io
+    repositoryUrl: https://github.com/fluent/fluent-bit
+    tags: [logs]
+    protocols: [fluentd, http]
+    ports: { 24224: { name: forward, protocol: tcp }, 2020: { name: http, protocol: http } }
+  - name: vector
+    title: "Vector"
+    description: { en: "Collects, transforms and sends telemetry", es: "Recolecta, transforma y envía telemetría" }
+    license: "MPL-2.0"
+    siteUrl: https://vector.dev
+    repositoryUrl: https://github.com/vectordotdev/vector
+    tags: [logs, metrics]
+    protocols: [http]
+    ports: { 8686: { name: api, protocol: http } }
+    health: { path: "/health", port: 8686 }
+    data: /var/lib/vector

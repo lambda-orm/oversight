@@ -1,6 +1,6 @@
 //! The MCP of the daemon (`oversight serve`): state, topology, control, logs and stats of the platform, hosts and the
 //! layouts of the graph.
-use oversight_application::{AppError, AppResult, Caller, Look, SourceAdmin};
+use oversight_application::{AppError, AppResult, Caller, KnownFilter, Look, SourceAdmin};
 use serde_json::{Value, json};
 
 use super::{
@@ -10,7 +10,7 @@ use crate::live::{App, Live};
 use crate::serve::{self, audit, control, decode, hosts, stats, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 21] = [
+pub const NAMES: [&str; 23] = [
     "oversight_whoami",
     "oversight_guide",
     "services_status",
@@ -32,6 +32,8 @@ pub const NAMES: [&str; 21] = [
     "source_get",
     "source_test",
     "source_save",
+    "known_services_list",
+    "known_service_get",
 ];
 
 const PROMPTS: &[(&str, &str)] = &[
@@ -426,6 +428,43 @@ impl Server for Supervision<'_> {
                 output: json!({ "ok": flag("Saved and in use"), "source": text("The source") }),
                 example: json!({ "name": source, "source": { "adapter": "docker", "endpoint": "unix:///var/run/docker.sock", "compose": { "project": "shop" } } }),
             },
+            Tool {
+                name: "known_services_list",
+                title: "Known services",
+                description: "The services people commonly run (databases, brokers, gateways, observability…), with their ports, protocols, site and licence: what a new service of the scenario starts from. They aren't the ones of this scenario: services_status is.",
+                permission: Some("read"),
+                effect: Effect::Reads,
+                properties: json!({
+                    "text": text("Only the ones with this text in their name, description, tags or protocols (case ignored)"),
+                    "category": text("Only the ones of this category (the `categories` of the answer)"),
+                    "offset": integer("How many to skip (0)"),
+                    "limit": integer("How many at most (20; 100 at most)")
+                }),
+                required: &[],
+                output: json!({
+                    "total": integer("How many there are, before the page is cut"),
+                    "categories": list("name, title", "object"),
+                    "services": list("name, title, category, description, license, tags, protocols, ports", "object")
+                }),
+                example: json!({ "text": "postgres" }),
+            },
+            Tool {
+                name: "known_service_get",
+                title: "A known service",
+                description: "One of the known services, and `definition`: what is written for it in domain.services of the scenario. Its ports and paths are the ones of its official image by default: check them against how it runs here.",
+                permission: Some("read"),
+                effect: Effect::Reads,
+                properties: json!({
+                    "name": text("Its name in known_services_list"),
+                    "called": text("What the service is called here; by default, as it is known")
+                }),
+                required: &["name"],
+                output: json!({
+                    "service": map("What is known of it: also `data`, the path a volume is mounted on"),
+                    "definition": map("The service, as the scenario writes it")
+                }),
+                example: json!({ "name": "postgres", "called": "orders-db" }),
+            },
         ]
     }
 
@@ -484,6 +523,26 @@ impl Server for Supervision<'_> {
                 done.map(|()| json!({ "ok": true, "view": view }))
             }
             "stages_list" => Ok(self.stages.clone()),
+            "known_services_list" => {
+                let filter = KnownFilter {
+                    text: args.text("text").map(str::to_owned),
+                    category: args.text("category").map(str::to_owned),
+                    offset: args.count("offset", 0) as usize,
+                    limit: Some(args.count("limit", 20) as usize),
+                };
+                let mut page = self.live.known().list(&filter, caller)?;
+                // a logo tells an agent nothing
+                page.services.iter_mut().for_each(|s| s.icon = None);
+                serve::to_json(&page)
+            }
+            "known_service_get" => {
+                let name = args.needed("name")?;
+                let mut known = self.live.known().get(name, args.text("called"), caller)?;
+                if let Some(service) = known["service"].as_object_mut() {
+                    service.remove("icon");
+                }
+                Ok(known)
+            }
             "source_list" | "source_get" | "source_test" | "source_save" => {
                 let who = SourceAdmin {
                     caller,

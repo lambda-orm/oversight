@@ -4,6 +4,7 @@
 pub mod alerts;
 pub mod desired;
 pub mod error;
+mod known;
 pub mod layouts;
 mod links;
 pub mod oversight;
@@ -17,6 +18,7 @@ pub mod views;
 pub use alerts::{Alert, Alerts, Level};
 pub use desired::{Desired, FileStateStore, InstanceState, MemoryStateStore};
 pub use error::{AppError, AppResult};
+pub use known::{Known, KnownCategory, KnownFilter, KnownPage, KnownService, KnownServices};
 pub use layouts::{
     FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore, emit_yaml,
 };

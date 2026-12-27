@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use oversight_application::{
-    AppError, AppResult, FileStateStore, LayoutStore, Layouts, MemoryStateStore, Oversight,
+    AppError, AppResult, FileStateStore, Known, LayoutStore, Layouts, MemoryStateStore, Oversight,
     SourceAdmin, SourceFiles, Sources, StageSources, StateStore, Supervision, Variables,
     ViewLayoutStore, Views,
 };
@@ -37,6 +37,7 @@ pub struct Live {
     layouts: Arc<dyn LayoutStore>,
     stages: RwLock<Arc<Stages<App>>>,
     sources: Sources,
+    known: Known,
 }
 
 impl Live {
@@ -47,7 +48,9 @@ impl Live {
         layouts: Arc<dyn LayoutStore>,
     ) -> Result<Self, Vec<String>> {
         let stages = load(config, read_only, state, &layouts, None)?;
+        let known = oversight_known::Embedded::open().map_err(|e| vec![e])?;
         Ok(Self {
+            known: Known::new(Box::new(known)),
             config: config.to_owned(),
             read_only,
             state: state.map(Path::to_owned),
@@ -65,6 +68,10 @@ impl Live {
     /// What is served now: a request keeps the one it started with.
     pub fn stages(&self) -> Arc<Stages<App>> {
         Arc::clone(&self.stages.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub fn known(&self) -> &Known {
+        &self.known
     }
 
     pub fn sources(&self) -> &Sources {

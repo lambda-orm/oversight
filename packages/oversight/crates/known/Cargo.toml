@@ -1,0 +1,23 @@
+[package]
+name = "oversight-known"
+description = "The services people commonly run, with their ports, protocols, site and licence: what a new service of the scenario starts from."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+oversight-application.workspace = true
+oversight-domain.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+
+
+[dev-dependencies]
+oversight-config.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

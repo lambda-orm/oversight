@@ -1,0 +1,90 @@
+# Known services: gateways and proxies. Their ports and paths are the ones of the official image, by default.
+category: gateways
+title: { en: "Gateways and proxies", es: "Gateways y proxies" }
+services:
+  - name: nginx
+    title: "NGINX"
+    description: { en: "Web server and reverse proxy", es: "Servidor web y proxy inverso" }
+    license: "BSD-2-Clause"
+    siteUrl: https://nginx.org
+    repositoryUrl: https://github.com/nginx/nginx
+    tags: [proxy]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http }, 443: { name: https, protocol: https } }
+  - name: traefik
+    title: "Traefik"
+    description: { en: "Reverse proxy that finds its services", es: "Proxy inverso que encuentra sus servicios" }
+    license: "MIT"
+    siteUrl: https://traefik.io/traefik/
+    repositoryUrl: https://github.com/traefik/traefik
+    tags: [proxy]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http }, 443: { name: https, protocol: https }, 8080: { name: dashboard, protocol: http } }
+    health: { path: "/ping", port: 8080 }
+  - name: haproxy
+    title: "HAProxy"
+    description: { en: "Load balancer of TCP and HTTP", es: "Balanceador de TCP y HTTP" }
+    license: "GPL-2.0"
+    siteUrl: https://www.haproxy.org
+    repositoryUrl: https://github.com/haproxy/haproxy
+    tags: [proxy]
+    protocols: [http, tcp]
+    ports: { 80: { name: http, protocol: http }, 443: { name: https, protocol: https }, 8404: { name: stats, protocol: http } }
+  - name: envoy
+    title: "Envoy"
+    description: { en: "Proxy for services", es: "Proxy para servicios" }
+    license: "Apache-2.0"
+    siteUrl: https://www.envoyproxy.io
+    repositoryUrl: https://github.com/envoyproxy/envoy
+    tags: [proxy, mesh]
+    protocols: [http, grpc]
+    ports: { 10000: { name: http, protocol: http }, 9901: { name: admin, protocol: http } }
+    health: { path: "/ready", port: 9901 }
+  - name: caddy
+    title: "Caddy"
+    description: { en: "Web server with automatic HTTPS", es: "Servidor web con HTTPS automático" }
+    license: "Apache-2.0"
+    siteUrl: https://caddyserver.com
+    repositoryUrl: https://github.com/caddyserver/caddy
+    tags: [proxy]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http }, 443: { name: https, protocol: https } }
+    data: /data
+  - name: kong
+    title: "Kong"
+    description: { en: "API gateway", es: "Gateway de APIs" }
+    license: "Apache-2.0"
+    siteUrl: https://konghq.com
+    repositoryUrl: https://github.com/Kong/kong
+    tags: [api]
+    protocols: [http]
+    ports: { 8000: { name: proxy, protocol: http }, 8443: { name: proxy-tls, protocol: https }, 8001: { name: admin, protocol: http } }
+  - name: apisix
+    title: "APISIX"
+    description: { en: "API gateway", es: "Gateway de APIs" }
+    license: "Apache-2.0"
+    siteUrl: https://apisix.apache.org
+    repositoryUrl: https://github.com/apache/apisix
+    tags: [api]
+    protocols: [http]
+    ports: { 9080: { name: http, protocol: http }, 9443: { name: https, protocol: https }, 9180: { name: admin, protocol: http } }
+  - name: tyk
+    title: "Tyk"
+    description: { en: "API gateway", es: "Gateway de APIs" }
+    license: "MPL-2.0"
+    siteUrl: https://tyk.io
+    repositoryUrl: https://github.com/TykTechnologies/tyk
+    tags: [api]
+    protocols: [http]
+    ports: { 8080: { name: http, protocol: http } }
+    health: { path: "/hello", port: 8080 }
+  - name: nginx-proxy-manager
+    title: "Nginx Proxy Manager"
+    description: { en: "NGINX with a web administration", es: "NGINX con administración web" }
+    license: "MIT"
+    siteUrl: https://nginxproxymanager.com
+    repositoryUrl: https://github.com/NginxProxyManager/nginx-proxy-manager
+    tags: [proxy]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http }, 443: { name: https, protocol: https }, 81: { name: admin, protocol: http } }
+    data: /data

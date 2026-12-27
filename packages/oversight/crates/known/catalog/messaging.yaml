@@ -1,0 +1,114 @@
+# Known services: messaging and streaming. Their ports and paths are the ones of the official image, by default.
+category: messaging
+title: { en: "Messaging and streaming", es: "Mensajería y streaming" }
+services:
+  - name: kafka
+    title: "Kafka"
+    description: { en: "Distributed log of events", es: "Registro distribuido de eventos" }
+    license: "Apache-2.0"
+    siteUrl: https://kafka.apache.org
+    repositoryUrl: https://github.com/apache/kafka
+    tags: [events, streaming]
+    protocols: [kafka]
+    ports: { 9092: { name: kafka, protocol: tcp } }
+    data: /var/lib/kafka/data
+  - name: zookeeper
+    title: "ZooKeeper"
+    description: { en: "Coordination of distributed systems", es: "Coordinación de sistemas distribuidos" }
+    license: "Apache-2.0"
+    siteUrl: https://zookeeper.apache.org
+    repositoryUrl: https://github.com/apache/zookeeper
+    tags: [coordination]
+    protocols: [zookeeper]
+    ports: { 2181: { name: client, protocol: tcp } }
+    data: /data
+  - name: kafka-connect
+    title: "Kafka Connect"
+    description: { en: "Connectors between Kafka and other systems", es: "Conectores entre Kafka y otros sistemas" }
+    license: "Apache-2.0"
+    siteUrl: https://kafka.apache.org/documentation/#connect
+    repositoryUrl: https://github.com/apache/kafka
+    tags: [streaming, cdc]
+    protocols: [http]
+    ports: { 8083: { name: http, protocol: http } }
+    health: { path: "/connectors", port: 8083 }
+  - name: schema-registry
+    title: "Confluent Schema Registry"
+    description: { en: "Schemas of the messages of Kafka", es: "Esquemas de los mensajes de Kafka" }
+    license: "Confluent Community License"
+    siteUrl: https://docs.confluent.io/platform/current/schema-registry/
+    repositoryUrl: https://github.com/confluentinc/schema-registry
+    tags: [streaming]
+    protocols: [http]
+    ports: { 8081: { name: http, protocol: http } }
+    health: { path: "/subjects", port: 8081 }
+  - name: redpanda
+    title: "Redpanda"
+    description: { en: "Streaming compatible with Kafka", es: "Streaming compatible con Kafka" }
+    license: "BUSL-1.1"
+    siteUrl: https://www.redpanda.com
+    repositoryUrl: https://github.com/redpanda-data/redpanda
+    tags: [events, streaming]
+    protocols: [kafka, http]
+    ports: { 9092: { name: kafka, protocol: tcp }, 8081: { name: registry, protocol: http }, 8082: { name: proxy, protocol: http }, 9644: { name: admin, protocol: http } }
+    health: { path: "/v1/status/ready", port: 9644 }
+    data: /var/lib/redpanda/data
+  - name: rabbitmq
+    title: "RabbitMQ"
+    description: { en: "Message broker", es: "Broker de mensajes" }
+    license: "MPL-2.0"
+    siteUrl: https://www.rabbitmq.com
+    repositoryUrl: https://github.com/rabbitmq/rabbitmq-server
+    tags: [queues]
+    protocols: [amqp, http]
+    ports: { 5672: { name: amqp, protocol: tcp }, 15672: { name: management, protocol: http } }
+    data: /var/lib/rabbitmq
+  - name: activemq
+    title: "ActiveMQ"
+    description: { en: "Message broker with JMS", es: "Broker de mensajes con JMS" }
+    license: "Apache-2.0"
+    siteUrl: https://activemq.apache.org
+    repositoryUrl: https://github.com/apache/activemq
+    tags: [queues]
+    protocols: [openwire, amqp, http]
+    ports: { 61616: { name: openwire, protocol: tcp }, 8161: { name: console, protocol: http }, 5672: { name: amqp, protocol: tcp } }
+  - name: nats
+    title: "NATS"
+    description: { en: "Messaging and streams", es: "Mensajería y streams" }
+    license: "Apache-2.0"
+    siteUrl: https://nats.io
+    repositoryUrl: https://github.com/nats-io/nats-server
+    tags: [events]
+    protocols: [nats, http]
+    ports: { 4222: { name: nats, protocol: tcp }, 8222: { name: monitoring, protocol: http } }
+    health: { path: "/healthz", port: 8222 }
+  - name: pulsar
+    title: "Pulsar"
+    description: { en: "Distributed messaging and streaming", es: "Mensajería y streaming distribuidos" }
+    license: "Apache-2.0"
+    siteUrl: https://pulsar.apache.org
+    repositoryUrl: https://github.com/apache/pulsar
+    tags: [events, streaming]
+    protocols: [pulsar, http]
+    ports: { 6650: { name: pulsar, protocol: tcp }, 8080: { name: http, protocol: http } }
+    data: /pulsar/data
+  - name: flink
+    title: "Flink"
+    description: { en: "Processing of streams", es: "Procesamiento de streams" }
+    license: "Apache-2.0"
+    siteUrl: https://flink.apache.org
+    repositoryUrl: https://github.com/apache/flink
+    tags: [streaming]
+    protocols: [http]
+    ports: { 8081: { name: http, protocol: http }, 6123: { name: rpc, protocol: tcp } }
+    health: { path: "/overview", port: 8081 }
+  - name: debezium
+    title: "Debezium"
+    description: { en: "Capture of the changes of databases", es: "Captura de cambios de bases de datos" }
+    license: "Apache-2.0"
+    siteUrl: https://debezium.io
+    repositoryUrl: https://github.com/debezium/debezium
+    tags: [cdc]
+    protocols: [http]
+    ports: { 8083: { name: http, protocol: http } }
+    health: { path: "/connectors", port: 8083 }

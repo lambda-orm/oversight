@@ -1,0 +1,64 @@
+# Known services: analytics. Their ports and paths are the ones of the official image, by default.
+category: analytics
+title: { en: "Analytics", es: "Analítica" }
+services:
+  - name: metabase
+    title: "Metabase"
+    description: { en: "Questions and dashboards over the data", es: "Preguntas y tableros sobre los datos" }
+    license: "AGPL-3.0"
+    siteUrl: https://www.metabase.com
+    repositoryUrl: https://github.com/metabase/metabase
+    tags: [dashboards]
+    protocols: [http]
+    ports: { 3000: { name: http, protocol: http } }
+    health: { path: "/api/health", port: 3000 }
+  - name: superset
+    title: "Superset"
+    description: { en: "Exploration and dashboards of data", es: "Exploración y tableros de datos" }
+    license: "Apache-2.0"
+    siteUrl: https://superset.apache.org
+    repositoryUrl: https://github.com/apache/superset
+    tags: [dashboards]
+    protocols: [http]
+    ports: { 8088: { name: http, protocol: http } }
+    health: { path: "/health", port: 8088 }
+    data: /app/superset_home
+  - name: matomo
+    title: "Matomo"
+    description: { en: "Web analytics", es: "Analítica web" }
+    license: "GPL-3.0"
+    siteUrl: https://matomo.org
+    repositoryUrl: https://github.com/matomo-org/matomo
+    tags: [web]
+    protocols: [http]
+    ports: { 80: { name: http, protocol: http } }
+    data: /var/www/html
+  - name: umami
+    title: "Umami"
+    description: { en: "Web analytics without cookies", es: "Analítica web sin cookies" }
+    license: "MIT"
+    siteUrl: https://umami.is
+    repositoryUrl: https://github.com/umami-software/umami
+    tags: [web]
+    protocols: [http]
+    ports: { 3000: { name: http, protocol: http } }
+    health: { path: "/api/heartbeat", port: 3000 }
+  - name: openmetadata
+    title: "OpenMetadata"
+    description: { en: "Catalogue of data", es: "Catálogo de datos" }
+    license: "Apache-2.0"
+    siteUrl: https://open-metadata.org
+    repositoryUrl: https://github.com/open-metadata/OpenMetadata
+    tags: [catalog]
+    protocols: [http]
+    ports: { 8585: { name: http, protocol: http }, 8586: { name: admin, protocol: http } }
+  - name: mlflow
+    title: "MLflow"
+    description: { en: "Experiments and models", es: "Experimentos y modelos" }
+    license: "Apache-2.0"
+    siteUrl: https://mlflow.org
+    repositoryUrl: https://github.com/mlflow/mlflow
+    tags: [models]
+    protocols: [http]
+    ports: { 5000: { name: http, protocol: http } }
+    health: { path: "/health", port: 5000 }

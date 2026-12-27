@@ -1726,6 +1726,7 @@ dependencies = [
  "oversight-application",
  "oversight-config",
  "oversight-domain",
+ "oversight-known",
  "oversight-platform-docker",
  "oversight-platform-fake",
  "oversight-platform-host",
@@ -1774,6 +1775,19 @@ dependencies = [
 [[package]]
 name = "oversight-http"
 version = "0.9.0"
+
+[[package]]
+name = "oversight-known"
+version = "0.9.0"
+dependencies = [
+ "oversight-application",
+ "oversight-config",
+ "oversight-domain",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "oversight-platform-docker"
