@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { choose, chosen, closed, type Field, FIELDS, fromRows, goodName, local, opened, put, renamed, rows, withLocal } from '../src/define-fields.ts'
+import { choose, chosen, closed, type Field, FIELDS, fromRows, goodName, local, opened, placed, put, renamed, rows, seen, sees, withLocal } from '../src/define-fields.ts'
 
 const field = (section: keyof typeof FIELDS, path: string): Field => FIELDS[section]!.find(f => f.path === path)!
 
@@ -61,4 +61,18 @@ test('a known service that is called something else answers by that name', () =>
 test('the names', () => {
 	assert.deepEqual([goodName('services', 'orders-db'), goodName('services', 'Orders'), goodName('views', 'Sales.1')], [true, false, true])
 	assert.deepEqual(['logs', 'victoria/logs', 'other', 'a/b/logs'].map(n => goodName('observability', n)), [true, true, false, false])
+})
+
+test('what a role sees of some services is written in the same line', () => {
+	const list = [{ group: 'back' }, { name: 'db', see: ['metrics', 'logs'] }, { name: 'mail', see: [] }]
+	assert.equal(chosen(list), 'group=back, name=db&see=metrics+logs, name=mail&see=none')
+	assert.deepEqual(choose(chosen(list)), list)
+})
+
+test('a role that sees only the state is not one that sees everything', () => {
+	const column: Field = { path: 'see', label: 'sees', kind: 'sees' }
+	assert.deepEqual([sees(undefined), sees([]), sees(['logs', 'metrics'])], ['', 'none', 'logs, metrics'])
+	assert.deepEqual([seen(''), seen('none'), seen('logs, metrics')], [undefined, [], ['logs', 'metrics']])
+	assert.deepEqual(placed({ name: 'a' }, column, seen('none')), { name: 'a', see: [] })
+	assert.deepEqual(placed({ name: 'a', see: [] }, column, seen('')), { name: 'a' })
 })

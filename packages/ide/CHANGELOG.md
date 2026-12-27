@@ -1,5 +1,12 @@
 # Changelog
 
+### Unreleased
+
+- **The tree by domain, application and infrastructure**, and the infrastructure by its two sides: **in**, who looks (the views, each one with its roles under it),
+  and **out**, what oversight reaches (sources, stages, observability, networks, mappings, hosts). There is nothing in the application yet.
+- **A role opens its view as it sees it**, and a service has only what that role sees of it. In the form of a view, what each role sees: `logs`, `metrics`,
+  `traces`, `alerts`, `resources`, of all its services or of one of them. It needs oversight 0.11.0.
+
 ### 0.7.1 (2026-12-27)
 
 - **The preferences open in a tab**, as in the Data Gateway's IDE: they were a window over the page.

@@ -2,7 +2,7 @@
 // same. oversight writes it in its file and supervises with it at once; if it can't be loaded, it says why and nothing changes.
 import { createClient, type KnownService, type Thing, type ThingPart, type Things } from '@lambdaorm/oversight-ui'
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
-import { at, BEGUN, choose, chosen, closed, type Field, FIELDS, type From, fromRows, goodName, local, type Map, opened, put, renamed, rows, type Section, text, WHOLE, withLocal, words } from './define-fields.ts'
+import { at, BEGUN, choose, chosen, closed, type Field, FIELDS, type From, fromRows, goodName, local, type Map, opened, put, renamed, rows, type Section, text, WHOLE, withLocal, words, placed, seen, sees } from './define-fields.ts'
 import { icon } from './icons.ts'
 import './known-catalog.ts'
 import { at as sourceAt, FIELDS as SOURCE_FIELDS, NAMES, withValue } from './source-fields.ts'
@@ -212,6 +212,7 @@ export class DefinePage extends LitElement {
 			return html`<select aria-label=${label ?? nothing} ?required=${f.required} @change=${(e: Event) => set((e.target as HTMLSelectElement).value)}>${f.required ? nothing : html`<option value="" ?selected=${!v}></option>`}${all.map(o => html`<option value=${o} ?selected=${o === v}>${o}</option>`)}</select>`
 		}
 		const [shown, read]: [string, (typed: string) => unknown] = f.kind === 'words' ? [Array.isArray(v) ? v.map(text).join(', ') : '', words]
+			: f.kind === 'sees' ? [sees(v), seen]
 			: f.kind === 'chosen' ? [chosen(v), choose]
 				: f.kind === 'local' ? [local(v, this.lang), to => withLocal(v, this.lang, to)]
 					: f.kind === 'number' ? [text(v), to => to.trim() === '' ? undefined : Number.isNaN(Number(to)) ? to : Number(to)] : [text(v), to => to]
@@ -232,9 +233,9 @@ export class DefinePage extends LitElement {
 		}
 		const add = () => set([...list, {}])
 		return html`<div class="wide"><h3>${this.tr(f.label)}</h3>${list.length ? html`<table><thead><tr>${columns.map(c => html`<th>${this.tr(c.label)}</th>`)}<th></th></tr></thead><tbody>${list.map((row, i) => html`<tr>
-			${columns.map(c => html`<td>${this.input(c, `${f.path}#${i}.${c.path}`, row[c.path], to => set(list.map((r, j) => j === i ? put(r, c.path, to) : r)), `${this.tr(f.label)} ${i + 1}: ${this.tr(c.label)}`)}</td>`)}
+			${columns.map(c => html`<td>${this.input(c, `${f.path}#${i}.${c.path}`, row[c.path], to => set(list.map((r, j) => j === i ? placed(r, c, to) : r)), `${this.tr(f.label)} ${i + 1}: ${this.tr(c.label)}`)}</td>`)}
 			<td class="do"><button type="button" class="tool" aria-label=${`${this.tr('remove')}: ${this.tr(f.label)} ${i + 1}`} title=${this.tr('remove')} @click=${() => set(list.filter((_, j) => j !== i))}>${icon('close', 14)}</button></td></tr>`)}</tbody></table>` : nothing}
-			<button type="button" class="tool" aria-label=${`${this.tr('add')}: ${this.tr(f.label)}`} title=${this.tr('add')} @click=${add}>${icon('plus', 14)}</button>${f.columns?.some(c => c.kind === 'chosen') ? html` <small>${this.tr('chosenHint')}</small>` : nothing}</div>`
+			<button type="button" class="tool" aria-label=${`${this.tr('add')}: ${this.tr(f.label)}`} title=${this.tr('add')} @click=${add}>${icon('plus', 14)}</button>${f.columns?.some(c => c.kind === 'chosen') ? html` <small>${this.tr('chosenHint')}${f.hint ? ` ${this.tr(f.hint)}` : ''}</small>` : nothing}</div>`
 	}
 
 	private field (f: Field): TemplateResult {
