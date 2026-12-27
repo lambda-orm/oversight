@@ -6,6 +6,7 @@
 import { LitElement, css, html, nothing } from 'lit'
 import { alertsOf, elapsed } from './alerts.ts'
 import { createClient, createOpsClient, type OversightError, type TokenSource } from './client.ts'
+import { seesOf } from './text.ts'
 import { t, type TextKey } from './texts.ts'
 import type { Alert } from './types.ts'
 
@@ -120,7 +121,7 @@ export class OvAlerts extends LitElement {
 				ops.alerts(this.serviceId ? [this.serviceId] : undefined, signal),
 				!this.serviceId && this.api && this.view ? createClient(this.api, this.getToken).status(signal, this.view) : undefined
 			])
-			const { own, loose } = alertsOf(found.alerts, status && new Set(status.services.map(s => s.id)))
+			const { own, loose } = alertsOf(found.alerts, status && new Set(status.services.filter(s => seesOf(s, 'alerts')).map(s => s.id)))
 			this.own = own
 			this.loose = this.serviceId ? [] : loose
 			this.unread = found.errors

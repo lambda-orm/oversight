@@ -10,6 +10,7 @@ import { createClient, createOpsClient, type OversightError, type TokenSource } 
 import { seriesColor } from './chart.ts'
 import { columnsOf } from './calls.ts'
 import { sameCall } from './ov-calls.ts'
+import { seesOf } from './text.ts'
 import { t } from './texts.ts'
 import type { Call, Span, ToolLink, Trace, Traces, TraceSummary } from './types.ts'
 import { formatDuration, spanTree } from './traces.ts'
@@ -204,7 +205,7 @@ export class OvTraces extends LitElement {
 		try {
 			if (this.several) {
 				const { services } = await createClient(this.api, this.getToken).status(signal, this.view)
-				const together = await this.ops().tracesOf(services.map(s => s.id), { ...options, between: this.between }, signal)
+				const together = await this.ops().tracesOf(services.filter(s => seesOf(s, 'traces')).map(s => s.id), { ...options, between: this.between }, signal)
 				this.together = together
 				this.list = together.traces
 				if (!together.calls.some(c => sameCall(c, this.picked))) this.picked = undefined

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { byLayer, countByState, matches, missingDependencies, textOf } from '../src/text.ts'
+import { byLayer, countByState, matches, missingDependencies, seesOf, textOf } from '../src/text.ts'
 import type { ServiceStatus, Status } from '../src/types.ts'
 
 const svc = (id: string, state: ServiceStatus['workload']['state'], layer: string | null, deps: ServiceStatus['dependencies'] = []): ServiceStatus => ({
@@ -33,4 +33,11 @@ test('search: every word, "+" is AND, over id, description, layer, state and tag
 	assert.ok(matches(s, 'el plant', 'es'))
 	assert.ok(!matches(s, 'broker+stopped'))
 	assert.ok(matches({ ...s, protocols: ['mqtt'] }, 'mqtt t1'))
+})
+
+test('what a role sees of a service: everything, of an oversight that does not tell it', () => {
+	assert.equal(seesOf({}, 'logs'), true)
+	assert.equal(seesOf({ sees: ['metrics'] }, 'metrics'), true)
+	assert.equal(seesOf({ sees: ['metrics'] }, 'logs'), false)
+	assert.equal(seesOf({ sees: [] }, 'resources'), false)
 })

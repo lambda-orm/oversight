@@ -53,6 +53,9 @@ export interface LogLine {
 	text: string
 }
 
+/** What a role may see of a service, besides that it is there and its state */
+export type Aspect = 'logs' | 'metrics' | 'traces' | 'alerts' | 'resources'
+
 export interface ServiceStatus {
 	id: string
 	name: string
@@ -97,6 +100,8 @@ export interface ServiceStatus {
 	capabilities: string[]
 	unavailable: Record<string, string>
 	stoppedOnPurpose: boolean
+	/** What who asks sees of it, by its roles; without it, everything (oversight before 0.11) */
+	sees?: Aspect[]
 }
 
 export interface Status {

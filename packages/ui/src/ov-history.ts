@@ -9,6 +9,7 @@ import { LitElement, css, html, nothing } from 'lit'
 import { createClient, createOpsClient, type OversightError, type TokenSource } from './client.ts'
 import { isDashed, serviceColor } from './history.ts'
 import './ov-chart.ts'
+import { seesOf } from './text.ts'
 import { presetTitle, t } from './texts.ts'
 import type { Series } from './types.ts'
 
@@ -119,7 +120,7 @@ export class OvHistory extends LitElement {
 		try {
 			const ops = createOpsClient(this.opsApi, this.getToken)
 			const [sources, status] = await Promise.all([ops.sources(signal), this.services || !this.api ? undefined : createClient(this.api, this.getToken).status(signal, this.view)])
-			if (status) this.found = status.services.map(s => s.id)
+			if (status) this.found = status.services.filter(s => seesOf(s, 'metrics')).map(s => s.id)
 			const name = sources.defaultMetrics ?? Object.keys(sources.metrics)[0]
 			this.presets = [...(name ? sources.metrics[name] ?? [] : [])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 			const ids = this.on(this.ids(), this.offServices)
