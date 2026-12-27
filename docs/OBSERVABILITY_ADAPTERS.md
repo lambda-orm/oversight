@@ -1,7 +1,7 @@
 # Observability adapters: what each tool needs
 
-Analysis of 2026-12-26 of twelve open source tools, for oversight to read them. It completes docs/OVERSIGHT.md §7. **All of it is built but the
-`ui` links**: phase 1 in oversight 0.8.0; phases 2, 3 and 4 in 0.9.0, over λORM 0.3.3.
+Analysis of 2026-12-26 of twelve open source tools, for oversight to read them. It completes docs/OVERSIGHT.md §7. **All of it is
+built**: phase 1 in oversight 0.8.0; phases 2, 3 and 4 in 0.9.0, over λORM 0.3.3; phase 5, the `ui` links, after it.
 
 **Tried** means: the tool in a container, the same service (20 traces of two spans, 20 logs, a counter) sent by OTLP, and asked by its
 API; "with today's adapter", by `oversight-ops` 0.8.0 with only its configuration changed. The rest is from its documentation, and says so.
@@ -84,8 +84,7 @@ registry of `oversight-ops`, and its fragment in `fragments/stacks`. What is new
 3. **`AlertSource`, a new port**: the alerts firing now, each with its service, its severity, since when and its link. Adapters: `alertmanager`,
    then Grafana, OpenObserve, SigNoz, Netdata and Zabbix. An alert is of a service by the same identity as its telemetry (§7.2). oversight
    reads them, it doesn't define them: the rules stay in each tool. It is seen in the tree, the diagram and the service's tab.
-4. **`ui` links** (§7.1): the block is read, and no link to a service is built yet. Grafana, Perses, OpenObserve, SigNoz and OpenSearch Dashboards need
-   only a template of the URL, not an adapter each.
+4. **`ui` links** (§7.7): a template of the address for each tool, in a crate of their own that asks nothing of them. Perses, and any other, by `web`.
 
 In λORM 0.3.3, that is where the languages are (§7.3): the `step` without decimals, for OpenObserve; the dialect of Quickwit, without `.keyword`; a column
 inside of an object, for OpenSearch; and SQL over HTTP for OpenObserve and GreptimeDB. It already had `GreptimeDB` by MySQL's protocol, that would
@@ -99,7 +98,7 @@ have brought that driver into `oversight-ops`, and another port to open.
 | 2, **built** | λORM 0.3.3; `openobserve`, `quickwit`, logs of `greptimedb` | The four stores, whole |
 | 3, **built** | `AlertSource` with `alertmanager`, also for Grafana; its tab in the UI and the IDE | Alerts by service |
 | 4, **built** | `signoz`, `netdata`, `zabbix` | The rest |
-| 5 | The `ui` links | The way from a service to each tool |
+| 5, **built** | The `ui` links | The way from a service to each tool |
 
 Uptime Kuma, once Prometheus scrapes it, needs only an entity and a preset; Vector, a service in the `domain`.
 

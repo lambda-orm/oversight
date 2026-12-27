@@ -111,13 +111,13 @@ const TELEMETRY: [&str; 29] = [
     "zipkin",
     "grafana",
     "vmui",
-    "victorialogs-ui",
     "jaeger-ui",
     "kibana",
     "opensearch-dashboards",
     "sentry-ui",
     "openobserve-ui",
     "signoz-ui",
+    "web",
     "platform",
 ];
 

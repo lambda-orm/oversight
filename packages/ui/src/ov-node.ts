@@ -19,9 +19,10 @@ import './ov-traces.ts'
 import { COLORS } from './colors.ts'
 import { CHART_STYLES, seriesColor, sparkline } from './chart.ts'
 import { icon } from './icons.ts'
+import { allToolLinks, toolLinks } from './tool-links.ts'
 import './ov-chart.ts'
 import { formatBytes, formatValue, totalOf } from './format.ts'
-import type { InstanceStats, LogLine, Series, ServiceStatus, State, Status, TelemetryLog, TelemetrySources, Topology, TopologyRelation } from './types.ts'
+import type { InstanceStats, LogLine, Series, ServiceStatus, State, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, TopologyRelation } from './types.ts'
 
 const ACTIONS: Action[] = ['start', 'restart', 'stop']
 type View = 'overview' | 'metrics' | 'logs' | 'traces' | 'alerts' | 'relations' | 'details'
@@ -69,6 +70,7 @@ export class OvNode extends LitElement {
 		follow: { state: true },
 		opsApi: { type: String, attribute: 'ops-api' },
 		sources: { state: true },
+		links: { state: true },
 		logSource: { state: true },
 		since: { state: true },
 		filterText: { state: true },
@@ -105,6 +107,8 @@ export class OvNode extends LitElement {
 	follow = false
 	opsApi = ''
 	sources?: TelemetrySources
+	/** Where the tools show the service, by range */
+	links: Record<number, ToolLink[]> = {}
 	/** The logs' source: PLATFORM or a telemetry source's name */
 	logSource?: string
 	since = 3600
@@ -192,6 +196,7 @@ export class OvNode extends LitElement {
 		.filters input[type=search] { flex: 1 1 120px; min-width: 0; padding: 4px 8px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; }
 		.filters label { display: inline-flex; align-items: center; gap: 5px; }
 		.filters .tool { margin-left: auto; }
+		dd.chips { gap: 4px 14px; }
 		.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 18px 24px; --ov-chart-height: 120px; }
 		.logs { margin: 0 -14px; font: 11.5px/1.5 ui-monospace, monospace; }
 		.log { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 0 8px; padding: 2px 14px 2px 11px; border-left: 3px solid transparent; }
@@ -224,6 +229,7 @@ export class OvNode extends LitElement {
 			this.tlogs = undefined
 			this.stats = undefined
 			this.presets = undefined
+			this.links = {}
 			this.charts = {}
 			this.logsError = undefined
 			this.metricError = undefined
@@ -259,10 +265,19 @@ export class OvNode extends LitElement {
 				this.sources = { logs: [], metrics: {} }
 			}
 		}
+		this.loadLinks(this.range)
 		if (this.logSource === undefined) this.logSource = this.sources?.defaultLogs ?? PLATFORM
 		if (this.service?.supervised) this.loadStats()
 		if (this.service) this.enter()
 		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
+	}
+
+	/** Once by range: they don't change. An older oversight-ops has none */
+	private async loadLinks (range: number) {
+		if (!this.opsApi || !this.service || this.links[range]) return
+		const id = this.serviceId
+		const links = await this.ops().links(id, range).catch(() => [])
+		if (id === this.serviceId) this.links = { ...this.links, [range]: links }
 	}
 
 	private async loadStats () {
@@ -428,11 +443,11 @@ export class OvNode extends LitElement {
 					<option value=${PLATFORM} ?selected=${!this.logSource}>${t(lang, 'platformLogs')}</option>
 					${sources.map(n => html`<option value=${n} ?selected=${n === this.logSource}>${n}</option>`)}
 				</select>` : nothing}
-				${telemetry ? this.ranges(this.since, secs => { this.since = secs; this.loadLogs() }) : nothing}
+				${telemetry ? this.ranges(this.since, secs => { this.since = secs; this.loadLinks(secs); this.loadLogs() }) : nothing}
 				<select aria-label=${t(lang, 'lines')} @change=${(e: Event) => { this.tail = Number((e.target as HTMLSelectElement).value); this.loadLogs() }}>
 					${TAILS.map(n => html`<option value=${n} ?selected=${n === this.tail}>${n} ${t(lang, 'lines')}</option>`)}
 				</select>
-				${this.refresh(() => this.loadLogs())}
+				${this.refresh(() => this.loadLogs())}${telemetry ? toolLinks(this.links[this.since], 'logs', lang) : nothing}
 				${telemetry ? html`<input type="search" aria-label=${t(lang, 'contains')} placeholder=${t(lang, 'contains')} .value=${this.filterText}
 					@change=${(e: Event) => { this.filterText = (e.target as HTMLInputElement).value; this.loadLogs() }}>` : nothing}
 				<label><input type="checkbox" .checked=${this.follow} @change=${(e: Event) => { this.follow = (e.target as HTMLInputElement).checked; if (this.follow) this.loadLogs() }}>${t(lang, 'follow')}</label>
@@ -454,7 +469,7 @@ export class OvNode extends LitElement {
 		const without = this.presets.filter(p => !drawn.includes(p))
 		// the same times in every chart
 		const times = Object.values(this.charts).flatMap(c => typeof c === 'string' ? [] : c.flatMap(x => x.points.length ? [x.points[0][0], x.points.at(-1)![0]] : []))
-		return html`<div class="filters">${this.ranges(this.range, secs => { this.range = secs; this.loadMetrics() })}${this.refresh(() => this.loadMetrics())}</div>
+		return html`<div class="filters">${this.ranges(this.range, secs => { this.range = secs; this.loadLinks(secs); this.loadMetrics() })}${this.refresh(() => this.loadMetrics())}${toolLinks(this.links[this.range], 'metrics', lang)}</div>
 			${this.metricError ? html`<div class="error">${this.metricError}</div>` : nothing}
 			${!this.presets.length && !this.metricError ? html`<div class="muted">${t(lang, 'noData')}</div>` : nothing}
 			<div class="charts">${drawn.map(p => {
@@ -583,7 +598,7 @@ export class OvNode extends LitElement {
 			case 'traces': return html`<ov-traces .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken} .serviceId=${this.serviceId}></ov-traces>`
 			case 'relations': return this.relationsView(s)
 			case 'details': return this.detailsView(s)
-			default: return html`${this.overview(s)}${this.access(s)}`
+			default: return html`${this.overview(s)}${this.access(s)}${allToolLinks(this.links[this.range], this.lang)}`
 		}
 	}
 

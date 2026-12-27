@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { Alerts, AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, Topology, Trace, Traces, TraceSummary, TopologyLayout, View } from './types.ts'
+import type { Alerts, AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, Trace, Traces, TraceSummary, TopologyLayout, View } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -138,6 +138,12 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 			call<Traces>('GET', `/v1/traces${query({ services: ids.join(','), ...traceQuery(options), between: options.between ? 'true' : undefined })}`, signal),
 		/** The alerts that fire now: of these services or, without them, all, also the ones of none (oversight 0.9.0) */
 		alerts: (ids?: string[], signal?: AbortSignal) => call<Alerts>('GET', `/v1/alerts${query({ services: ids?.join(',') })}`, signal),
+		/** Where the tools show this service (Grafana, Kibana…), over the last `since` seconds (oversight 0.10.0) */
+		links: (id: string, since?: number, signal?: AbortSignal) =>
+			call<{ links: ToolLink[] }>('GET', `/v1/services/${segment(id)}/links${query({ since })}`, signal).then(r => r.links),
+		/** Where the tools show a trace (oversight 0.10.0) */
+		traceLinks: (traceId: string, signal?: AbortSignal) =>
+			call<{ links: ToolLink[] }>('GET', `/v1/traces/${segment(traceId)}/links`, signal).then(r => r.links),
 		/** One trace, whole */
 		trace: (traceId: string, signal?: AbortSignal) => call<Trace>('GET', `/v1/traces/${segment(traceId)}`, signal),
 		presets: (id: string, signal?: AbortSignal) =>

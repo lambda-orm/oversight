@@ -23,9 +23,9 @@ infrastructure:
       headers: { X-Scope-OrgID: "${lgtmTenant:}" }
       timeout: 10s
       fields: { service.name: resource.service.name }
+    # the address the browser opens it by, and the uids of its data sources
     ui:
       adapter: grafana
       url: ${grafanaUrl:http://grafana:3000}
       orgId: ${grafanaOrg:1}
       datasources: { prometheus: prometheus, loki: loki, tempo: tempo }
-      range: { from: now-1h, to: now }

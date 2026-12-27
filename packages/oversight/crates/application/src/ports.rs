@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::desired::Desired;
 use crate::error::AppResult;
+use crate::links::{Signal, Store};
 
 /// A supervised service as a platform sees it: the catalog's id and its name
 /// on the platform.
@@ -429,6 +430,25 @@ pub trait AlertSource: Send + Sync {
     fn alerts(&self) -> AppResult<Vec<Fired>>;
 }
 
+/// What a tool is opened on: a signal of a service, in the store it is in.
+#[derive(Clone, Copy, Debug)]
+pub struct LinkQuery<'a> {
+    pub signal: Signal,
+    pub store: &'a Store,
+    pub selector: &'a Selector,
+    /// Seconds back from now.
+    pub since_secs: u64,
+}
+
+/// A tool people look at the telemetry with (Grafana, Kibana…). It works addresses out: it asks the tool for nothing.
+pub trait UiLinks: Send + Sync {
+    /// What it is called.
+    fn title(&self) -> &str;
+    /// None: it doesn't show that signal, or not of that store.
+    fn service(&self, q: &LinkQuery) -> Option<String>;
+    fn trace(&self, store: &Store, trace_id: &str) -> Option<String>;
+}
+
 /// What the scenario says of its metrics, for every source: the named query sets
 /// (`observability.presets`) and what they read (`observability.entities`).
 #[derive(Clone, Debug, Default)]
@@ -460,6 +480,13 @@ pub trait TelemetryFactory: Send + Sync {
         _name: &str,
         _settings: &Map<String, Value>,
     ) -> Option<Result<Box<dyn AlertSource>, String>> {
+        None
+    }
+    fn ui(
+        &self,
+        _name: &str,
+        _settings: &Map<String, Value>,
+    ) -> Option<Result<Box<dyn UiLinks>, String>> {
         None
     }
     fn metrics(

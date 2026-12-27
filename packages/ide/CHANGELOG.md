@@ -1,5 +1,10 @@
 # Changelog
 
+### Unreleased
+
+- **From each service to the tool**: its metrics, its logs, its traces and each trace open in Grafana, VMUI, Jaeger, Kibana… already on it.
+- The alerts of Grafana, without its internal labels.
+
 ### 0.6.0 (2026-12-27)
 
 - oversight-ui 0.8.0. It needs oversight 0.9.0 for the alerts.

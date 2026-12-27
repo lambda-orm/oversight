@@ -1,5 +1,14 @@
 # Changelog
 
+### Unreleased
+
+- **The links to the tools**: where Grafana, VMUI, Jaeger, Kibana, OpenSearch Dashboards, OpenObserve, SigNoz or any other by a template (`web`) show the
+  metrics, the logs and the traces of a service, or a trace. `GET /v1/services/{id}/links` and `GET /v1/traces/{id}/links` of `ops serve`, and the MCP's
+  `links_get` (docs/OVERSIGHT.md §7.7).
+- `vmui` has also the pages of VictoriaLogs (`logs`) and of VictoriaTraces (`traces`): `victorialogs-ui`, that did nothing, is gone.
+- The fragments: `victorialogsUiUrl`, `victoriatracesUiUrl`, `openobserveUiUrl`, `signozUiUrl`, and the data views of Kibana and of OpenSearch Dashboards
+  (`logsView`, `metricsView`, `tracesView`). `range` of Grafana's `ui`, that did nothing, is gone.
+
 ### 0.9.0 (2026-12-27)
 
 - **The alerts that fire now**, each with its service: `observability.alerts`, a signal more, and `GET /v1/alerts[?services=a,b]` of `ops serve` and the

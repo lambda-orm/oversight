@@ -45,7 +45,6 @@ pub const TELEMETRY: [&str; 29] = [
     "zipkin",
     "grafana",
     "vmui",
-    "victorialogs-ui",
     "jaeger-ui",
     "kibana",
     "opensearch-dashboards",
@@ -55,6 +54,7 @@ pub const TELEMETRY: [&str; 29] = [
     "zabbix",
     "signoz",
     "signoz-ui",
+    "web",
     "platform",
 ];
 

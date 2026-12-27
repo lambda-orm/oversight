@@ -31,6 +31,7 @@ use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter}
 use oversight_telemetry_lambdaorm::{
     LogsFactory, MetricsFactory, OpenObserveFactory, StoreFactory, TracesFactory,
 };
+use oversight_telemetry_links::UiFactory;
 use oversight_telemetry_rest::{
     AlertmanagerFactory, JaegerFactory, NetdataFactory, SignozFactory, ZabbixFactory,
 };
@@ -62,6 +63,14 @@ pub fn registry() -> TelemetryRegistry {
         .with(Box::new(StoreFactory::elasticsearch()))
         .with(Box::new(StoreFactory::opensearch()))
         .with(Box::new(StoreFactory::influxdb()))
+        .with(Box::new(UiFactory::grafana()))
+        .with(Box::new(UiFactory::vmui()))
+        .with(Box::new(UiFactory::jaeger()))
+        .with(Box::new(UiFactory::kibana()))
+        .with(Box::new(UiFactory::opensearch_dashboards()))
+        .with(Box::new(UiFactory::openobserve()))
+        .with(Box::new(UiFactory::signoz()))
+        .with(Box::new(UiFactory::web()))
 }
 
 /// The telemetry of a stage.
@@ -199,7 +208,7 @@ fn route(
     // the id `<site>/<name>` may come decoded: what lies between `services/` and the operation
     if decoded.len() > 3 && decoded[0] == "v1" && decoded[1] == "services" {
         let n = decoded.len();
-        let end = if ["logs", "metrics", "traces"].contains(&decoded[n - 1].as_str()) {
+        let end = if ["logs", "metrics", "traces", "links"].contains(&decoded[n - 1].as_str()) {
             n - 1
         } else if decoded[n - 2] == "metrics" {
             n - 2
@@ -263,6 +272,12 @@ fn route(
         ["v1", "services", id, "traces"] => telemetry
             .traces(&decode(id), since, traces, trace_filter(query), &caller)
             .map(|list| json!({ "traces": list })),
+        ["v1", "services", id, "links"] => telemetry
+            .links(id, since, &caller)
+            .map(|l| json!({ "links": l })),
+        ["v1", "traces", trace, "links"] => telemetry
+            .trace_links(trace, &caller)
+            .map(|l| json!({ "links": l })),
         ["v1", "traces"] => telemetry
             .traces_of(
                 &services(query),
@@ -347,6 +362,28 @@ mod tests {
         let viewer = Some("Bearer v");
         let url = "/v1/telemetry/logs/loki/test";
         assert_eq!(route(&t, &auth, &method, url, viewer).0, 403);
+    }
+
+    #[test]
+    fn where_the_tools_show_it() {
+        let t = plant();
+        let auth = Auth::from(&json!({ "credentials": {
+            "o": { "adapter": "token", "token": "o", "grant": ["read", "telemetry"] }
+        } }))
+        .unwrap();
+        let method = tiny_http::Method::Get;
+        let get = |url: &str| route(&t, &auth, &method, url, Some("Bearer o"));
+        let id = t.catalog().services.keys().next().unwrap().to_string();
+        let (code, told) = get(&format!("/v1/services/{id}/links?since=900"));
+        assert_eq!(code, 200, "{told}");
+        assert!(told["links"].is_array());
+        assert_eq!(
+            get(&format!("/v1/services/{}/links", id.replace('/', "%2F"))).0,
+            200
+        );
+        assert_eq!(get("/v1/services/s/nope/links").0, 404);
+        assert_eq!(get("/v1/traces/ab12/links").0, 200);
+        assert_eq!(get("/v1/traces/nothex/links").0, 400);
     }
 
     #[test]

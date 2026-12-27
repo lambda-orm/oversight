@@ -1,6 +1,7 @@
 # The lab elk: Elasticsearch and Kibana
 version: 1
 include: [common.yaml, stacks/elk.yaml]
+vars: { kibanaUrl: "${KIBANA_URL}", logsView: lab-logs, metricsView: lab-metrics, tracesView: lab-traces }
 
 domain:
   volumes:

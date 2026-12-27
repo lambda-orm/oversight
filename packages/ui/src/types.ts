@@ -164,6 +164,16 @@ export interface TelemetrySources {
 	alerts?: string[]
 }
 
+export type Signal = 'metrics' | 'logs' | 'traces'
+
+/** Where a tool shows a signal of a service, or a trace (oversight-ops 0.10.0) */
+export interface ToolLink {
+	signal: Signal
+	/** What it is called: Grafana, Kibana… */
+	tool: string
+	url: string
+}
+
 /** An alert that fires now (GET /v1/alerts of oversight-ops 0.9.0) */
 export interface Alert {
 	id: string

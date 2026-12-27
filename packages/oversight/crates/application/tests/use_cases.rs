@@ -702,3 +702,82 @@ fn the_alerts_are_of_a_service_the_most_serious_first() {
     assert_eq!(of_web.unwrap().alerts.len(), 1);
     assert!(telemetry.alerts(None, &Caller::remote(&["read"])).is_err());
 }
+
+/// Tells what it was asked for.
+struct Shows(&'static str);
+impl oversight_application::UiLinks for Shows {
+    fn title(&self) -> &str {
+        self.0
+    }
+    fn service(&self, q: &oversight_application::LinkQuery) -> Option<String> {
+        let name = &q.selector.attributes["service.name"];
+        Some(format!("{}/{name}/{}", q.store.adapter, q.since_secs))
+    }
+    fn trace(&self, store: &oversight_application::Store, id: &str) -> Option<String> {
+        Some(format!("{}/{id}", store.adapter))
+    }
+}
+struct ShowsFactory;
+impl oversight_application::TelemetryFactory for ShowsFactory {
+    fn adapter(&self) -> &'static str {
+        "grafana"
+    }
+    fn ui(
+        &self,
+        name: &str,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<Result<Box<dyn oversight_application::UiLinks>, String>> {
+        let title = if name == "other" { "Other" } else { "Grafana" };
+        Some(Ok(Box::new(Shows(title))))
+    }
+}
+
+#[test]
+fn a_service_has_its_links_in_each_tool() {
+    let (mut sc, _dir) = web_and_db("logs: { adapter: loki }, ui: { adapter: grafana }");
+    sc.observability["ui"]["other"] = serde_json::json!({ "adapter": "grafana" });
+    let set = |sc: &mut oversight_config::Scenario, name: &str, ui: serde_json::Value| {
+        let mut all = sc.catalog.services.values_mut();
+        all.find(|s| s.id.name == name).unwrap().observability =
+            serde_json::json!({ "ui": ui, "service": "it" });
+    };
+    set(&mut sc, "db", serde_json::json!(false));
+    let registry = || {
+        oversight_application::TelemetryRegistry::default()
+            .with(Box::new(EchoFactory))
+            .with(Box::new(ShowsFactory))
+    };
+    let (telemetry, warnings) = oversight_application::Telemetry::new(&sc, &registry());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let told = |t: &oversight_application::Telemetry, id: &str| -> Vec<(String, String)> {
+        let links = t.links(id, 10, &Caller::local()).unwrap();
+        links.into_iter().map(|l| (l.tool, l.url)).collect()
+    };
+    // only of the signals there is a store of; the least range is a minute
+    let url = "loki/web/60".to_owned();
+    assert_eq!(
+        told(&telemetry, "web"),
+        [("Grafana".into(), url.clone()), ("Other".into(), url)]
+    );
+    assert!(told(&telemetry, "db").is_empty(), "its `ui` is false");
+    assert!(telemetry.links("nope", 60, &Caller::local()).is_err());
+    assert!(
+        telemetry
+            .links("web", 60, &Caller::remote(&["read"]))
+            .is_err()
+    );
+    // no store of traces
+    assert!(
+        telemetry
+            .trace_links("ab", &Caller::local())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(telemetry.trace_links("../x", &Caller::local()).is_err());
+    set(&mut sc, "web", serde_json::json!("other"));
+    let (telemetry, _) = oversight_application::Telemetry::new(&sc, &registry());
+    assert_eq!(
+        told(&telemetry, "web"),
+        [("Other".to_owned(), "loki/it/60".to_owned())]
+    );
+}

@@ -28,4 +28,4 @@ infrastructure:
       timeout: 10s
       # the ones a span shows
       attributes: [http.request.method, http.route, http.response.status_code, url.path, server.address, peer.service, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
-    ui: { adapter: openobserve-ui, url: "${openobserveUrl:http://openobserve:5080}" }
+    ui: { adapter: openobserve-ui, url: "${openobserveUiUrl:${openobserveUrl:http://openobserve:5080}}", organization: "${openobserveOrg:default}" }
