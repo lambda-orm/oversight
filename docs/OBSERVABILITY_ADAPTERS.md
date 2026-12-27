@@ -1,7 +1,7 @@
 # Observability adapters: what each tool needs
 
 Analysis of 2026-12-26 of twelve open source tools, for oversight to read them. It completes docs/OVERSIGHT.md §7. **All of it is
-built**: phase 1 in oversight 0.8.0; phases 2, 3 and 4 in 0.9.0, over λORM 0.3.3; phase 5, the `ui` links, after it.
+built**: phase 1 in oversight 0.8.0; phases 2, 3 and 4 in 0.9.0, over λORM 0.3.3; phase 5, the `ui` links, in 0.10.0.
 
 **Tried** means: the tool in a container, the same service (20 traces of two spans, 20 logs, a counter) sent by OTLP, and asked by its
 API; "with today's adapter", by `oversight-ops` 0.8.0 with only its configuration changed. The rest is from its documentation, and says so.

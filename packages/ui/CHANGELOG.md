@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.9.0 (2026-12-27)
 
 - `<ov-topology>`: takes its colors again when the theme of the page changes. `--ov-on-accent`: what is written over the accent (white by default).
 - The client: `things()`, `thing()`, `saveThing()`, `deleteThing()` and `toYaml()`, to change the definition, and `knownServices()` and `knownService()`; their

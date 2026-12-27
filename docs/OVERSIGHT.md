@@ -993,6 +993,8 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `metrics_presets`, `metrics_query`, `metrics_compare` | `GET /v1/services/{id}/metrics[/{preset}]`, `GET /v1/metrics/{preset}` |
 | `traces_between` | `GET /v1/traces?services=…&between=true` |
 | `traces_search`, `trace_get` | `GET /v1/services/{id}/traces`, `GET /v1/traces/{id}` |
+| `alerts_list` | `GET /v1/alerts` |
+| `links_get` | `GET /v1/services/{id}/links`, `GET /v1/traces/{id}/links` |
 | `host_metrics_presets`, `host_metrics_query` | `GET /v1/hosts/{id}/metrics[/{preset}]` |
 
 - **Resources:** `oversight://guide`, `status`, `topology`, `views`, `hosts`, `stats`, `services/{service}[/logs]` and `layouts/{view}`;
