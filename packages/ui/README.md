@@ -39,7 +39,7 @@ metrics).
 
 ## Theme
 
-CSS variables on the element or any ancestor: `--ov-bg`, `--ov-fg`, `--ov-muted`, `--ov-border`, `--ov-accent`,
+CSS variables on the element or any ancestor: `--ov-bg`, `--ov-fg`, `--ov-muted`, `--ov-border`, `--ov-accent`, `--ov-on-accent` (what is written on it),
 `--ov-font`, and one per state: `--ov-running`, `--ov-starting`, `--ov-degraded`, `--ov-blocked`, `--ov-stopped`,
 `--ov-missing`, `--ov-unknown`; the chart's series `--ov-series-1` … `--ov-series-6`;
 the services in the history, `--ov-service-1` … `--ov-service-12` (from the 13th, the same ones, dashed).

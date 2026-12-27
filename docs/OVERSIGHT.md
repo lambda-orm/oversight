@@ -1048,8 +1048,9 @@ portal**, whatever its framework.
 
 Laid out as the Data Gateway's: a bar over everything, a tree at the left and what is opened in tabs.
 
-- **Bar:** the menu of the application (preferences, about), show or hide the tree, **`+`: a new connection**, and what the tab shown
+- **Bar:** the menu of the application (preferences: the language and the theme; wiki; update; about), show or hide the tree, **`+`: a new connection**, and what the tab shown
   offers (the diagram's tools, refresh, search).
+- **Update** asks the API of GitHub for the latest release, only when it is chosen. The desktop app installs it; the web one says which image to take.
 - **Connection:** its address, its token and the **stage** it works with: another stage is another connection.
 - **Tree:** each connection with its **domain** (its services in one list, with a search by name, description, criticality, tag, group or
   protocol; and its volumes), its **infrastructure** (the sources, the observability by signal, the networks, and the hosts of

@@ -68,7 +68,7 @@ export class DefinePage extends LitElement {
 		small, .muted { font-size: 12.5px; color: var(--ov-muted); }
 		code { font: 12px ui-monospace, monospace; }
 		button { padding: 6px 14px; font: inherit; color: var(--ov-fg); background: var(--ov-bg); border: 1px solid var(--ov-border); border-radius: 6px; cursor: pointer; }
-		button.primary { color: #fff; background: var(--ov-accent); border-color: var(--ov-accent); }
+		button.primary { color: var(--ov-on-accent, #fff); background: var(--ov-accent); border-color: var(--ov-accent); }
 		button.tool { display: inline-flex; padding: 5px; }
 		button.tool:hover { border-color: var(--ov-accent); }
 		button[aria-pressed=true] { border-color: var(--ov-accent); color: var(--ov-accent); }

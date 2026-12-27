@@ -2,6 +2,7 @@
 
 ### Unreleased
 
+- `<ov-topology>`: takes its colors again when the theme of the page changes. `--ov-on-accent`: what is written over the accent (white by default).
 - The client: `things()`, `thing()`, `saveThing()`, `deleteThing()` and `toYaml()`, to change the definition, and `knownServices()` and `knownService()`; their
   types (oversight 0.10.0).
 - `<ov-topology>`: the diagram takes the room there is down to the bottom of the window, or of what scrolls it, also as it changes (it was 70% of the window).

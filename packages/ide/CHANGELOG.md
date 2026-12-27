@@ -4,6 +4,9 @@
 
 - **All that the YAML defines can be added, changed and taken out** from the tree: services, volumes, nodes, layers, sites, sources, stages, observability,
   networks, mappings, views… Each one in a form or as YAML. It needs oversight 0.10.0 and a credential with `admin`.
+- **The look of the Data Gateway's IDE**: its tree (the connections, each one with what can be done with a row when it is looked at) and its **themes**, with a
+  preview of each one, or the one of the system.
+- **Update** in the menu: the latest version and how to take it; the desktop app installs it. And the **Wiki**.
 - **A new service starts from the known ones**, in cards with a search: PostgreSQL, Kafka, Keycloak, Grafana…
 - **The diagram of a view takes the whole tab.**
 - **A view as each of its roles sees it**, with a picker in its tab.

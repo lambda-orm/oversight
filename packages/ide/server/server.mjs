@@ -147,9 +147,10 @@ const fromHere = (req) => {
 	} catch { return false }
 }
 
-// the app: nothing from elsewhere (Monaco and its workers are bundled), never framed; it talks only to its own origin
+// the app: nothing from elsewhere (Monaco and its workers are bundled), never framed; it talks only to its own origin and to
+// the API of GitHub, that tells the latest version when it is asked for
 const SECURITY = {
-	'Content-Security-Policy': "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'",
+	'Content-Security-Policy': "default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'",
 	'X-Frame-Options': 'DENY',
 	'Referrer-Policy': 'no-referrer',
 	'X-Content-Type-Options': 'nosniff'
