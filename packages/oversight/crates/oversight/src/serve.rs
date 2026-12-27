@@ -39,7 +39,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oversight_application::{AppError, Caller, Layouts, Oversight, SourceAdmin, Views};
+use oversight_application::{AppError, Caller, Layouts, Look, Oversight, SourceAdmin, Views};
 use serde_json::{Value, json};
 
 use crate::auth::Auth;
@@ -144,22 +144,30 @@ pub fn run(args: &[String]) -> ExitCode {
                 authorization,
                 body,
             )
-        } else if url.starts_with("/v1/layouts/") {
-            layout_route(&app.layouts, &app.auth, method, url, authorization, body)
-        } else if url.starts_with("/v1/config/") {
-            let admin = all.admin(authorization);
-            config_route(&live, &app, admin, method, url, authorization, body)
         } else {
-            route(
-                &app.oversight,
-                &app.views,
-                &app.auth,
-                method,
-                url,
-                authorization,
-            )
+            answered(&live, &app, method, url, authorization, body)
         }
     })
+}
+
+/// The answer to a request of a stage, but the MCP's.
+pub fn answered(
+    live: &Live,
+    app: &App,
+    method: &tiny_http::Method,
+    url: &str,
+    authorization: Option<&str>,
+    body: &[u8],
+) -> (u16, Value) {
+    if url.starts_with("/v1/layouts/") {
+        layout_route(&app.layouts, &app.auth, method, url, authorization, body)
+    } else if url.starts_with("/v1/config/") {
+        let admin = live.stages().admin(authorization);
+        config_route(live, app, admin, method, url, authorization, body)
+    } else {
+        let (o, views) = (&app.oversight, &app.views);
+        route(o, views, &app.auth, method, url, authorization)
+    }
 }
 
 /// Whether a request is for the MCP.
@@ -313,15 +321,19 @@ fn route(
         return (403, json!({ "error": "this credential may not read" }));
     }
     let view = param(query, "view").map(decode).filter(|v| !v.is_empty());
-    let view = view.as_deref();
+    let role = param(query, "role").map(decode).filter(|v| !v.is_empty());
+    let look = match Look::asked(view.as_deref(), role.as_deref()) {
+        Ok(look) => look,
+        Err(e) => return (code(&e), json!({ "error": e.to_string() })),
+    };
     let result = match parts.as_slice() {
-        ["v1", "whoami"] if get => Ok(json!({ "permissions": caller.permissions })),
-        ["v1", "status"] if get => status(oversight, views, view, &caller),
-        ["v1", "topology"] if get => topology(oversight, views, view, &caller),
+        ["v1", "whoami"] if get => Ok(whoami(&caller)),
+        ["v1", "status"] if get => status(oversight, views, look, &caller),
+        ["v1", "topology"] if get => topology(oversight, views, look, &caller),
         ["v1", "views"] if get => views.list(&caller).map(|v| json!({ "views": v })),
         ["v1", "definition"] if get => views.definition(&caller).and_then(|d| to_json(&d)),
-        ["v1", "hosts"] if get => Ok(hosts(oversight)),
-        ["v1", "stats"] if get => stats(oversight, views, view, &caller),
+        ["v1", "hosts"] if get => Ok(hosts(oversight, &caller)),
+        ["v1", "stats"] if get => stats(oversight, views, look, &caller),
         ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
         ["v1", "services", id, "stats"] if get => oversight
             .stats(id, &caller)
@@ -352,9 +364,18 @@ fn route(
     }
 }
 
+/// What a credential may do and, if it sees only a part, by which roles.
+pub fn whoami(caller: &Caller) -> Value {
+    let mut told = json!({ "permissions": caller.permissions });
+    if let Some(seen) = &caller.seen {
+        told["roles"] = json!(seen.roles);
+    }
+    told
+}
+
 /// The hosts of every platform, and why some couldn't be read.
-pub fn hosts(oversight: &Oversight) -> Value {
-    let (hosts, errors) = oversight.hosts();
+pub fn hosts(oversight: &Oversight, caller: &Caller) -> Value {
+    let (hosts, errors) = oversight.hosts(caller);
     json!({
         "hosts": hosts.into_iter().map(|(p, h)| json!({ "platform": p, "host": h })).collect::<Vec<_>>(),
         "platformErrors": errors,
@@ -365,12 +386,12 @@ pub fn hosts(oversight: &Oversight) -> Value {
 pub fn status(
     oversight: &Oversight,
     views: &Views,
-    view: Option<&str>,
+    look: Option<Look>,
     caller: &Caller,
 ) -> Result<Value, AppError> {
     let status = oversight.status(caller);
-    match view {
-        Some(view) => to_json(&views.status(view, status)?),
+    match look {
+        Some(look) => to_json(&views.status(look, status, caller)?),
         None => to_json(&status),
     }
 }
@@ -379,12 +400,12 @@ pub fn status(
 pub fn topology(
     oversight: &Oversight,
     views: &Views,
-    view: Option<&str>,
+    look: Option<Look>,
     caller: &Caller,
 ) -> Result<Value, AppError> {
     let topology = oversight.topology(caller)?;
-    match view {
-        Some(view) => to_json(&views.topology(view, topology)?),
+    match look {
+        Some(look) => to_json(&views.topology(look, topology, caller)?),
         None => to_json(&topology),
     }
 }
@@ -393,13 +414,13 @@ pub fn topology(
 pub fn stats(
     oversight: &Oversight,
     views: &Views,
-    view: Option<&str>,
+    look: Option<Look>,
     caller: &Caller,
 ) -> Result<Value, AppError> {
     oversight
         .all_stats(caller)
-        .and_then(|all| match view {
-            Some(view) => views.stats(view, all),
+        .and_then(|all| match look {
+            Some(look) => views.stats(look, all, caller),
             None => Ok(all),
         })
         .map(|(stats, errors)| json!({ "services": stats, "errors": errors }))

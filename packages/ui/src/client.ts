@@ -2,7 +2,7 @@
 // control, the platform's logs and stats, hosts) and the telemetry's (`oversight ops serve`: logs and metrics from the
 // scenario's backends). The portal gives each base URL (behind its gateway) and, if the API asks for one, how to get the
 // credential.
-import type { Alerts, AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, Trace, Traces, TraceSummary, TopologyLayout, View } from './types.ts'
+import type { Alerts, AllStats, Definition, Hosts, InstanceStats, LogLine, Series, ServiceStatus, Source, SourceConfig, SourceTest, StageInfo, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, Trace, Traces, TraceSummary, TopologyLayout, View, Whoami } from './types.ts'
 
 export type TokenSource = () => string | undefined | null | Promise<string | undefined | null>
 
@@ -24,6 +24,12 @@ export const query = (values: Record<string, string | number | undefined | null>
 	const parts = Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')
 		.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
 	return parts.length ? `?${parts.join('&')}` : ''
+}
+
+/** What the elements take as their `view`: a view, or a view as one of its roles sees it (`sales/seller`: a name has no `/`) */
+export const lookOf = (look?: string): { view?: string, role?: string } => {
+	const [view, role] = (look ?? '').split('/')
+	return { view: view || undefined, role: role || undefined }
 }
 
 const caller = (api: string, getToken?: TokenSource) => {
@@ -55,17 +61,17 @@ const caller = (api: string, getToken?: TokenSource) => {
 export const createClient = (api: string, getToken?: TokenSource) => {
 	const call = caller(api, getToken)
 	return {
-		/** Of everything, or only what a view shows (by its layers) */
-		status: (signal?: AbortSignal, view?: string) => call<Status>('GET', `/v1/status${query({ view })}`, signal),
+		/** Of everything, or only what a view shows (by its layers); `view/role`, only what that role of it sees (oversight 0.10.0) */
+		status: (signal?: AbortSignal, view?: string) => call<Status>('GET', `/v1/status${query(lookOf(view))}`, signal),
 		service: (id: string, signal?: AbortSignal) => call<ServiceStatus>('GET', `/v1/services/${segment(id)}`, signal),
 		logs: (id: string, tail = 200, signal?: AbortSignal) =>
 			call<{ lines: LogLine[] }>('GET', `/v1/services/${segment(id)}/logs?tail=${tail}`, signal).then(r => r.lines),
 		act: (id: string, action: Action) => call<{ ok: boolean }>('POST', `/v1/services/${segment(id)}/${action}`),
 		stats: (id: string, signal?: AbortSignal) =>
 			call<{ instances: InstanceStats[] }>('GET', `/v1/services/${segment(id)}/stats`, signal).then(r => r.instances),
-		allStats: (signal?: AbortSignal, view?: string) => call<AllStats>('GET', `/v1/stats${query({ view })}`, signal),
+		allStats: (signal?: AbortSignal, view?: string) => call<AllStats>('GET', `/v1/stats${query(lookOf(view))}`, signal),
 		hosts: (signal?: AbortSignal) => call<Hosts>('GET', '/v1/hosts', signal),
-		topology: (signal?: AbortSignal, view?: string) => call<Topology>('GET', `/v1/topology${query({ view })}`, signal),
+		topology: (signal?: AbortSignal, view?: string) => call<Topology>('GET', `/v1/topology${query(lookOf(view))}`, signal),
 		/** The views the scenario defines; none, of an oversight without them (before 0.8) */
 		views: (signal?: AbortSignal) => call<{ views: View[] }>('GET', '/v1/views', signal).then(r => r.views, (e: OversightError) => {
 			if (e.status === 404) return [] as View[]
@@ -92,7 +98,7 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 			call<{ layout: TopologyLayout | null }>('GET', `/v1/layouts/${encodeURIComponent(view)}`, signal).then(r => r.layout),
 		saveLayout: (view: string, layout: TopologyLayout) => call<{ ok: boolean }>('PUT', `/v1/layouts/${encodeURIComponent(view)}`, undefined, layout),
 		deleteLayout: (view: string) => call<{ ok: boolean }>('DELETE', `/v1/layouts/${encodeURIComponent(view)}`),
-		whoami: (signal?: AbortSignal) => call<{ permissions: string[] }>('GET', '/v1/whoami', signal),
+		whoami: (signal?: AbortSignal) => call<Whoami>('GET', '/v1/whoami', signal),
 		live: (signal?: AbortSignal) => call<{ status: string }>('GET', '/health/live', signal)
 	}
 }
@@ -155,6 +161,6 @@ export const createOpsClient = (api: string, getToken?: TokenSource) => {
 			call<{ series: Series[], errors: Record<string, string> }>('GET', `/v1/metrics/${encodeURIComponent(preset)}${query({ services: ids.join(','), range })}`, signal),
 		hostMetric: (host: string, preset: string, range = 3600, signal?: AbortSignal) =>
 			call<{ series: Series[] }>('GET', `/v1/hosts/${encodeURIComponent(host)}/metrics/${encodeURIComponent(preset)}${query({ range })}`, signal).then(r => r.series),
-		whoami: (signal?: AbortSignal) => call<{ permissions: string[] }>('GET', '/v1/whoami', signal)
+		whoami: (signal?: AbortSignal) => call<Whoami>('GET', '/v1/whoami', signal)
 	}
 }

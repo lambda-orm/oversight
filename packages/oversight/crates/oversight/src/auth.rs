@@ -16,16 +16,17 @@
 //!
 //! A credential that doesn't verify is 401; when it can't be verified (no
 //! JWKS) the request is refused too: it fails closed. `access` is never
-//! granted over HTTP. With no `auth.credentials` at all, HTTP may only read
+//! granted over HTTP. A credential, or a rule of it, may have `roles` (`view.role`, §6.8): then it sees only what they see, and
+//! nothing at all if that can't be known. With no `auth.credentials` at all, HTTP may only read
 //! (the A0 behaviour).
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{DecodingKey, Validation, decode, decode_header};
-use oversight_application::Caller;
+use oversight_application::{AppResult, Caller, Views};
 use serde_json::{Map, Value};
 
 /// Keys are fetched again after this long, or when a token names a key that
@@ -33,7 +34,20 @@ use serde_json::{Map, Value};
 const JWKS_REFRESH: Duration = Duration::from_secs(600);
 const JWKS_RETRY: Duration = Duration::from_secs(60);
 
+/// Who knows what the roles of a credential see.
+pub trait Roles: Send + Sync {
+    fn limit(&self, caller: Caller, roles: &[String]) -> AppResult<Caller>;
+}
+
+impl Roles for Views {
+    fn limit(&self, caller: Caller, roles: &[String]) -> AppResult<Caller> {
+        Self::limit(self, caller, roles)
+    }
+}
+
 pub struct Auth {
+    /// None: a credential with roles is refused.
+    roles: Option<Arc<dyn Roles>>,
     credentials: Vec<Credential>,
     /// No credentials configured: HTTP only reads.
     open: bool,
@@ -49,6 +63,14 @@ struct Credential {
     name: String,
     kind: Kind,
     grant: Vec<String>,
+    roles: Vec<String>,
+}
+
+/// A rule: the claims it is for, and what it gives.
+struct Rule {
+    when: Map<String, Value>,
+    grant: Vec<String>,
+    roles: Vec<String>,
 }
 
 struct Jwt {
@@ -57,7 +79,7 @@ struct Jwt {
     /// The `Host` (and its scheme) the JWKS is asked with, if not the URL's.
     jwks_host: Option<(String, String)>,
     audience: Option<String>,
-    rules: Vec<(Map<String, Value>, Vec<String>)>,
+    rules: Vec<Rule>,
     keys: Mutex<Keys>,
 }
 
@@ -117,7 +139,11 @@ impl Auth {
                                 .and_then(Value::as_object)
                                 .cloned()
                                 .unwrap_or_default();
-                            (when, strings(r.get("grant")))
+                            Rule {
+                                when,
+                                grant: strings(r.get("grant")),
+                                roles: strings(r.get("roles")),
+                            }
                         })
                         .collect();
                     let jwks_host = match text("jwksHost").as_deref() {
@@ -152,11 +178,38 @@ impl Auth {
                 name: name.clone(),
                 kind,
                 grant: strings(c.get("grant")),
+                roles: strings(c.get("roles")),
             });
         }
         Ok(Self {
+            roles: None,
             open: credentials.is_empty(),
             credentials,
+        })
+    }
+
+    /// With who knows what each role sees.
+    #[must_use]
+    pub fn with_roles(mut self, roles: Arc<dyn Roles>) -> Self {
+        self.roles = Some(roles);
+        self
+    }
+
+    fn known(&self, grant: &[String], roles: &[String]) -> Result<Caller, Refused> {
+        let caller = caller(grant);
+        if roles.is_empty() {
+            return Ok(caller);
+        }
+        let unknown = || {
+            Refused(
+                403,
+                "what this credential may see can't be known now".into(),
+            )
+        };
+        let limited = self.roles.as_ref().ok_or_else(unknown)?;
+        limited.limit(caller, roles).map_err(|e| {
+            eprintln!("oversight: {e}");
+            unknown()
         })
     }
 
@@ -177,29 +230,30 @@ impl Auth {
                 .credentials
                 .iter()
                 .find(|c| matches!(c.kind, Kind::None))
-                .map(|c| caller(&c.grant))
-                .ok_or_else(|| {
-                    Refused(
+                .map(|c| self.known(&c.grant, &c.roles))
+                .unwrap_or_else(|| {
+                    Err(Refused(
                         401,
                         "a credential is needed (Authorization: Bearer …)".into(),
-                    )
+                    ))
                 });
         };
         let mut why = "the credential isn't valid".to_owned();
         for c in &self.credentials {
             match &c.kind {
                 Kind::Token(t) if same(t.as_bytes(), token.as_bytes()) => {
-                    return Ok(caller(&c.grant));
+                    return self.known(&c.grant, &c.roles);
                 }
                 Kind::Jwt(j) if looks_like_jwt(token) => match j.verify(token) {
                     Ok(claims) => {
                         let mut grant = c.grant.clone();
-                        for (when, g) in &j.rules {
-                            if matches(&claims, when) {
-                                grant.extend(g.iter().cloned());
-                            }
+                        // with a role in any of what applies it is limited: what adds up is what its roles see
+                        let mut roles = c.roles.clone();
+                        for rule in j.rules.iter().filter(|r| matches(&claims, &r.when)) {
+                            grant.extend(rule.grant.iter().cloned());
+                            roles.extend(rule.roles.iter().cloned());
                         }
-                        return Ok(caller(&grant));
+                        return self.known(&grant, &roles);
                     }
                     Err(e) => why = format!("{}: {e}", c.name),
                 },

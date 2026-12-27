@@ -5,7 +5,7 @@
 // first three opens next to the list (<ov-node>). Properties: api, opsApi (attribute ops-api, the
 // `oversight ops` for logs and metrics; without it the platform's logs only), getToken, lang, pollInterval (the list's,
 // ms), tab (services | diagram | current | history | traces | alerts | hosts; resources, its name until 0.4, is current). Below 900 px wide the detail goes under the list. Events: those of the
-// elements, ov-tab (detail: { tab }) and ov-view (detail: { view }). With several views in the scenario, `view` is the one
+// elements, ov-tab (detail: { tab }), ov-view (detail: { view }) and ov-role (detail: { role }: only what that role of the view sees). With several views in the scenario, `view` is the one
 // shown (by default its first), picked at the right of the tabs: every tab but Hosts has only its services. Above, <ov-toolbar> with what its tab offers; a page with its own gives it in
 // `toolbar`, and it is that one that has it. A page that shows a view, or some tabs, apart: `pinned` (without the picker of the
 // views) and `tabs` (the ones there are). `load()` reads again what is shown.
@@ -44,6 +44,7 @@ export class OvServices extends LitElement {
 		pollInterval: { type: Number, attribute: 'poll-interval' },
 		tab: { type: String },
 		view: { type: String },
+		viewRole: { type: String, attribute: 'view-role' },
 		getToken: { attribute: false },
 		toolbar: { attribute: false },
 		flat: { type: Boolean },
@@ -63,6 +64,8 @@ export class OvServices extends LitElement {
 	tab: Tab = 'services'
 	/** The view shown; without it, the first one of the scenario */
 	view?: string
+	/** Of the view, only what this role of it sees; without it, all */
+	viewRole?: string
 	/** The views there are; nothing is drawn until it is known */
 	private views?: View[]
 	getToken?: TokenSource
@@ -83,7 +86,8 @@ export class OvServices extends LitElement {
 		:host { display: block; font: 14px/1.4 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
 		ov-toolbar { margin-bottom: 10px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; }
 		nav { display: flex; gap: 4px; border-bottom: 1px solid var(--ov-border, #d9dee4); margin-bottom: 12px; }
-		nav label { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ov-muted, #6b7785); }
+		nav .look { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 12px; }
+		nav label { display: inline-flex; align-items: center; gap: 6px; color: var(--ov-muted, #6b7785); }
 		nav select { font: inherit; color: var(--ov-fg, #1f2933); background: var(--ov-bg, #fff); border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; padding: 3px 6px; max-width: 260px; }
 		nav button { padding: 6px 14px; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--ov-muted, #6b7785); font: inherit; cursor: pointer; margin-bottom: -1px; }
 		nav button.on { color: var(--ov-fg, #1f2933); border-bottom-color: var(--ov-accent, #2f6fde); font-weight: 600; }
@@ -110,9 +114,15 @@ export class OvServices extends LitElement {
 		if (!this.tabs.includes(this.tab)) this.tab = this.tabs[0]
 	}
 
-	/** The view its elements ask for: none, of an oversight that has no views */
-	private get shown (): string | undefined {
-		return (this.views?.find(v => v.name === this.view) ?? this.views?.find(v => v.default) ?? this.views?.[0])?.name
+	private get shown (): View | undefined {
+		return this.views?.find(v => v.name === this.view) ?? this.views?.find(v => v.default) ?? this.views?.[0]
+	}
+
+	/** What its elements ask for, `view` or `view/role`: none, of an oversight that has no views */
+	private get look (): string | undefined {
+		const view = this.shown
+		const role = view?.roles?.find(r => r.name === this.viewRole)
+		return role ? `${view!.name}/${role.name}` : view?.name
 	}
 
 	private async loadViews () {
@@ -129,14 +139,39 @@ export class OvServices extends LitElement {
 
 	private see (e: Event) {
 		const select = e.target as HTMLSelectElement
-		if (!this.leaves()) { select.value = this.shown ?? ''; return }
+		if (!this.leaves()) { select.value = this.shown?.name ?? ''; return }
 		this.tools = {}
 		this.view = select.value
+		this.viewRole = undefined
 		this.dispatchEvent(new CustomEvent('ov-view', { detail: { view: this.view } }))
 	}
 
-	private list () {
+	private seeAs (e: Event) {
+		const select = e.target as HTMLSelectElement
+		if (!this.leaves()) { select.value = this.viewRole ?? ''; return }
+		this.tools = {}
+		this.viewRole = select.value || undefined
+		// what was open may be of the ones it doesn't see
+		this.selected = undefined
+		this.dispatchEvent(new CustomEvent('ov-role', { detail: { role: this.viewRole } }))
+	}
+
+	/** Which view, and as who */
+	private pickers () {
 		const view = this.shown
+		const views = !this.pinned && (this.views?.length ?? 0) > 1 ? this.views! : []
+		const roles = view?.roles ?? []
+		if (!views.length && !roles.length) return nothing
+		return html`<span class="look">
+			${views.length ? html`<label>${t(this.lang, 'view')}<select title=${textOf(view?.description, this.lang)} @change=${this.see}>
+				${views.map(v => html`<option value=${v.name} ?selected=${v.name === view?.name}>${textOf(v.title, this.lang) || v.name}</option>`)}</select></label>` : nothing}
+			${roles.length ? html`<label>${t(this.lang, 'role')}<select title=${textOf(roles.find(r => r.name === this.viewRole)?.description, this.lang)} @change=${this.seeAs}>
+				<option value="" ?selected=${!this.viewRole}>${t(this.lang, 'everyRole')}</option>
+				${roles.map(r => html`<option value=${r.name} ?selected=${r.name === this.viewRole}>${textOf(r.title, this.lang) || r.name}</option>`)}</select></label>` : nothing}</span>`
+	}
+
+	private list () {
+		const view = this.look
 		switch (this.tab) {
 			case 'current':
 				return html`<ov-resources class="shown" barless .view=${view} .api=${this.api} .lang=${this.lang} .pollInterval=${this.pollInterval} .getToken=${this.getToken}
@@ -233,8 +268,7 @@ export class OvServices extends LitElement {
 			${this.toolbar ? nothing : html`<ov-toolbar .lang=${this.lang} .tools=${offered.tools} .search=${offered.search}></ov-toolbar>`}
 			<nav>${this.tabs.map(tab => html`<button class=${tab === this.tab ? 'on' : ''}
 				@click=${() => this.go(tab)}>${t(this.lang, tab)}</button>`)}
-				${!this.pinned && (this.views?.length ?? 0) > 1 ? html`<label>${t(this.lang, 'view')}<select title=${textOf(this.views!.find(v => v.name === this.shown)?.description, this.lang)} @change=${this.see}>
-					${this.views!.map(v => html`<option value=${v.name} ?selected=${v.name === this.shown}>${textOf(v.title, this.lang) || v.name}</option>`)}</select></label>` : nothing}</nav>
+				${this.pickers()}</nav>
 			<div class="wrap ${open ? 'open' : ''}" style="--detail:${this.detail}px">
 				<div>${this.views ? this.list() : nothing}</div>
 				${open ? html`<div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t(this.lang, 'resizePanel')} title=${t(this.lang, 'resizePanel')}

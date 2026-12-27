@@ -26,8 +26,9 @@
 //! Permission `telemetry` (§6.3); the credentials are the scenario's `auth`, as for `serve`.
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter};
+use oversight_application::{AppError, Telemetry, TelemetryRegistry, TraceFilter, Views};
 use oversight_telemetry_lambdaorm::{
     LogsFactory, MetricsFactory, OpenObserveFactory, StoreFactory, TracesFactory,
 };
@@ -91,7 +92,13 @@ pub fn build(config: &std::path::Path, stage: Option<&str>) -> Result<(Ops, Vec<
     let mut warnings: Vec<String> = loaded.warnings.iter().map(ToString::to_string).collect();
     let (telemetry, more) = Telemetry::new(&loaded.scenario, &registry());
     warnings.extend(more.iter().map(ToString::to_string));
-    let auth = Auth::from(&loaded.scenario.auth).map_err(|e| Broken::from(vec![e]))?;
+    let views = Views::new(
+        loaded.scenario.catalog.clone(),
+        loaded.scenario.views.clone(),
+    );
+    let auth = Auth::from(&loaded.scenario.auth)
+        .map_err(|e| Broken::from(vec![e]))?
+        .with_roles(Arc::new(views));
     Ok((Ops { telemetry, auth }, warnings))
 }
 
@@ -240,7 +247,7 @@ fn route(
         .and_then(|l| u32::try_from(l).ok())
         .unwrap_or(40);
     let result: Result<Value, AppError> = match parts.as_slice() {
-        ["v1", "whoami"] => Ok(json!({ "permissions": caller.permissions })),
+        ["v1", "whoami"] => Ok(crate::serve::whoami(&caller)),
         ["v1", "telemetry"] => telemetry.sources(&caller).and_then(|s| to_json(&s)),
         ["v1", "telemetry", signal, name, "test"] => tested(telemetry, signal, name, &caller),
         ["v1", "services", id, "logs"] => {

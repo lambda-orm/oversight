@@ -317,7 +317,7 @@ fn other_sites_are_shown_and_never_acted_on() {
             .iter()
             .all(|a| a.id != "plant/gateway")
     );
-    let (hosts, errors) = s.hosts();
+    let (hosts, errors) = s.hosts(&Caller::local());
     assert_eq!(hosts.len(), 1);
     assert!(errors.is_empty());
 }

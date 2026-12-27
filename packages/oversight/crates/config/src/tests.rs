@@ -245,3 +245,35 @@ fn vars_name_other_vars_in_any_order_and_cycles_fail() {
     let e = errors(load_text(&[("s.yaml", &cyc)]));
     assert!(e.iter().any(|m| m.contains("cycle")), "{e:?}");
 }
+
+#[test]
+fn the_roles_of_a_credential_are_of_the_views() {
+    let of = |auth: &str| {
+        let text = format!(
+            "version: 1\ninstance: {{ name: t, site: main }}\ndomain: {{ services: [web, db] }}\n\
+             infrastructure: {{ views: {{ shop: {{ roles: [{{ name: dev, services: [web] }}] }} }} }}\n\
+             auth: {{ credentials: {{ c: {auth} }} }}\n"
+        );
+        load_text(&[("s.yaml", &text)])
+    };
+    let good = of("{ adapter: token, token: x, grant: [read], roles: [shop.dev] }").unwrap();
+    assert!(good.warnings.iter().all(|w| !w.path.contains("auth")));
+    for wrong in ["[shop.nope]", "[dev]", "[]", "shop.dev", "[1]"] {
+        let e = errors(of(&format!(
+            "{{ adapter: token, token: x, roles: {wrong} }}"
+        )));
+        assert!(
+            e.iter().any(|m| m.contains("auth.credentials.c.roles")),
+            "{wrong}: {e:?}"
+        );
+    }
+    let rules = |base: &str| {
+        of(&format!(
+            "{{ adapter: jwt, jwks: http://x, {base}permissions: [{{ when: {{ g: d }}, grant: [read], roles: [shop.dev] }}] }}"
+        ))
+    };
+    // whoever matches no rule would see everything
+    let warned = |l: &Loaded| l.warnings.iter().any(|w| w.path.ends_with("c.roles"));
+    assert!(warned(&rules("grant: [read], ").unwrap()));
+    assert!(!warned(&rules("").unwrap()));
+}

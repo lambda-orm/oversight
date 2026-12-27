@@ -27,7 +27,7 @@ export class OvCalls extends LitElement {
 
 	static override styles = css`
 		:host { display: block; overflow-x: auto; font: 13px/1.4 var(--ov-font, system-ui, sans-serif); color: var(--ov-fg, #1f2933); }
-		svg { display: block; max-width: none; }
+		svg { display: block; width: 100%; }
 		text { fill: currentColor; font-size: 12.5px; }
 		.node rect { fill: var(--ov-bg, #fff); stroke: var(--ov-border, #d9dee4); stroke-width: 1.4; }
 		.node.nobody rect { stroke-dasharray: 4 3; }
@@ -72,7 +72,7 @@ export class OvCalls extends LitElement {
 	override render () {
 		if (!this.calls.length) return nothing
 		const map = mapOf(this.calls)
-		return html`<svg width=${map.width} height=${map.height} viewBox="0 0 ${map.width} ${map.height}">
+		return html`<svg style="min-width:${map.width}px" height=${map.height} viewBox="0 0 ${map.width} ${map.height}">
 			<defs><marker id="to" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"></path></marker></defs>
 			${map.edges.map(e => this.call(e))}${map.nodes.map(n => this.node(n))}</svg>`
 	}

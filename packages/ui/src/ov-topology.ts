@@ -10,16 +10,17 @@
 // undefined), ov-tools (detail: the tools it offers now), ov-error.
 import { LitElement, css, html, nothing } from 'lit'
 import { dia, linkTools, shapes } from '@joint/core'
-import { createClient, type OversightError, type TokenSource } from './client.ts'
+import { createClient, lookOf, type OversightError, type TokenSource } from './client.ts'
 import { COLORS } from './colors.ts'
 import { textOf } from './text.ts'
 import { icon } from './icons.ts'
+import { followRoom } from './room.ts'
 import { t, type TextKey } from './texts.ts'
 import './ov-toolbar.ts'
 import type { Tools } from './ov-toolbar.ts'
 import { COLUMN_W, HEAD, COLUMNS, type Grid, type GroupCell, MIN_H, MIN_W, ROW_H, rowsOf, settle, shapeOf, uniform } from './topology-grid.ts'
 import { type Arrangement, arrange, countsOf, fit, linkKey, NODE_H, NODE_W } from './topology-layout.ts'
-import type { ServiceStatus, State, Topology, TopologyLayout } from './types.ts'
+import type { ServiceStatus, State, Topology, TopologyLayout, Whoami } from './types.ts'
 
 const MIN_SCALE = 0.15
 const MAX_SCALE = 2.5
@@ -136,7 +137,7 @@ export class OvTopology extends LitElement {
 		button { font: inherit; font-size: 13px; color: inherit; background: transparent; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 		.stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 		.stage.editing { grid-template-columns: minmax(0, 1fr) 264px; }
-		.groups { max-height: var(--ov-topology-height, 70vh); overflow: auto; font-size: 13px; }
+		.groups { height: 0; min-height: 100%; overflow: auto; font-size: 13px; }
 		.groups fieldset { margin: 0 0 8px; padding: 6px 10px 10px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; min-width: 0; }
 		.groups legend { padding: 0 4px; font-weight: 600; }
 		.pair { display: flex; gap: 4px; }
@@ -145,9 +146,9 @@ export class OvTopology extends LitElement {
 		.numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
 		.numbers label { font-size: 11px; color: var(--ov-muted, #6b7785); }
 		.numbers input { width: 100%; box-sizing: border-box; padding: 3px 4px; font: inherit; font-size: 13px; color: var(--ov-fg, #1f2933); background: transparent; border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; }
-		@media (max-width: 900px) { .stage.editing { grid-template-columns: minmax(0, 1fr); } }
+		@media (max-width: 900px) { .stage.editing { grid-template-columns: minmax(0, 1fr); } .groups { height: auto; min-height: 0; } }
 		.hint { font-size: 12px; color: var(--ov-muted, #6b7785); }
-		.canvas { position: relative; height: var(--ov-topology-height, 70vh); min-height: 380px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; overflow: hidden; cursor: grab; background: var(--ov-bg, #fff); }
+		.canvas { position: relative; height: var(--ov-topology-height, var(--ov-room, 70vh)); min-height: 380px; border: 1px solid var(--ov-border, #d9dee4); border-radius: 8px; overflow: hidden; cursor: grab; background: var(--ov-bg, #fff); }
 		.canvas > div { width: 100%; height: 100%; }
 		.error { padding: 8px 10px; border: 1px solid var(--ov-blocked, #d64545); border-radius: 6px; color: var(--ov-blocked, #d64545); margin-bottom: 8px; }
 		.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ov-muted, #6b7785); margin-top: 6px; }
@@ -173,11 +174,12 @@ export class OvTopology extends LitElement {
 		try {
 			const client = this.client()
 			const [topology, saved, who] = await Promise.all([
-				client.topology(undefined, this.view), client.layout(this.view).catch(() => null), client.whoami().catch(() => ({ permissions: [] as string[] }))
+				client.topology(undefined, this.view), client.layout(lookOf(this.view).view!).catch(() => null), client.whoami().catch(() => ({ permissions: [] as string[] } as Whoami))
 			])
 			this.topology = topology
 			this.saved = saved ?? undefined
-			this.canEdit = who.permissions.includes('layout')
+			// as a role there are nodes that aren't seen: saving would lose where they were
+			this.canEdit = who.permissions.includes('layout') && !lookOf(this.view).role
 			this.error = undefined
 			await this.updateComplete
 			this.build()
@@ -232,6 +234,7 @@ export class OvTopology extends LitElement {
 		const host = this.renderRoot.querySelector('.canvas') as HTMLElement | null
 		if (!topology || !host) return
 		this.teardown()
+		this.cleanup.push(followRoom(host, 380))
 		const el = document.createElement('div')
 		host.replaceChildren(el)
 		const graph = new dia.Graph({}, { cellNamespace })
@@ -713,7 +716,7 @@ export class OvTopology extends LitElement {
 			ctx.drawImage(img, 0, 0)
 			const a = document.createElement('a')
 			a.href = canvas.toDataURL('image/png')
-			a.download = `${this.topology?.site ?? 'oversight'}-${this.view}.png`
+			a.download = `${this.topology?.site ?? 'oversight'}-${this.view.replace('/', '-')}.png`
 			a.click()
 		} catch (e) { this.fail(e) }
 	}

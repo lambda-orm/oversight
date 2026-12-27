@@ -18,6 +18,14 @@ pub trait LayoutStore: Send + Sync {
     fn get(&self, view: &str) -> AppResult<Option<Value>>;
     fn put(&self, view: &str, layout: &Value) -> AppResult<()>;
     fn delete(&self, view: &str) -> AppResult<()>;
+
+    /// A layout as this caller may have it. A store that doesn't know what each view shows gives none to who sees only a part.
+    fn seen(&self, _view: &str, layout: Value, caller: &Caller) -> AppResult<Value> {
+        match caller.seen {
+            None => Ok(layout),
+            Some(_) => Err(AppError::Forbidden("layouts: only a part is seen".into())),
+        }
+    }
 }
 
 /// Every view's layout in one YAML document, `layout.yaml` (by default in `stateDir`): written by the UI when a person
@@ -250,6 +258,10 @@ impl LayoutStore for std::sync::Arc<dyn LayoutStore> {
     fn delete(&self, view: &str) -> AppResult<()> {
         (**self).delete(view)
     }
+
+    fn seen(&self, view: &str, layout: Value, caller: &Caller) -> AppResult<Value> {
+        (**self).seen(view, layout, caller)
+    }
 }
 
 impl LayoutStore for MemoryLayoutStore {
@@ -295,7 +307,11 @@ impl Layouts {
         if !caller.local && !caller.may("read") {
             return Err(AppError::Forbidden("layouts: permission".into()));
         }
-        self.store.get(checked(view)?)
+        let layout = self.store.get(checked(view)?)?;
+        // also without one: whether there is such a view is told only to who sees it
+        let is_there = layout.is_some();
+        let seen = self.store.seen(view, layout.unwrap_or_default(), caller)?;
+        Ok(is_there.then_some(seen))
     }
 
     /// Saves a view's layout: an object (`nodes`, `links`… as the UI writes them), at most MAX_LAYOUT_BYTES.

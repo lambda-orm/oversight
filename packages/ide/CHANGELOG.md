@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+- **The diagram of a view takes the whole tab.**
+- **A view as each of its roles sees it**, with a picker in its tab.
 - **From each service to the tool**: its metrics, its logs, its traces and each trace open in Grafana, VMUI, Jaeger, Kibana… already on it.
 - The alerts of Grafana, without its internal labels.
 

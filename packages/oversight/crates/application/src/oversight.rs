@@ -205,11 +205,18 @@ impl Oversight {
             });
             relate(&n.id, &n.relations);
         }
+        nodes.retain(|n| caller.sees(&n.id));
+        relations.retain(|r| caller.sees(&r.from) && caller.sees(&r.to));
+        let whole = caller.seen.is_none();
+        let drawn = |l: &&oversight_domain::Layer| {
+            whole || nodes.iter().any(|n| n.layer.as_ref() == Some(&l.id))
+        };
         Ok(Topology {
             site: c.site.clone(),
             layers: c
                 .layers
                 .iter()
+                .filter(drawn)
                 .map(|l| TopologyLayer {
                     id: l.id.clone(),
                     name: l.name.clone(),
@@ -238,6 +245,17 @@ impl Oversight {
         for st in &mut services {
             st.dependencies = self.dependencies(&st.id, &states);
         }
+        let mut platform_errors = platform_errors;
+        if caller.seen.is_some() {
+            services.retain(|s| caller.sees(&s.id));
+            for st in &mut services {
+                st.dependencies.retain(|d| caller.sees(&d.id));
+            }
+            // why may name what it doesn't see
+            for why in platform_errors.values_mut() {
+                *why = "it can't be read".into();
+            }
+        }
         let mut undeclared = vec![];
         for (pname, snap) in &snapshots {
             let declared: BTreeSet<&str> = self
@@ -248,7 +266,7 @@ impl Oversight {
                 .map(|r| r.workload.as_str())
                 .collect();
             for w in &snap.workloads {
-                if !declared.contains(w.name.as_str()) {
+                if caller.seen.is_none() && !declared.contains(w.name.as_str()) {
                     undeclared.push(Undeclared {
                         platform: pname.clone(),
                         workload: w.name.clone(),
@@ -269,7 +287,7 @@ impl Oversight {
 
     /// One service's status (its id or, in this site, its name).
     pub fn service(&self, id: &str, caller: &Caller) -> AppResult<ServiceStatus> {
-        let id = self.resolve(id)?.to_string();
+        let id = self.known(id, caller)?.to_string();
         self.status(caller)
             .services
             .into_iter()
@@ -278,7 +296,8 @@ impl Oversight {
     }
 
     /// The hosts (docker) or nodes (kubernetes) of every platform (§6.6).
-    pub fn hosts(&self) -> (Vec<(String, Host)>, BTreeMap<String, String>) {
+    /// Who sees only a part sees the ones whose node is in it.
+    pub fn hosts(&self, caller: &Caller) -> (Vec<(String, Host)>, BTreeMap<String, String>) {
         let mut out = vec![];
         let mut errors = BTreeMap::new();
         for (name, hosts) in self.each(|p| p.hosts.as_ref().map(|h| h.hosts())) {
@@ -289,6 +308,10 @@ impl Oversight {
                     errors.insert(name, e.to_string());
                 }
             }
+        }
+        if caller.seen.is_some() {
+            out.retain(|(_, h)| caller.sees_host(&self.catalog, &h.name));
+            errors.clear();
         }
         (out, errors)
     }
@@ -304,7 +327,7 @@ impl Oversight {
         if !caller.local && !caller.may("logs") {
             return Err(AppError::Forbidden(format!("logs {id}: permission")));
         }
-        let id = self.resolve(id)?;
+        let id = self.known(id, caller)?;
         let s = &self.catalog.services[&id];
         let tail = tail.clamp(1, 5000);
         self.gather(s, "logs", |p, r| Some(p.logs.as_ref()?.logs(r, tail)))
@@ -316,7 +339,7 @@ impl Oversight {
         if !caller.local && !caller.may("read") {
             return Err(AppError::Forbidden(format!("stats {id}: permission")));
         }
-        let id = self.resolve(id)?;
+        let id = self.known(id, caller)?;
         let s = &self.catalog.services[&id];
         self.gather(s, "stats", |p, r| Some(p.stats.as_ref()?.stats(r)))
     }
@@ -386,6 +409,7 @@ impl Oversight {
         let targets: Vec<(&Service, &Run, &dyn crate::ports::StatsReader)> = self
             .catalog
             .supervised()
+            .filter(|s| caller.sees(&s.id.to_string()))
             .flat_map(|s| self.runs(s).map(move |(r, p)| (s, r, p)))
             .filter_map(|(s, r, p)| Some((s, r, p.stats.as_deref()?)))
             .collect();
@@ -632,10 +656,18 @@ impl Oversight {
             .ok_or_else(|| AppError::NotFound(id.to_owned()))
     }
 
+    /// A service this caller may know of: for one it doesn't see, the same answer as for one that isn't there.
+    fn known(&self, id: &str, caller: &Caller) -> AppResult<NodeId> {
+        self.resolve(id)
+            .ok()
+            .filter(|found| caller.sees(&found.to_string()))
+            .ok_or_else(|| AppError::NotFound(id.to_owned()))
+    }
+
     /// The service an operation acts on, after every rule: supervised here, its platform offers it, permissions, protected.
     fn target(&self, id: &str, op: &str, caller: &Caller) -> AppResult<&Service> {
         self.guard_writes()?;
-        let id = self.resolve(id)?;
+        let id = self.known(id, caller)?;
         let s = &self.catalog.services[&id];
         if !s.supervised {
             let why = format!("{id} isn't supervised here ({})", away(s));

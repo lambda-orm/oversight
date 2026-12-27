@@ -61,4 +61,5 @@ person; don't do it.
 whole layout: read it, change what was asked and send everything back. Its `grid` has 12 columns.
 
 There is one for each view of `views_list`. A view says which services are seen and in which layers; the scenario defines it, and
-it takes no permission away: `services_status` without `view` has them all.
+it takes no permission away: `services_status` without `view` has them all. Its `roles` say what each one sees of it: `role` looks as one,
+and a credential that has some (`roles` of `oversight_whoami`) sees only that.

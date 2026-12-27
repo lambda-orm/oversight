@@ -34,7 +34,9 @@ pub use ports::{
 pub use sources::{
     PlatformProbe, SourceAdmin, SourceFiles, Sources, StageSources, Supervision, Variables,
 };
-pub use status::{Caller, Dependency, Replicas, ServiceStatus, SourceStatus, Status, Undeclared};
+pub use status::{
+    Caller, Dependency, Replicas, Seen, ServiceStatus, SourceStatus, Status, Undeclared,
+};
 pub use telemetry::{Compared, Telemetry, TelemetryRegistry, TraceFilter};
 pub use traces::{Call, Directory, Party, Traced, TracedSpan, TracedSummary, Traces};
-pub use views::{DEFAULT, ViewInfo, ViewLayoutStore, Views};
+pub use views::{DEFAULT, Look, ViewInfo, ViewLayoutStore, Views};

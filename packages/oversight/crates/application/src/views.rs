@@ -2,8 +2,9 @@
 //! file is read again on every request, as the layouts are: an edit by hand shows at the next load. What the UI arranges is
 //! written in the view's file, under `layout`, and nothing else of it is touched.
 //!
-//! A view is a way of seeing, never a permission: what a credential may read is said by its permissions.
-use std::collections::BTreeMap;
+//! A view is a way of seeing. Its **roles** say which of its services each one sees: whoever may read everything looks as one of
+//! them (`Look`), and a credential that has some sees only that, in every request (`Views::limit`).
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +16,7 @@ use serde_json::{Map, Value};
 use crate::error::{AppError, AppResult};
 use crate::layouts::{LayoutStore, emit_layout};
 use crate::oversight::{AllStats, Topology, TopologyLayer};
-use crate::status::{Caller, Status};
+use crate::status::{Caller, Seen, Status};
 
 /// The view shown at first. There is always one: if the scenario doesn't declare it, it is everything by its layers.
 pub const DEFAULT: &str = "default";
@@ -31,6 +32,32 @@ pub struct ViewInfo {
     pub description: Text,
     /// The one shown at first.
     pub default: bool,
+    pub roles: Vec<RoleInfo>,
+}
+
+/// Who may look at a view, as the list has it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RoleInfo {
+    pub name: String,
+    pub title: Text,
+    pub description: Text,
+}
+
+/// What is looked at: a view, as one of its roles or whole.
+#[derive(Clone, Copy, Debug)]
+pub struct Look<'a> {
+    pub view: &'a str,
+    pub role: Option<&'a str>,
+}
+
+impl<'a> Look<'a> {
+    /// The one a request asks for. A role is of a view: without it, it would be taken for everything.
+    pub fn asked(view: Option<&'a str>, role: Option<&'a str>) -> AppResult<Option<Self>> {
+        match (view, role) {
+            (None, Some(_)) => Err(AppError::Invalid("a role is of a view: `view` too".into())),
+            (view, role) => Ok(view.map(|view| Self { view, role })),
+        }
+    }
 }
 
 pub struct Views {
@@ -41,6 +68,8 @@ pub struct Views {
 
 /// What a view shows of the catalog: each node and its layer in it.
 struct Shown {
+    /// Only what a role sees of it.
+    part: bool,
     nodes: BTreeMap<String, Option<String>>,
     view: View,
 }
@@ -70,12 +99,56 @@ impl Views {
                 source.url = None;
             }
         }
+        if caller.seen.is_some() {
+            let sees = |all: &mut Vec<String>| {
+                all.retain(|id| caller.sees(id));
+                !all.is_empty()
+            };
+            definition.networks.retain_mut(|n| sees(&mut n.services));
+            definition.volumes.retain_mut(|v| sees(&mut v.services));
+            for all in definition
+                .sources
+                .iter_mut()
+                .filter_map(|s| s.services.as_mut())
+            {
+                sees(all);
+            }
+        }
         Ok(definition)
+    }
+
+    /// A caller with what its roles (`view.role`) let it see, as the views say it now. A role that isn't there any more, or a view
+    /// that can't be read, is an error: what may be seen isn't known, so nothing is.
+    pub fn limit(&self, caller: Caller, roles: &[String]) -> AppResult<Caller> {
+        if roles.is_empty() {
+            return Ok(caller);
+        }
+        let mut seen = Seen {
+            roles: roles.to_vec(),
+            views: BTreeMap::new(),
+        };
+        for name in roles {
+            let unknown = || AppError::Forbidden(format!("no view has the role `{name}`"));
+            let (view, role) = oversight_config::role_name(name).ok_or_else(unknown)?;
+            let ids = self.ids(view, role).map_err(|_| unknown())?;
+            seen.views.entry(view.to_owned()).or_default().extend(ids);
+        }
+        Ok(caller.limited(seen))
+    }
+
+    /// What a role of a view sees.
+    fn ids(&self, view: &str, role: &str) -> AppResult<BTreeSet<String>> {
+        let read = self.read(view)?.view;
+        let found = read.role(role);
+        let role = found.ok_or_else(|| AppError::NotFound(format!("role `{role}` of `{view}`")))?;
+        let ids = read.seen_by(role, &self.catalog);
+        Ok(ids.iter().map(ToString::to_string).collect())
     }
 
     pub fn list(&self, caller: &Caller) -> AppResult<Vec<ViewInfo>> {
         may(caller)?;
-        let everything = self.declared(DEFAULT).is_none().then(|| ViewInfo {
+        let everything = self.declared(DEFAULT).is_none() && caller.seen.is_none();
+        let everything = everything.then(|| ViewInfo {
             name: DEFAULT.into(),
             title: Text::ByLanguage(BTreeMap::from([
                 ("en".into(), "Everything".into()),
@@ -83,6 +156,7 @@ impl Views {
             ])),
             description: Text::default(),
             default: true,
+            roles: vec![],
         });
         let declared = self.declared.iter().map(|declared| {
             // broken since it was loaded: as it was
@@ -93,14 +167,37 @@ impl Views {
                 name: view.name,
                 title: view.title,
                 description: view.description,
+                roles: view
+                    .roles
+                    .into_iter()
+                    .map(|r| RoleInfo {
+                        name: r.name,
+                        title: r.title,
+                        description: r.description,
+                    })
+                    .collect(),
             }
         });
-        Ok(everything.into_iter().chain(declared).collect())
+        let mut all: Vec<ViewInfo> = everything.into_iter().chain(declared).collect();
+        if let Some(seen) = &caller.seen {
+            all.retain(|v| seen.views.contains_key(&v.name));
+            for v in &mut all {
+                v.roles
+                    .retain(|r| seen.roles.contains(&format!("{}.{}", v.name, r.name)));
+            }
+            // there is always one shown at first
+            if !all.iter().any(|v| v.default)
+                && let Some(first) = all.first_mut()
+            {
+                first.default = true;
+            }
+        }
+        Ok(all)
     }
 
     /// Only what a view shows, with its layers in the place of the ones of the scenario.
-    pub fn topology(&self, view: &str, mut t: Topology) -> AppResult<Topology> {
-        let shown = self.shown(view)?;
+    pub fn topology(&self, look: Look, mut t: Topology, caller: &Caller) -> AppResult<Topology> {
+        let shown = self.shown(look, caller)?;
         t.nodes.retain_mut(|n| match shown.nodes.get(&n.id) {
             Some(group) => {
                 if shown.layered() {
@@ -123,8 +220,8 @@ impl Views {
     }
 
     /// The same of the status. What the platform has and the scenario doesn't declare is only of a view of everything.
-    pub fn status(&self, view: &str, mut s: Status) -> AppResult<Status> {
-        let shown = self.shown(view)?;
+    pub fn status(&self, look: Look, mut s: Status, caller: &Caller) -> AppResult<Status> {
+        let shown = self.shown(look, caller)?;
         let named = self.layers(&shown.view);
         s.services.retain_mut(|x| match shown.nodes.get(&x.id) {
             Some(group) => {
@@ -153,8 +250,13 @@ impl Views {
         Ok(s)
     }
 
-    pub fn stats(&self, view: &str, (mut stats, mut errors): AllStats) -> AppResult<AllStats> {
-        let shown = self.shown(view)?;
+    pub fn stats(
+        &self,
+        look: Look,
+        (mut stats, mut errors): AllStats,
+        caller: &Caller,
+    ) -> AppResult<AllStats> {
+        let shown = self.shown(look, caller)?;
         stats.retain(|id, _| shown.nodes.contains_key(id));
         errors.retain(|id, _| shown.nodes.contains_key(id));
         Ok((stats, errors))
@@ -178,14 +280,57 @@ impl Views {
             .collect()
     }
 
-    fn shown(&self, name: &str) -> AppResult<Shown> {
+    fn shown(&self, look: Look, caller: &Caller) -> AppResult<Shown> {
+        let name = self.name_of(look.view);
+        let mine = caller.seen.as_ref().map(|s| s.views.get(name));
+        // one that isn't of its roles is as if it weren't there; the default one has what it sees in any of them
+        if mine == Some(None) && name != DEFAULT {
+            return Err(AppError::NotFound(format!("view `{}`", look.view)));
+        }
+        let role = look.role.map(|role| self.ids(name, role)).transpose()?;
+        let is_in = |id: &String| {
+            role.as_ref().is_none_or(|ids| ids.contains(id))
+                && match mine {
+                    Some(Some(ids)) => ids.contains(id),
+                    _ => caller.sees(id),
+                }
+        };
         let view = self.read(name)?.view;
         let nodes = view
             .shown(&self.catalog)
             .into_iter()
             .map(|(id, group)| (id.to_string(), group.map(|g| g.name.clone())))
+            .filter(|(id, _)| is_in(id))
             .collect();
-        Ok(Shown { nodes, view })
+        Ok(Shown {
+            part: role.is_some() || mine.is_some(),
+            nodes,
+            view,
+        })
+    }
+
+    /// The layout of a view as this caller may have it: without the names of what it doesn't see.
+    pub(crate) fn drawn(&self, view: &str, layout: Value, caller: &Caller) -> AppResult<Value> {
+        if caller.seen.is_none() {
+            return Ok(layout);
+        }
+        let shown = self.shown(Look { view, role: None }, caller)?;
+        let sees = |id: &str| shown.nodes.contains_key(id);
+        let Value::Object(mut all) = layout else {
+            return Ok(Value::Null);
+        };
+        // what is by layer is kept; the rest is by node, or of two
+        all.retain(|key, _| matches!(key.as_str(), "grid" | "layers" | "nodes" | "links"));
+        if let Some(Value::Object(nodes)) = all.get_mut("nodes") {
+            nodes.retain(|id, _| sees(id));
+        }
+        if let Some(Value::Object(links)) = all.get_mut("links") {
+            links.retain(|ends, _| {
+                ends.split_once('>')
+                    .is_some_and(|(a, b)| sees(a) && sees(b))
+            });
+        }
+        Ok(Value::Object(all))
     }
 
     /// `layers` is `default`, unless the scenario has a view called so.
@@ -217,7 +362,7 @@ impl Views {
 
 impl Shown {
     fn everything(&self) -> bool {
-        self.view.services.is_empty()
+        !self.part && self.view.services.is_empty()
     }
 
     fn layered(&self) -> bool {
@@ -277,6 +422,10 @@ impl ViewLayoutStore {
 }
 
 impl LayoutStore for ViewLayoutStore {
+    fn seen(&self, view: &str, layout: Value, caller: &Caller) -> AppResult<Value> {
+        self.views.drawn(self.views.name_of(view), layout, caller)
+    }
+
     fn get(&self, view: &str) -> AppResult<Option<Value>> {
         let view = self.views.name_of(view);
         match self.views.declared(view) {

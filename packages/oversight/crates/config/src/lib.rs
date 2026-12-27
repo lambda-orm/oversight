@@ -27,7 +27,7 @@ pub use definition::{DEFAULT as DEFAULT_STAGE, SourceDoc, StageInfo, literal_sec
 pub use interp::{expand, fill, known_placeholder, placeholders};
 pub use places::{NetworkInfo, VolumeInfo};
 pub use summary::{Definition, SignalInfo, SourceInfo};
-pub use view::{ViewSource, parse_view, read_view, valid_name as valid_view_name};
+pub use view::{ViewSource, parse_view, read_view, role_name, valid_name as valid_view_name};
 pub use yaml::parse as parse_yaml;
 
 /// The scenario's format this code reads.
@@ -264,6 +264,7 @@ pub fn load_with(
         s.definition.volumes = volumes;
         s.definition.networks = networks;
         s.views = read_views(&lowered.views, &notes.views, &s.catalog, env, &mut p);
+        check_roles(&s.auth, &s.views, &mut p);
         s
     });
     p.rename(|path| notes.written(path));
@@ -1464,6 +1465,16 @@ fn check_auth(auth: &Value, options: &Options, p: &mut Problems) {
             );
         }
         grants(c.get("grant"), &format!("{path}.grant"), p);
+        let given = |v: &Value| v.get("roles").is_some_and(|r| !r.is_null());
+        let rules = c.get("permissions").and_then(Value::as_array);
+        let some = rules.is_some_and(|all| all.iter().any(given));
+        let any = c.get("grant").and_then(Value::as_array);
+        if some && !given(c) && any.is_some_and(|g| !g.is_empty()) {
+            p.warn(
+                format!("{path}.roles"),
+                "whoever matches no rule with `roles` has its `grant` and sees everything: `roles` here limits them too",
+            );
+        }
         for (i, rule) in c
             .get("permissions")
             .and_then(Value::as_array)
@@ -1486,6 +1497,36 @@ fn check_auth(auth: &Value, options: &Options, p: &mut Problems) {
                 format!("{path}.token"),
                 "a token credential needs its token",
             );
+        }
+    }
+}
+
+/// The roles a credential has are of the views: one that isn't there would leave whoever has it without anything, or worse.
+fn check_roles(auth: &Value, views: &[ViewSource], p: &mut Problems) {
+    let has = |name: &str| {
+        role_name(name).is_some_and(|(view, role)| {
+            let view = views.iter().find(|v| v.view.name == view);
+            view.is_some_and(|v| v.view.role(role).is_some())
+        })
+    };
+    let credentials = auth.get("credentials").and_then(Value::as_object);
+    for (name, c) in credentials.into_iter().flatten() {
+        let rules = c.get("permissions").and_then(Value::as_array);
+        let rules = rules.into_iter().flatten().enumerate();
+        let of_rules = rules.map(|(i, r)| (format!(".permissions[{i}]"), r));
+        for (at, block) in std::iter::once((String::new(), c)).chain(of_rules) {
+            let path = format!("auth.credentials.{name}{at}.roles");
+            match block.get("roles") {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(roles)) if !roles.is_empty() => {
+                    for role in roles {
+                        if !role.as_str().is_some_and(has) {
+                            p.error(&path, format!("{role}: no view has it (`view.role`)"));
+                        }
+                    }
+                }
+                Some(_) => p.error(path, "a list of `view.role`"),
+            }
         }
     }
 }
