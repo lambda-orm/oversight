@@ -552,7 +552,9 @@ mod tests {
         let added = with_layout(VIEW, Some(&l)).unwrap_or_default();
         assert!(added.starts_with(VIEW), "{added}");
         assert!(
-            added.contains("\nlayout:\n  grid:\n    apps: { direction: vertical,"),
+            added.contains(
+                "\nlayout:\n  grid:\n    apps: { x: 0, \"y\": 0, w: 6.0, direction: vertical }"
+            ),
             "{added}"
         );
         assert_eq!(with_layout(&added, None).as_deref(), Ok(VIEW));

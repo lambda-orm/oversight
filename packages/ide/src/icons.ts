@@ -13,6 +13,7 @@ const SHAPES = {
 	open: '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
 	plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
 	chevron: '<path d="m9 18 6-6-6-6"/>',
+	stage: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
 	down: '<path d="m6 9 6 6 6-6"/>',
 	panel: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
 	connection: '<path d="m10.586 5.414-5.172 5.172"/><path d="m18.586 13.414-5.172 5.172"/><path d="M6 12h12"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="4" cy="12" r="2"/>',

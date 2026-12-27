@@ -2,6 +2,9 @@
 
 ### Unreleased
 
+- **All that the YAML defines can be added, changed and taken out** from the tree: services, volumes, nodes, layers, sites, sources, stages, observability,
+  networks, mappings, views… Each one in a form or as YAML. It needs oversight 0.10.0 and a credential with `admin`.
+- **A new service starts from the known ones**, in cards with a search: PostgreSQL, Kafka, Keycloak, Grafana…
 - **The diagram of a view takes the whole tab.**
 - **A view as each of its roles sees it**, with a picker in its tab.
 - **From each service to the tool**: its metrics, its logs, its traces and each trace open in Grafana, VMUI, Jaeger, Kibana… already on it.

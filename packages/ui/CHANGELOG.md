@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+- The client: `things()`, `thing()`, `saveThing()`, `deleteThing()` and `toYaml()`, to change the definition, and `knownServices()` and `knownService()`; their
+  types (oversight 0.10.0).
 - `<ov-topology>`: the diagram takes the room there is down to the bottom of the window, or of what scrolls it, also as it changes (it was 70% of the window).
   `--ov-topology-height` still gives it another. `<ov-calls>`: the whole width.
 - `<ov-services>`: a view as one of its roles sees it, `viewRole` and a picker next to the view; the event `ov-role`. `view` of the other elements may be

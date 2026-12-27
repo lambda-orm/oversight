@@ -434,3 +434,50 @@ export interface TopologyLayout {
 	/** A link's bends, `from>to` */
 	links?: Record<string, { vertices: [number, number][] }>
 }
+
+/** `GET /v1/config/definition`: the things of the YAML of the definition, by section */
+export interface Things {
+	files: { file: string, editable: boolean, why: string | null }[]
+	sections: Record<string, { name: string, files: string[] }[]>
+}
+
+/** What one file says of a thing */
+export interface ThingPart {
+	file: string
+	/** A file of its own */
+	own: boolean
+	editable: boolean
+	/** Why it isn't */
+	why: string | null
+	value: Record<string, unknown> | string
+	yaml: string
+	/** What the file had: sent back, so that nobody's change is lost */
+	revision: string
+}
+
+export interface Thing { section: string, name: string, parts: ThingPart[] }
+
+/** All that a file says of it, as a value or as YAML */
+export type ThingChange = ({ value: unknown } | { yaml: string }) & { file?: string, revision?: string }
+
+export interface KnownCategory { name: string, title: Text }
+
+/** A service people commonly run, as its official image is by default */
+export interface KnownService {
+	name: string
+	title: string
+	category: string
+	description: Text
+	license: { name: string, url?: string }
+	siteUrl?: string
+	repositoryUrl?: string
+	tags: string[]
+	protocols: string[]
+	ports: Record<string, { name?: string | null, protocol?: string | null }>
+	/** Where it keeps its data */
+	data?: string
+	/** Its logo, an SVG */
+	icon?: string
+}
+
+export interface KnownPage { total: number, categories: KnownCategory[], services: KnownService[] }

@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use oversight_application::{
-    AppError, AppResult, FileStateStore, Known, LayoutStore, Layouts, MemoryStateStore, Oversight,
-    SourceAdmin, SourceFiles, Sources, StageSources, StateStore, Supervision, Variables,
-    ViewLayoutStore, Views,
+    AppError, AppResult, Change, Definitions, FileStateStore, Known, LayoutStore, Layouts,
+    MemoryStateStore, Oversight, SourceAdmin, SourceFiles, Sources, StageSources, StateStore,
+    Supervision, Variables, ViewLayoutStore, Views,
 };
 use oversight_config::StageInfo;
 use serde_json::{Value, json};
@@ -38,6 +38,7 @@ pub struct Live {
     stages: RwLock<Arc<Stages<App>>>,
     sources: Sources,
     known: Known,
+    definitions: Definitions,
 }
 
 impl Live {
@@ -51,6 +52,7 @@ impl Live {
         let known = oversight_known::Embedded::open().map_err(|e| vec![e])?;
         Ok(Self {
             known: Known::new(Box::new(known)),
+            definitions: Definitions::new(config, crate::options(), Box::new(Disk), read_only),
             config: config.to_owned(),
             read_only,
             state: state.map(Path::to_owned),
@@ -76,6 +78,48 @@ impl Live {
 
     pub fn sources(&self) -> &Sources {
         &self.sources
+    }
+
+    pub fn definitions(&self) -> &Definitions {
+        &self.definitions
+    }
+
+    /// Saves a thing of the definition, audited.
+    pub fn define(
+        &self,
+        (section, name): (&str, &str),
+        change: &Change,
+        who: &SourceAdmin,
+        via: &str,
+    ) -> AppResult<Value> {
+        let done = self.definitions.save(section, name, change, who, self);
+        audit(
+            "definition_save",
+            &format!("{section}/{name}"),
+            who.caller,
+            via,
+            &done,
+        );
+        done
+    }
+
+    /// Takes a thing out of the definition, audited.
+    pub fn undefine(
+        &self,
+        (section, name): (&str, &str),
+        file: Option<&str>,
+        who: &SourceAdmin,
+        via: &str,
+    ) -> AppResult<Value> {
+        let done = self.definitions.remove(section, name, file, who, self);
+        audit(
+            "definition_delete",
+            &format!("{section}/{name}"),
+            who.caller,
+            via,
+            &done,
+        );
+        done
     }
 
     pub fn test(
@@ -147,13 +191,30 @@ impl SourceFiles for Disk {
         }
     }
 
-    /// In its place: its owner and its permissions stay.
+    /// In its place: its owner and its permissions stay. The folder of a new one is made.
     fn write(&self, file: &Path, text: &[u8]) -> AppResult<()> {
+        if let Some(folder) = file.parent().filter(|f| !f.as_os_str().is_empty()) {
+            std::fs::create_dir_all(folder).map_err(|e| Self::failed(folder, &e))?;
+        }
         std::fs::write(file, text).map_err(|e| Self::failed(file, &e))
     }
 
     fn remove(&self, file: &Path) -> AppResult<()> {
         std::fs::remove_file(file).map_err(|e| Self::failed(file, &e))
+    }
+
+    /// It is opened to be written, and nothing is; of one that isn't there, its folder is looked at.
+    fn writable(&self, file: &Path) -> bool {
+        match std::fs::OpenOptions::new().append(true).open(file) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => file
+                .ancestors()
+                .skip(1)
+                .find(|d| d.is_dir())
+                .and_then(|d| d.metadata().ok())
+                .is_some_and(|m| !m.permissions().readonly()),
+            Err(_) => false,
+        }
     }
 }
 
@@ -215,7 +276,7 @@ fn load(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use oversight_application::{Caller, MemoryLayoutStore};
 
@@ -322,6 +383,274 @@ infrastructure:
         let missing = json!({ "adapter": "docker", "endpoint": "${NOT_THERE}" });
         let e = test(&missing);
         assert!(e["error"].as_str().unwrap().contains("NOT_THERE"), "{e}");
+    }
+
+    const FILES: &str = r#"# the shop
+version: 1
+include: [more.yaml]
+instance: { name: t, site: main }
+domain:
+  services:
+    - { name: web, relations: [{ to: db }] }  # the site
+infrastructure:
+  sources: [{ name: local, adapter: fake }]
+  views:
+    - { name: all, file: views/all.yaml }
+"#;
+
+    #[test]
+    fn everything_of_the_definition_is_added_changed_and_taken_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name);
+        let text = |name: &str| std::fs::read_to_string(file(name)).unwrap();
+        std::fs::create_dir(file("views")).unwrap();
+        std::fs::write(
+            file("more.yaml"),
+            "domain:\n  # the data\n  services: [{ name: db, group: data }]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            file("views/all.yaml"),
+            "name: all # mine\ntitle: All\nlayout: { nodes: { web: [1, 2] } }\n",
+        )
+        .unwrap();
+        let live = live(dir.path(), FILES, false);
+        let admin = Caller::remote(&["read", "admin"]);
+        let admin = who(&admin, true);
+        let get = |section: &str, name: &str| live.definitions().get(section, name, &admin);
+        let save = |section: &str, name: &str, value: Value| {
+            let change = Change {
+                value,
+                ..Change::default()
+            };
+            live.define((section, name), &change, &admin, "test")
+        };
+        let remove =
+            |section: &str, name: &str| live.undefine((section, name), None, &admin, "test");
+        let has = |name: &str| {
+            let app = app(&live, None);
+            app.oversight
+                .catalog()
+                .services
+                .values()
+                .any(|s| s.id.name == name)
+        };
+
+        let list = live.definitions().list(&admin).unwrap();
+        assert_eq!(list["files"][0]["file"], "main.yaml");
+        assert_eq!(
+            list["sections"]["services"][1],
+            json!({ "name": "db", "files": ["more.yaml"] })
+        );
+
+        // a new one, in the first file; one that is there, in its own; nothing else is touched
+        save("services", "api", json!({ "group": "back" })).unwrap();
+        assert!(has("api"));
+        assert!(
+            text("main.yaml")
+                .contains("# the site\n    - { name: api, group: back }\ninfrastructure:")
+        );
+        let done = save(
+            "services",
+            "db",
+            json!({ "group": "data", "criticality": "N1" }),
+        )
+        .unwrap();
+        assert_eq!(done["file"], "more.yaml");
+        assert!(text("more.yaml").starts_with("domain:\n  # the data\n"));
+
+        // each section
+        for (section, name, value) in [
+            ("volumes", "data", json!({ "title": "Data" })),
+            ("volumeMappings", "data", json!("shop_data")),
+            (
+                "networks",
+                "back",
+                json!({ "network": "shop_back", "services": ["db"] }),
+            ),
+            (
+                "mappings",
+                "mine",
+                json!({ "services": { "web": "shop-web" } }),
+            ),
+            ("sites", "main", json!({ "title": "Here" })),
+            ("nodes", "people", json!({ "kind": "external" })),
+            ("layers", "front", json!({ "groups": ["front"] })),
+            (
+                "observability",
+                "logs",
+                json!({ "adapter": "loki", "url": "http://loki:3100" }),
+            ),
+            ("order", "order", json!({ "start": ["data"] })),
+            ("vars", "vars", json!({ "region": "eu" })),
+        ] {
+            save(section, name, value.clone()).unwrap_or_else(|e| panic!("{section}: {e}"));
+            assert_eq!(get(section, name).unwrap()["parts"][0]["value"], value);
+        }
+
+        // a source and a view go in a file of their own
+        let done = save("sources", "node1", json!({ "adapter": "fake" })).unwrap();
+        assert_eq!(done["file"], "sources/node1.yaml");
+        assert_eq!(text("sources/node1.yaml"), "adapter: fake\n");
+        save(
+            "stages",
+            "default",
+            json!({ "sources": ["local", "node1"] }),
+        )
+        .unwrap();
+        save(
+            "views",
+            "back",
+            json!({ "title": "Back", "services": ["api"] }),
+        )
+        .unwrap();
+        assert!(
+            app(&live, None)
+                .views
+                .list(&Caller::local())
+                .unwrap()
+                .iter()
+                .any(|v| v.name == "back")
+        );
+
+        // of a view, its layout stays and isn't told
+        let view = get("views", "all").unwrap();
+        assert_eq!(view["parts"][0]["value"], json!({ "title": "All" }));
+        save(
+            "views",
+            "all",
+            json!({ "title": "Everything", "roles": [{ "name": "dev" }] }),
+        )
+        .unwrap();
+        assert!(text("views/all.yaml").starts_with(
+            "name: all # mine\ntitle: Everything\nlayout: { nodes: { web: [1, 2] } }\n"
+        ));
+        // one that is wrong is left out: it is said
+        let done = save(
+            "views",
+            "back",
+            json!({ "services": ["nope"], "layers": [{ "x": 1 }] }),
+        )
+        .unwrap();
+        assert!(
+            done["warnings"][0].as_str().unwrap().contains("back"),
+            "{done}"
+        );
+
+        // what something names stays; what nothing does goes, with its file
+        let before = text("more.yaml");
+        assert!(matches!(
+            remove("services", "db"),
+            Err(AppError::Invalid(_))
+        ));
+        assert_eq!(text("more.yaml"), before);
+        assert!(has("db"));
+        remove("services", "api").unwrap();
+        assert!(!has("api"));
+        remove("views", "back").unwrap();
+        assert!(!file("views/back.yaml").exists());
+        assert!(matches!(
+            remove("views", "back"),
+            Err(AppError::NotFound(_))
+        ));
+        assert!(text("main.yaml").starts_with("# the shop\nversion: 1\n"));
+    }
+
+    #[test]
+    fn what_cant_be_defined_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = MAIN.replace("file: here.yaml", "adapter: fake");
+        let live = live(dir.path(), &main, false);
+        let caller = Caller::remote(&["read", "admin"]);
+        let admin = who(&caller, true);
+        let change = |value: Value| Change {
+            value,
+            ..Change::default()
+        };
+        let file = |file: &str| Change {
+            file: Some(file.into()),
+            ..change(json!({ "adapter": "fake" }))
+        };
+        for (section, name, change) in [
+            ("services", "web", change(json!({ "colour": "red" }))),
+            (
+                "services",
+                "web",
+                change(json!({ "relations": [{ "to": "nope" }] })),
+            ),
+            ("services", "web", change(json!({ "name": "other" }))),
+            ("services", "web", change(json!([1]))),
+            ("services", "a b", change(json!({}))),
+            ("services", "new", file("other.yaml")),
+            ("sources", "new", file("../out.yaml")),
+            ("sources", "new", file("/tmp/out.yaml")),
+            ("sources", "new", file("sources/${HOME}.yaml")),
+            ("sources", "new", file("script.sh")),
+            ("sources", "new", change(json!({ "file": "x.yaml" }))),
+            ("sources", "new", change(json!({ "adapter": "nope" }))),
+            ("views", "new", change(json!({ "layout": {} }))),
+            ("auth", "auth", change(json!({}))),
+            (
+                "services",
+                "web",
+                Change {
+                    revision: Some("other".into()),
+                    ..change(json!({ "group": "x" }))
+                },
+            ),
+        ] {
+            let done = live.define((section, name), &change, &admin, "test");
+            assert!(
+                matches!(done, Err(AppError::Invalid(_) | AppError::Conflict(_))),
+                "{section}/{name}: {done:?}"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("main.yaml")).unwrap(),
+            main
+        );
+        assert!(!dir.path().join("sources/new.yaml").exists());
+
+        let reader = Caller::remote(&["read"]);
+        for who in [who(&reader, false), who(&caller, false)] {
+            assert!(matches!(
+                live.definitions().list(&who),
+                Err(AppError::Forbidden(_))
+            ));
+            let done = live.define(("services", "web"), &change(json!({})), &who, "test");
+            assert!(matches!(done, Err(AppError::Forbidden(_))));
+            assert!(matches!(
+                live.undefine(("services", "web"), None, &who, "test"),
+                Err(AppError::Forbidden(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn one_that_is_only_read_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = live(
+            dir.path(),
+            &MAIN.replace("file: here.yaml", "adapter: fake"),
+            true,
+        );
+        let caller = Caller::local();
+        let admin = who(&caller, true);
+        let list = live.definitions().list(&admin).unwrap();
+        assert_eq!(
+            (&list["files"][0]["editable"], &list["files"][0]["why"]),
+            (&json!(false), &json!("this oversight is read-only"))
+        );
+        let done = live.define(
+            ("services", "web"),
+            &Change {
+                value: json!({ "group": "x" }),
+                ..Change::default()
+            },
+            &admin,
+            "test",
+        );
+        assert!(matches!(done, Err(AppError::Conflict(_))));
     }
 
     #[test]

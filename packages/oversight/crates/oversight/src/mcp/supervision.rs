@@ -1,6 +1,6 @@
 //! The MCP of the daemon (`oversight serve`): state, topology, control, logs and stats of the platform, hosts and the
 //! layouts of the graph.
-use oversight_application::{AppError, AppResult, Caller, KnownFilter, Look, SourceAdmin};
+use oversight_application::{AppError, AppResult, Caller, Change, KnownFilter, Look, SourceAdmin};
 use serde_json::{Value, json};
 
 use super::{
@@ -10,7 +10,7 @@ use crate::live::{App, Live};
 use crate::serve::{self, audit, control, decode, hosts, stats, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 23] = [
+pub const NAMES: [&str; 27] = [
     "oversight_whoami",
     "oversight_guide",
     "services_status",
@@ -34,6 +34,10 @@ pub const NAMES: [&str; 23] = [
     "source_save",
     "known_services_list",
     "known_service_get",
+    "definition_items",
+    "definition_item_get",
+    "definition_item_save",
+    "definition_item_delete",
 ];
 
 const PROMPTS: &[(&str, &str)] = &[
@@ -132,6 +136,11 @@ impl Server for Supervision<'_> {
             .next()
             .map_or_else(|| "site/name".to_owned(), |s| s.id.to_string());
         let service = service.as_str();
+        let bare = service.rsplit('/').next().unwrap_or(service);
+        let section = text("Its section: services, volumes, sources, views… (definition_items)");
+        let item = text(
+            "Its name in the section. Of observability: `logs`, or `set/logs` with several sets",
+        );
         let source = self.app.sources.names().next().unwrap_or("local");
         let view = text("The view, by its name in views_list");
         let role = text("Of that view, only what this role sees (the `roles` of views_list)");
@@ -465,6 +474,74 @@ impl Server for Supervision<'_> {
                 }),
                 example: json!({ "name": "postgres", "called": "orders-db" }),
             },
+            Tool {
+                name: "definition_items",
+                title: "Things of the definition",
+                description: "Every thing the YAML of the definition has, by section (services, volumes, nodes, layers, sites, sources, stages, observability, mappings, networks, volumeMappings, views, order, defaults, placement, vars), with the files it is in and which files can be written.",
+                permission: Some("admin"),
+                effect: Effect::Reads,
+                properties: json!({}),
+                required: &[],
+                output: json!({
+                    "files": list("file, editable, why (not)", "object"),
+                    "sections": map("Section → its things: name, files")
+                }),
+                example: json!({}),
+            },
+            Tool {
+                name: "definition_item_get",
+                title: "A thing of the definition",
+                description: "What is written of one thing of the definition, in each file that says something of it: where two say the same key, the first one is right.",
+                permission: Some("admin"),
+                effect: Effect::Reads,
+                properties: json!({ "section": section, "name": item }),
+                required: &["section", "name"],
+                output: json!({
+                    "section": text("Its section"),
+                    "name": text("Its name"),
+                    "parts": list("file, own (a file of its own), editable, why (not), value, yaml, revision", "object")
+                }),
+                example: json!({ "section": "services", "name": bare }),
+            },
+            Tool {
+                name: "definition_item_save",
+                title: "Save a thing of the definition",
+                description: "Writes a thing of the definition, there or new, and supervises with it at once. `value` is all that its file says of it, as definition_item_get told it: a key left out is taken out. The comments and the order of the file stay. If it can't be loaded nothing changes, and it says why. A new service may start from known_service_get.",
+                permission: Some("admin"),
+                effect: Effect::Changes,
+                properties: json!({
+                    "section": section,
+                    "name": item,
+                    "value": map("What is written of it, without its name"),
+                    "file": text("Which file, as definition_item_get tells it; by default the one it is in, or where such things go"),
+                    "revision": text("The one that was read: if the file has changed since, nothing is written")
+                }),
+                required: &["section", "name", "value"],
+                output: json!({
+                    "ok": flag("Saved"),
+                    "file": text("Where it was written"),
+                    "warnings": list("What the definition warns of now and didn't before: a view or a store that is wrong is left out", "string")
+                }),
+                example: json!({ "section": "services", "name": "reports", "value": { "group": "back" } }),
+            },
+            Tool {
+                name: "definition_item_delete",
+                title: "Take a thing out of the definition",
+                description: "Takes a thing out of the YAML of the definition, with the file of its own if it has one. What runs isn't touched: it is no longer supervised. If something still names it nothing changes, and it says what.",
+                permission: Some("admin"),
+                effect: Effect::Destroys,
+                properties: json!({
+                    "section": section,
+                    "name": item,
+                    "file": text("Only what this file says of it; by default, what every one does")
+                }),
+                required: &["section", "name"],
+                output: json!({
+                    "ok": flag("Done"),
+                    "warnings": list("What the definition warns of now and didn't before", "string")
+                }),
+                example: json!({ "section": "services", "name": bare }),
+            },
         ]
     }
 
@@ -542,6 +619,32 @@ impl Server for Supervision<'_> {
                     service.remove("icon");
                 }
                 Ok(known)
+            }
+            "definition_items"
+            | "definition_item_get"
+            | "definition_item_save"
+            | "definition_item_delete" => {
+                let who = SourceAdmin {
+                    caller,
+                    everywhere: self.admin,
+                };
+                if tool == "definition_items" {
+                    return self.live.definitions().list(&who);
+                }
+                let at = (args.needed("section")?, args.needed("name")?);
+                let file = args.text("file").map(str::to_owned);
+                match tool {
+                    "definition_item_get" => self.live.definitions().get(at.0, at.1, &who),
+                    "definition_item_save" => {
+                        let change = Change {
+                            value: args.value("value").cloned().unwrap_or_default(),
+                            file,
+                            revision: args.text("revision").map(str::to_owned),
+                        };
+                        self.live.define(at, &change, &who, "mcp")
+                    }
+                    _ => self.live.undefine(at, file.as_deref(), &who, "mcp"),
+                }
             }
             "source_list" | "source_get" | "source_test" | "source_save" => {
                 let who = SourceAdmin {

@@ -11,13 +11,15 @@ import { type Connection, forget, loadConnections, saveConnections, setToken, to
 import { icon } from './icons.ts'
 import './open-service.ts'
 import './source-page.ts'
+import type { DefinePage } from './define-page.ts'
+import './define-page.ts'
 import type { OpenService } from './open-service.ts'
 import { ofStage, viaProxy } from './proxy.ts'
 import { close, open, restored, type Tabs } from './tabs.ts'
 import type { ServiceStatus, Text } from '@lambdaorm/oversight-ui'
 import { entriesOf, PROTOCOL } from './transport.ts'
 import { type Lang, t, type TextKey } from './texts.ts'
-import { type Data, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
+import { type Data, define, defined, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
 
 const KEYS = { lang: 'oversight-ide.lang', theme: 'oversight-ide.theme', panel: 'oversight-ide.panel', width: 'oversight-ide.width', folded: 'oversight-ide.folded', tabs: 'oversight-ide.tabs' }
 const EVERY = 10000
@@ -66,7 +68,9 @@ const readAll = async (c: Connection) => {
 			mine.topology = await api.topology(undefined, views.find(v => v.default)?.name)
 		}).catch(() => {}),
 		api.definition().then(d => { mine.definition = d }).catch(() => {}),
-		api.hosts().then(h => { mine.hosts = h }).catch(() => {})
+		api.hosts().then(h => { mine.hosts = h }).catch(() => {}),
+		// only who may change it is told
+		api.things().then(x => { mine.things = x }, () => { mine.things = undefined })
 	])
 	draw()
 	refreshPages(c.id)
@@ -123,6 +127,27 @@ const make = (target: Target): HTMLElement => {
 			page.addEventListener('ov-saved', () => readAll(c))
 			return page
 		}
+		case 'define': {
+			const page = Object.assign(document.createElement('ov-define') as DefinePage, { lang: L(), api: common.api, getToken: common.getToken, ...defined(target) })
+			page.addEventListener('ov-saved', async e => {
+				const { section, name, fresh, warnings } = (e as CustomEvent<{ section: Parameters<typeof define>[1], name: string, fresh: boolean, warnings: string[] }>).detail
+				await readAll(c)
+				if (!fresh) return
+				leave(x => keyOf(x) === keyOf(target))
+				// a source is tried where it is edited
+				const there: Target = section === 'sources' && !warnings.length ? { conn: c.id, kind: 'source', id: name } : define(c.id, section, name)
+				show(there)
+				if (there.kind === 'define') Object.assign(pages.get(keyOf(there))!, { warnings, saved: true })
+			})
+			page.addEventListener('ov-deleted', async e => {
+				const { section, name, warnings } = (e as CustomEvent<{ section: string, name: string, warnings: string[] }>).detail
+				const kind = section.slice(0, -1)
+				leave(x => x.conn === c.id && (keyOf(x) === keyOf(target) || (x.kind === kind && x.id?.split('/').at(-1) === name)))
+				if (warnings.length) dialog(tr('savedBut'), () => warnings.map(w => html`<p>${w}</p>`))
+				await readAll(c)
+			})
+			return page
+		}
 		case 'open':
 			return Object.assign(document.createElement('ov-open-service'), { lang: L(), getToken: () => tokenOf(c) })
 		default: {
@@ -165,10 +190,13 @@ const place = (main: HTMLElement, bar: OvToolbar) => {
 	if (page.classList.contains('info')) render(info(target), page)
 	// its status may come after the tab, restored
 	if (target.kind === 'source') Object.assign(page, { services: serviceNames(target.conn) })
+	if (target.kind === 'define') Object.assign(page, { things: data[target.conn]?.things, groups: groupsOf(target.conn) })
 	if (target.kind === 'open') (page as unknown as OpenService).entry ??= entryOf(target)
 }
 
 const serviceNames = (conn: string) => (data[conn]?.status?.services ?? []).map(s => s.name).sort((a, b) => a.localeCompare(b))
+
+const groupsOf = (conn: string) => [...new Set((data[conn]?.status?.services ?? []).map(s => s.group).filter((g): g is string => !!g))].sort()
 
 /** Where the service of a tab answers, once its state is known: what the person wrote since stays */
 const entryOf = (target: Target) => {
@@ -341,10 +369,12 @@ const treeRow = (conn: string) => ({ row, level, open: isOpen }: ReturnType<type
 		if (row.target) { if (isOpen === false) fold(row.key, false); show(row.target) }
 		else if (isOpen !== undefined) fold(row.key, isOpen)
 	}
+	const action = (shape: 'edit' | 'plus', key: TextKey, to?: Target) => to ? html`<button type="button" class="tool small ${shape}" aria-label=${`${tr(key)}: ${row.label}`} title=${tr(key)}
+		@click=${(e: Event) => { e.stopPropagation(); show(to) }} @keydown=${(e: Event) => e.stopPropagation()}>${icon(shape, 14)}</button>` : nothing
 	return html`<div class="row ${on ? 'on' : ''} ${row.faint ? 'faint' : ''}" role="treeitem" tabindex="0" aria-level=${level + 1} aria-selected=${on ? 'true' : 'false'} aria-expanded=${isOpen === undefined ? nothing : String(isOpen)}
 		style="padding-left:${6 + level * 14}px" title=${row.title ?? row.label} @click=${act} @keydown=${(e: KeyboardEvent) => treeKey(e, row, isOpen, act)}>
 		<span class="chevron ${isOpen ? 'open' : ''}" @click=${(e: Event) => { if (isOpen === undefined) return; e.stopPropagation(); fold(row.key, isOpen) }}>${isOpen === undefined ? nothing : icon('chevron', 14)}</span>
-		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.state ? dot(row.state) : nothing}</div>${row.search && isOpen ? searchBox(conn, level + 1, !row.children?.length) : nothing}`
+		<span class="icon">${icon(row.icon, 15)}</span><span class="label">${row.label}</span>${row.note ? html`<span class="note">${row.note}</span>` : nothing}${row.state ? dot(row.state) : nothing}${action('edit', 'edit', row.edit)}${action('plus', 'add', row.add)}</div>${row.search && isOpen ? searchBox(conn, level + 1, !row.children?.length) : nothing}`
 }
 
 const card = (c: Connection) => {
@@ -365,6 +395,11 @@ const card = (c: Connection) => {
 
 const label = (target: Target) => {
 	const row = rowOf(treeOf(target.conn, data[target.conn] ?? {}, L()), target)
+	if (target.kind === 'define') {
+		const { section, name } = defined(target)
+		const kind = tr(section === 'nodes' ? 'otherNodes' : section)
+		return { text: name === section ? kind : `${name || tr('newOne')} · ${kind}`, icon: icon(name ? 'edit' : 'plus', 14), state: undefined }
+	}
 	if (target.kind === 'open') {
 		const [id, name] = target.id!.split('#')
 		return { text: `${id.split('/').at(-1)} · ${name}`, icon: icon('open', 14), state: undefined }

@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use oversight_application::{
-    AppError, Caller, Known, KnownFilter, Layouts, Look, Oversight, SourceAdmin, Views,
+    AppError, Caller, Change, Known, KnownFilter, Layouts, Look, Oversight, SourceAdmin, Views,
 };
 use serde_json::{Value, json};
 
@@ -451,11 +451,11 @@ pub fn control(
 }
 
 /// One line of the audit trail: what was done, on what, with which permissions, by which way and how it ended.
-pub fn audit(op: &str, id: &str, caller: &Caller, via: &str, done: &Result<(), AppError>) {
+pub fn audit<T>(op: &str, id: &str, caller: &Caller, via: &str, done: &Result<T, AppError>) {
     let permissions: Vec<&str> = caller.permissions.iter().map(String::as_str).collect();
     let end = done
         .as_ref()
-        .map_or_else(ToString::to_string, |()| "ok".into());
+        .map_or_else(ToString::to_string, |_| "ok".into());
     // what a request brings can't break the line
     eprintln!(
         "oversight: audit {op} {} by [{}] over {via}: {}",
@@ -567,7 +567,7 @@ fn config_route(
     authorization: Option<&str>,
     body: &[u8],
 ) -> (u16, Value) {
-    use tiny_http::Method::{Get, Post, Put};
+    use tiny_http::Method::{Delete, Get, Post, Put};
     let caller = match app.auth.caller(authorization) {
         Ok(c) => c,
         Err(r) => return (r.0, json!({ "error": r.1 })),
@@ -588,7 +588,26 @@ fn config_route(
         .map(decode)
         .collect();
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let sent = || {
+        serde_json::from_slice::<Value>(body)
+            .map_err(|e| AppError::Invalid(format!("what is sent isn't JSON: {e}")))
+    };
+    let query = url.split_once('?').map_or("", |(_, q)| q);
     let result = match (parts.as_slice(), method) {
+        (["definition"], Get) => live.definitions().list(&who),
+        // from the form of a thing to its YAML, and back: nothing is saved
+        (["yaml"], Post) => sent().and_then(|s| oversight_application::converted(&s)),
+        (["definition", section, name], Get) => live.definitions().get(section, name, &who),
+        (["definition", section, name], Put) => sent()
+            .and_then(|s| change(&s))
+            .and_then(|c| live.define((section, name), &c, &who, "http")),
+        (["definition", section, name], Delete) => {
+            let file = param(query, "file").map(plain);
+            live.undefine((section, name), file.as_deref(), &who, "http")
+        }
+        (["definition"] | ["definition", _, _] | ["yaml"], _) => {
+            return (405, json!({ "error": "method not allowed" }));
+        }
         (["sources"], Get) => live.sources().list(&app.sources, &who),
         (["sources", name], Get) => live.sources().get(&app.sources, name, &who),
         (["sources", name], Put) => source().and_then(|s| live.save(app, name, &s, &who, "http")),
@@ -602,6 +621,16 @@ fn config_route(
         Ok(v) => (200, v),
         Err(e) => (code(&e), json!({ "error": e.to_string() })),
     }
+}
+
+/// What is asked to be written of a thing: its `value` or its `yaml` and, if it is told, in which file and what it had.
+pub fn change(sent: &Value) -> Result<Change, AppError> {
+    let text = |key: &str| sent.get(key).and_then(Value::as_str).map(str::to_owned);
+    Ok(Change {
+        value: oversight_application::asked_value(sent)?,
+        file: text("file"),
+        revision: text("revision"),
+    })
 }
 
 /// Percent-decodes one segment of a path.

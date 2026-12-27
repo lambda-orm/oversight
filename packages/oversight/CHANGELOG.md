@@ -2,6 +2,11 @@
 
 ### Unreleased
 
+- **The definition can be changed one thing at a time**: services, volumes, nodes, layers, sites, sources, stages, observability, mappings, networks, views,
+  order, defaults, placement and variables. `GET /v1/config/definition`, `GET|PUT|DELETE …/{section}/{name}`, `POST /v1/config/yaml`, and the MCP's
+  `definition_items`, `definition_item_get`, `definition_item_save` and `definition_item_delete`. Only what changes is written, the comments are kept, and
+  what can't be loaded isn't saved. It needs `admin` in every stage (docs/OVERSIGHT.md §4.10).
+- `ops serve` reads the definition again when it changes, without a restart.
 - **Known services**: 168 services people commonly run, in 17 categories, with their ports, protocols, licence, site, health path and, for 81, their logo.
   `GET /v1/known-services[/{name}?as=…]` and the MCP's `known_services_list` and `known_service_get` give what the scenario writes for one of them
   (crate `oversight-known`, docs/OVERSIGHT.md §5.4).

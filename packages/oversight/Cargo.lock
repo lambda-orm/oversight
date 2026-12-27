@@ -1757,6 +1757,7 @@ dependencies = [
 name = "oversight-config"
 version = "0.9.0"
 dependencies = [
+ "granit-parser",
  "oversight-domain",
  "serde",
  "serde-saphyr",

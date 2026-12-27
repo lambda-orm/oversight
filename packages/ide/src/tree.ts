@@ -1,10 +1,11 @@
 // The tree of a connection: what its oversight defines and what there is, in the order of the scenario (docs/OVERSIGHT.md
 // §4.9): the domain (the services, in one list with its search, and the volumes), the infrastructure (the sources where they run, where
 // the logs, metrics and traces are, the networks and the hosts, or nodes of kubernetes) and the views. No DOM: node --test.
-import type { Definition, Hosts, Status, Text, Topology, View } from '@lambdaorm/oversight-ui'
+import type { Definition, Hosts, Status, Text, Things, Topology, View } from '@lambdaorm/oversight-ui'
+import type { Section } from './define-fields.ts'
 import { type Lang, type TextKey, t } from './texts.ts'
 
-export type Kind = 'services' | 'service' | 'view' | 'source' | 'signal' | 'hosts' | 'host' | 'open' | 'network' | 'volume'
+export type Kind = 'services' | 'service' | 'view' | 'source' | 'signal' | 'hosts' | 'host' | 'open' | 'network' | 'volume' | 'define'
 
 /** What a tab shows: a thing of a connection */
 export interface Target { conn: string, kind: Kind, id?: string }
@@ -18,10 +19,12 @@ export interface Data {
 	views?: View[]
 	definition?: Definition
 	hosts?: Hosts
+	/** What its YAML has, for who may change it */
+	things?: Things
 	error?: string
 }
 
-export type RowIcon = 'services' | 'domain' | 'infrastructure' | 'service' | 'view' | 'source' | 'signal' | 'host' | 'open' | 'network' | 'volume'
+export type RowIcon = 'services' | 'domain' | 'infrastructure' | 'service' | 'view' | 'source' | 'signal' | 'host' | 'open' | 'network' | 'volume' | 'stage'
 
 export interface Row {
 	key: string
@@ -36,11 +39,22 @@ export interface Row {
 	faint?: boolean
 	/** What it opens; without it, it only unfolds */
 	target?: Target
+	/** Where it is written, to change it */
+	edit?: Target
+	/** Adds another one */
+	add?: Target
 	children?: Row[]
 	/** Its children are filtered by what is typed under it */
 	search?: boolean
 	/** Unfolded until the person folds it */
 	open?: boolean
+}
+
+/** The tab of a thing of the definition; without a name, of a new one */
+export const define = (conn: string, section: Section, name = ''): Target => ({ conn, kind: 'define', id: `${section}/${name}` })
+export const defined = (target: Target): { section: Section, name: string } => {
+	const [section, ...name] = target.id!.split('/')
+	return { section: section as Section, name: name.join('/') }
 }
 
 export const words = (text: Text | null | undefined, lang: string): string => {
@@ -61,29 +75,44 @@ export const found = (s: Status['services'][number], search: string, lang: strin
 export const treeOf = (conn: string, data: Data, lang: Lang, search = ''): Row[] => {
 	const key = (...parts: string[]) => [conn, ...parts].join('|')
 	const services = data.status?.services ?? []
+	const { things } = data
+	const names = (section: Section) => things?.sections[section]?.map(x => x.name) ?? []
+	const add = (section: Section) => things && { add: define(conn, section) }
+	const edit = (section: Section, name: string) => names(section).includes(name) ? { edit: define(conn, section, name) } : {}
+	/** The ones that are only in the YAML: nothing else is told of them */
+	const written = (section: Section, label: TextKey = section as TextKey): Row[] => !things ? [] : [{ key: key('written', section), label: t(lang, label), icon: 'stage', note: String(names(section).length), ...add(section),
+		children: names(section).map(name => ({ key: key('written', section, name), label: name, icon: 'stage', target: define(conn, section, name) })) }]
+	const whole = (section: Section): Row[] => !things ? [] : [{ key: key('written', section), label: t(lang, section as TextKey), icon: 'stage', faint: !names(section).length, target: define(conn, section, section) }]
 	// one that no source of the stage has isn't missing: it isn't counted
 	const here = services.filter(s => s.inStage !== false)
 	const running = here.filter(s => s.workload.state === 'running').length
 	const service = (s: Status['services'][number]): Row => ({
-		key: key('service', s.id), label: s.name, icon: 'service', ...s.inStage === false ? { faint: true } : { state: s.workload.state }, target: { conn, kind: 'service', id: s.id },
+		key: key('service', s.id), label: s.name, icon: 'service', ...s.inStage === false ? { faint: true } : { state: s.workload.state }, target: { conn, kind: 'service', id: s.id }, ...edit('services', s.id.split('/').at(-1)!),
 		title: [s.id, words(s.description, lang), s.criticality && `${t(lang, 'criticality')}: ${s.criticality}`, s.inStage === false && t(lang, 'notInStage')].filter(Boolean).join('\n')
 	})
 	const d = data.definition
-	const users = (section: 'networks' | 'volumes', kind: 'network' | 'volume'): Row[] => !d?.[section]?.length ? [] : [{
-		key: key(section), label: t(lang, section), icon: kind, children: d[section].map(x => ({
-			key: key(kind, x.name), label: x.name, icon: kind, faint: !x.services.length, note: String(x.services.length), title: words(x.title, lang), target: { conn, kind, id: x.name } })) }]
-	const domain: Row[] = [{ key: key('services'), label: t(lang, 'services'), icon: 'services', note: services.length ? `${running}/${here.length}` : undefined, open: true, search: true,
-		target: { conn, kind: 'services' }, children: services.filter(s => found(s, search, lang)).sort((a, b) => a.name.localeCompare(b.name)).map(service) }, ...users('volumes', 'volume')]
+	const users = (section: 'networks' | 'volumes', kind: 'network' | 'volume'): Row[] => !d?.[section]?.length && !things ? [] : [{
+		key: key(section), label: t(lang, section), icon: kind, ...add(section), children: (d?.[section] ?? []).map(x => ({
+			key: key(kind, x.name), label: x.name, icon: kind, faint: !x.services.length, note: String(x.services.length), title: words(x.title, lang), target: { conn, kind, id: x.name }, ...edit(section, x.name) })) }]
+	const domain: Row[] = [{ key: key('services'), label: t(lang, 'services'), icon: 'services', note: services.length ? `${running}/${here.length}` : undefined, open: true, search: true, ...add('services'),
+		target: { conn, kind: 'services' }, children: services.filter(s => found(s, search, lang)).sort((a, b) => a.name.localeCompare(b.name)).map(service) }, ...users('volumes', 'volume'),
+		...written('nodes', 'otherNodes'), ...written('layers'), ...written('sites'), ...whole('order'), ...whole('defaults')]
 	const infrastructure: Row[] = []
-	if (d?.sources?.length) {
-		infrastructure.push({ key: key('sources'), label: t(lang, 'sources'), icon: 'source', open: true, children: d.sources.map(s => ({
-			key: key('source', s.name), label: s.name, icon: 'source' as const, note: s.adapter ?? '—', faint: !s.adapter, title: words(s.title, lang), target: { conn, kind: 'source' as const, id: s.name } })) })
+	if (d?.sources?.length || things) {
+		infrastructure.push({ key: key('sources'), label: t(lang, 'sources'), icon: 'source', open: true, ...add('sources'), children: (d?.sources ?? []).map(s => ({
+			key: key('source', s.name), label: s.name, icon: 'source' as const, note: s.adapter ?? '—', faint: !s.adapter, title: words(s.title, lang), target: { conn, kind: 'source' as const, id: s.name }, ...edit('sources', s.name) })) })
 	}
-	if (d?.observability?.length) {
-		infrastructure.push({ key: key('observability'), label: t(lang, 'observability'), icon: 'signal', open: true, children: d.observability.map(s => ({
-			key: key('signal', s.signal, s.name), label: t(lang, s.signal), icon: 'signal' as const, note: s.name, title: `${s.name} · ${s.adapter}`, target: { conn, kind: 'signal' as const, id: `${s.signal}/${s.name}` } })) })
+	infrastructure.push(...written('stages'))
+	if (d?.observability?.length || things) {
+		// a set is of some stages: a signal is told of the one that is seen, and with several sets they are listed as they are written
+		const all = names('observability')
+		const sets = new Set(all.map(n => n.includes('/') ? n.split('/')[0] : ''))
+		const signal = (s: string) => sets.size === 1 ? all.find(n => n.split('/').at(-1) === s) : undefined
+		infrastructure.push({ key: key('observability'), label: t(lang, 'observability'), icon: 'signal', open: true, ...add('observability'), children: [...(d?.observability ?? []).map((s): Row => ({
+			key: key('signal', s.signal, s.name), label: t(lang, s.signal), icon: 'signal' as const, note: s.name, title: `${s.name} · ${s.adapter}`, target: { conn, kind: 'signal' as const, id: `${s.signal}/${s.name}` }, ...signal(s.signal) ? { edit: define(conn, 'observability', signal(s.signal)) } : {} })),
+			...sets.size > 1 ? all.map((name): Row => ({ key: key('written', 'observability', name), label: name, icon: 'signal', faint: true, target: define(conn, 'observability', name) })) : []] })
 	}
-	infrastructure.push(...users('networks', 'network'))
+	infrastructure.push(...users('networks', 'network'), ...written('volumeMappings'), ...written('mappings'), ...whole('placement'))
 	// what a machine is called depends on its platform
 	const kubernetes = new Set(d?.sources?.filter(s => s.adapter === 'kubernetes').map(s => s.name))
 	const machines = data.hosts?.hosts ?? []
@@ -96,11 +125,12 @@ export const treeOf = (conn: string, data: Data, lang: Lang, search = ''): Row[]
 	}
 	const rows: Row[] = [{ key: key('domain'), label: t(lang, 'domain'), icon: 'domain', open: true, children: domain }]
 	if (infrastructure.length) rows.push({ key: key('infrastructure'), label: t(lang, 'infrastructure'), icon: 'infrastructure', open: true, children: infrastructure })
-	if (data.views?.length) {
-		rows.push({ key: key('views'), label: t(lang, 'views'), icon: 'view', open: true, children: data.views.map(v => ({
+	if (data.views?.length || things) {
+		rows.push({ key: key('views'), label: t(lang, 'views'), icon: 'view', open: true, ...add('views'), children: (data.views ?? []).map(v => ({
 			key: key('view', v.name), label: words(v.title, lang) || v.name, icon: 'view', title: [v.name, words(v.description, lang)].filter(Boolean).join('\n'),
-			note: v.default ? t(lang, 'byDefault') : undefined, target: { conn, kind: 'view', id: v.name } })) })
+			note: v.default ? t(lang, 'byDefault') : undefined, target: { conn, kind: 'view', id: v.name }, ...edit('views', v.name) })) })
 	}
+	rows.push(...whole('vars'))
 	return rows
 }
 

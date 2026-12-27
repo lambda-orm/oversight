@@ -51,6 +51,10 @@ aside > p { padding: 6px; }
 .row .label { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
 .row .note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--ov-muted); }
 .row > .dot { margin-left: auto; }
+.row > .tool.small { width: 20px; height: 20px; }
+.row > .tool.small:not(.dot + .tool, .tool + .tool) { margin-left: auto; }
+.row > .tool.edit { opacity: 0; }
+.row:hover > .tool.edit, .row > .tool.edit:focus-visible { opacity: 1; }
 .row[aria-level="1"] .label { font-weight: 600; }
 .icon { display: inline-flex; flex: none; }
 .search { padding: 3px 8px 4px 0; }
@@ -75,6 +79,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .tab:hover .x, .tab.on .x, .tab .x:focus-visible { opacity: .7; }
 .tab .x:hover { opacity: 1; background: color-mix(in srgb, var(--ov-fg) 10%, transparent); }
 .pages { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 16px; --ov-detail-height: calc(100vh - 150px); }
+.pages > ov-define { padding-bottom: 24px; }
 .pages:has(> ov-node:not([hidden])) { padding: 0; }
 .pages > ov-node { height: 100%; }
 .empty { margin: auto; color: var(--ov-muted); }

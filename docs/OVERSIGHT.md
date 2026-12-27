@@ -289,6 +289,25 @@ mapping: { services: { database: postgresql } }
 - `config check --show` prints the scenario by sections (§4.1). [`examples/definition`](../packages/oversight/examples/definition)
   is a whole one, and [`lab/oversight`](../lab/oversight) has a file for each of its five labs.
 
+### 4.10 Changing it
+
+Everything the YAML has may also be added, changed and taken out **one thing at a time**, from the IDE (§12.1), by the API (§11.1) or by the
+MCP (§11.5). It needs `admin` in every stage, as the definition is of all of them, and that oversight may write its files.
+
+- **A thing** is in a section, by its name: `services`, `volumes`, `nodes`, `layers`, `sites`, `sources`, `stages`, `observability`,
+  `mappings`, `networks`, `volumeMappings` or `views`. A signal is `logs` or, of a set, `victoria/logs`. `order`, `defaults`, `placement` and `vars`
+  are one thing each, called as their section. `instance`, `include` and `version` are only changed by hand.
+- **The files stay as they are written**: only what changes is written again, and the comments and the order of the rest are kept. If a file has
+  something that can't be kept so, it isn't touched and the answer says to edit it by hand.
+- **Where it goes:** what is there, in its file. What is new, in the first file that can be written; a source and a view, in one of their own,
+  `sources/NAME.yaml` and `views/NAME.yaml`. When several files say something of the same thing, each one is changed apart.
+- **It is supervised with at once.** If the definition can't be loaded with the change, every file goes back to what it was, and the answer says why.
+  What it only warns of (a relation to nobody, a view that shows nothing) is saved, and told in `warnings`.
+- **`revision`** is the file as it was read: sent back when saving, a change that somebody made in between isn't lost (`409`).
+- The fragments that come with oversight aren't changed: what the scenario says of the same thing wins over them.
+- The arrangement of a view (`layout`) is changed in its diagram, and isn't told here.
+- `ops serve` reads the definition again when it changes, looking at it at most every 2 seconds, when it is asked something.
+
 ## 5. Services
 
 ### 5.1 Fields
@@ -861,6 +880,9 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `/stages/{stage}/…` | Everything here, of that stage: `/stages/production/v1/status`, `/stages/production/mcp`. Without it, of the default one. A stage that couldn't be loaded answers `503` | the ones of that stage (§11.2) |
 | `GET /v1/config/sources` | Every source, of any stage | `admin` in every stage |
 | `GET\|PUT /v1/config/sources/{name}` | A source as written, its file and whether it can be saved; saving it, and supervising with it at once (§4.9) | `admin` in every stage |
+| `GET /v1/config/definition` | What the YAML has, by section, in which files, and which can be written (§4.10) | `admin` in every stage |
+| `GET\|PUT\|DELETE /v1/config/definition/{section}/{name}` | A thing as each file says it; writing it (`{ value or yaml, file?, revision? }`) and taking it out (`?file=`), and supervising so at once | `admin` in every stage |
+| `POST /v1/config/yaml` | From a value to its YAML or back, without saving | `admin` in every stage |
 | `POST /v1/config/sources/{name}/test` | Tries the one of the body, without saving, with the variables of the stage: version, hosts, what it runs, and which services it has or not. An error names the variables, not their values | `admin` in every stage |
 | `GET /v1/events` | Live state changes (Server-Sent Events: `node`, `relation`, `peer`, `config`). The UI uses it and reads `/v1/topology` again if it drops. | `read` |
 | `GET /health/live`, `GET /health/ready` | Health of oversight itself (`ready`: it loaded the scenario and read each platform at least once) | no credential, state only |
@@ -955,6 +977,7 @@ request with an `Origin` that isn't its own host is refused: it comes from a pag
 | `topology_get`, `views_list`, `hosts_list` | `GET /v1/topology`, `GET /v1/views`, `GET /v1/hosts` | |
 | `service_start`, `service_stop`, `service_restart` | `POST /v1/services/{id}/{start\|stop\|restart}` | `control` |
 | `definition_get` | `GET /v1/definition` | |
+| `definition_items`, `definition_item_get`, `definition_item_save`, `definition_item_delete` | `GET /v1/config/definition`, `GET\|PUT\|DELETE …/{section}/{name}` | `admin` in every stage |
 | `known_services_list`, `known_service_get` | `GET /v1/known-services`, `GET /v1/known-services/{name}` | |
 | `stages_list` | `GET /v1/stages`; the server of another stage is `/stages/{stage}/mcp` | |
 | `source_list`, `source_get`, `source_test`, `source_save` | `GET /v1/config/sources`, `GET …/{name}`, `POST …/{name}/test`, `PUT …/{name}` | `admin` in every stage |
@@ -1033,9 +1056,12 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
   docker or the nodes of kubernetes) and its **views**.
 - **Source:** its tab chooses docker, kubernetes or host, and if it is in another machine, by SSH; has what each one needs (§4.9), with
   variables, which services it has and what it calls them; and **Test** and **Save**. It is oversight that connects, not the browser. It
-  needs `admin`, and to be saved, a `file` of its own. Sources and stages are added in the YAML.
-- **Observability:** the tab of the logs, metrics or traces has **Test**, by the oversight-ops of the connection. Its stores are edited in
-  the YAML.
+  needs `admin`, and to be saved, a `file` of its own.
+- **Adding, changing and taking out** (§4.10), for who has `admin`: the `+` of each section of the tree, and the pencil of each thing. Its tab is a
+  **form** or its **YAML**, the same thing in two ways; what has no field is kept, and edited as YAML. Stages, mappings, layers, other nodes, sites,
+  order, defaults, placement and variables are in the tree too.
+- **A new service** starts from a card of the known ones (§5.4), with a search and by category, or from nothing.
+- **Observability:** the tab of the logs, metrics or traces has **Test**, by the oversight-ops of the connection.
 - **View:** its diagram, its services, their use, their history and their **traces**: who calls whom in the latest ones, drawn and listed;
   one opened has what each service and each engine took (§7.4).
 - **A service** is its name in the tree; where it runs, its ports and how it is reached are in its tab.
