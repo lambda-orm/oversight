@@ -1,8 +1,9 @@
 # The alerts that fire in Prometheus, by Alertmanager (§7.6). Next to any stack. Apache-2.0.
 infrastructure:
-  observability:
-    alerts:
-      adapter: alertmanager
-      url: ${alertmanagerUrl:http://alertmanager:9093}
-      headers: { Authorization: "${alertmanagerAuthorization:}" }
-      timeout: 5s
+  out:
+    observability:
+      alerts:
+        adapter: alertmanager
+        url: ${alertmanagerUrl:http://alertmanager:9093}
+        headers: { Authorization: "${alertmanagerAuthorization:}" }
+        timeout: 5s

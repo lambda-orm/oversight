@@ -2,33 +2,34 @@
 # Prometheus for the metrics, that this exporter doesn't write (§7). Apache-2.0.
 include: [mappings/otel.yaml]
 infrastructure:
-  observability:
-    logs:
-      adapter: opensearch
-      url: ${opensearchUrl:http://opensearch:9200}
-      user: ${opensearchUser:}
-      password: ${opensearchPassword:}
-      index: ss4o_logs-*
-      timeout: 10s
-      maxLines: 5000
-      fields: { severity: severity.text, trace.id: traceId }
-    metrics:
-      adapter: prometheus
-      url: ${prometheusUrl:http://prometheus:9090}
-      timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      mapping: otel
-    traces:
-      adapter: opensearch
-      url: ${opensearchUrl:http://opensearch:9200}
-      user: ${opensearchUser:}
-      password: ${opensearchPassword:}
-      index: ss4o_traces-*
-      timeout: 10s
-      # the ones a span shows
-      attributes: [http.request.method, http.route, http.response.status_code, url.path, server.address, peer.service, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
-    ui:
-      adapter: opensearch-dashboards
-      url: ${dashboardsUrl:http://opensearch-dashboards:5601}
-      # the ids of its data views; without one, the one by default
-      dataViews: { logs: "${logsView:}", traces: "${tracesView:}" }
+  out:
+    observability:
+      logs:
+        adapter: opensearch
+        url: ${opensearchUrl:http://opensearch:9200}
+        user: ${opensearchUser:}
+        password: ${opensearchPassword:}
+        index: ss4o_logs-*
+        timeout: 10s
+        maxLines: 5000
+        fields: { severity: severity.text, trace.id: traceId }
+      metrics:
+        adapter: prometheus
+        url: ${prometheusUrl:http://prometheus:9090}
+        timeout: 5s
+        fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+        mapping: otel
+      traces:
+        adapter: opensearch
+        url: ${opensearchUrl:http://opensearch:9200}
+        user: ${opensearchUser:}
+        password: ${opensearchPassword:}
+        index: ss4o_traces-*
+        timeout: 10s
+        # the ones a span shows
+        attributes: [http.request.method, http.route, http.response.status_code, url.path, server.address, peer.service, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
+      ui:
+        adapter: opensearch-dashboards
+        url: ${dashboardsUrl:http://opensearch-dashboards:5601}
+        # the ids of its data views; without one, the one by default
+        dataViews: { logs: "${logsView:}", traces: "${tracesView:}" }

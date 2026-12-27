@@ -2,6 +2,7 @@
 //! Nothing is asked of a tool: its address is worked out from the block of `ui` and the one of the store it reads.
 use std::collections::BTreeMap;
 
+use oversight_domain::Aspect;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -22,6 +23,14 @@ impl Signal {
             Self::Metrics => "metrics",
             Self::Logs => "logs",
             Self::Traces => "traces",
+        }
+    }
+
+    pub fn aspect(self) -> Aspect {
+        match self {
+            Self::Metrics => Aspect::Metrics,
+            Self::Logs => Aspect::Logs,
+            Self::Traces => Aspect::Traces,
         }
     }
 }

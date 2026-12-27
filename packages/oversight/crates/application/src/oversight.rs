@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use oversight_config::Scenario;
-use oversight_domain::{Catalog, NodeId, Run, Service, State, aggregate};
+use oversight_domain::{Aspect, Catalog, NodeId, Run, Service, State, aggregate};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -310,7 +310,7 @@ impl Oversight {
             }
         }
         if caller.seen.is_some() {
-            out.retain(|(_, h)| caller.sees_host(&self.catalog, &h.name));
+            out.retain(|(_, h)| caller.sees_host(&self.catalog, &h.name, None));
             errors.clear();
         }
         (out, errors)
@@ -328,6 +328,7 @@ impl Oversight {
             return Err(AppError::Forbidden(format!("logs {id}: permission")));
         }
         let id = self.known(id, caller)?;
+        caller.check(&id.to_string(), Aspect::Logs)?;
         let s = &self.catalog.services[&id];
         let tail = tail.clamp(1, 5000);
         self.gather(s, "logs", |p, r| Some(p.logs.as_ref()?.logs(r, tail)))
@@ -340,6 +341,7 @@ impl Oversight {
             return Err(AppError::Forbidden(format!("stats {id}: permission")));
         }
         let id = self.known(id, caller)?;
+        caller.check(&id.to_string(), Aspect::Resources)?;
         let s = &self.catalog.services[&id];
         self.gather(s, "stats", |p, r| Some(p.stats.as_ref()?.stats(r)))
     }
@@ -409,7 +411,7 @@ impl Oversight {
         let targets: Vec<(&Service, &Run, &dyn crate::ports::StatsReader)> = self
             .catalog
             .supervised()
-            .filter(|s| caller.sees(&s.id.to_string()))
+            .filter(|s| caller.sees_its(&s.id.to_string(), Aspect::Resources))
             .flat_map(|s| self.runs(s).map(move |(r, p)| (s, r, p)))
             .filter_map(|(s, r, p)| Some((s, r, p.stats.as_deref()?)))
             .collect();
@@ -805,6 +807,7 @@ impl Oversight {
             }
         }
         ServiceStatus {
+            sees: caller.aspects(&s.id.to_string()),
             id: s.id.to_string(),
             name: s.id.name.clone(),
             description: s.description.clone(),

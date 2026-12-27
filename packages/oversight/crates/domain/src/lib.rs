@@ -14,4 +14,4 @@ pub use catalog::{
 pub use id::NodeId;
 pub use state::{State, aggregate};
 pub use text::Text;
-pub use view::{Facts, Selector, View, ViewLayer, ViewRole, chosen};
+pub use view::{Aspect, Aspects, Facts, RoleItem, Selector, View, ViewLayer, ViewRole, chosen};

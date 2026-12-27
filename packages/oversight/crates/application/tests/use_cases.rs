@@ -781,3 +781,53 @@ fn a_service_has_its_links_in_each_tool() {
         [("Other".to_owned(), "loki/it/60".to_owned())]
     );
 }
+
+/// What a role doesn't see of a service isn't told of it, neither alone nor among others.
+#[test]
+fn the_telemetry_a_role_does_not_see() {
+    use oversight_domain::Aspect;
+    let (sc, _dir) = web_and_db("traces: { adapter: tempo }, alerts: { adapter: alertmanager }");
+    let registry = oversight_application::TelemetryRegistry::default()
+        .with(Box::new(TwoTracesFactory))
+        .with(Box::new(AlertsFactory));
+    let (telemetry, _) = oversight_application::Telemetry::new(&sc, &registry);
+    let caller = |web: &[Aspect], db: &[Aspect]| {
+        let of = |name: &str| {
+            let mut all = telemetry.catalog().services.keys();
+            all.find(|id| id.name == name).unwrap().to_string()
+        };
+        let services: std::collections::BTreeMap<_, _> = [
+            (of("web"), web.iter().copied().collect()),
+            (of("db"), db.iter().copied().collect()),
+        ]
+        .into();
+        Caller::remote(&["read", "telemetry"]).limited(oversight_application::Seen {
+            views: [("shop".to_owned(), services)].into(),
+            ..Default::default()
+        })
+    };
+    let ids = ["main/web", "main/db"].map(str::to_owned);
+    let traces = |c: &Caller| telemetry.traces_of(&ids, 60, 10, &Default::default(), c);
+    let half = caller(&[Aspect::Traces], &[Aspect::Alerts]);
+    let told = traces(&half).unwrap();
+    assert_eq!(told.errors.keys().collect::<Vec<_>>(), ["main/db"]);
+    assert_eq!(told.traces.len(), 1);
+    assert_eq!(told.traces[0].summary.trace_id, "a1");
+    // the span of the other is of nobody it sees
+    let spans = telemetry.trace("a1", &half).unwrap().spans;
+    assert!(
+        spans
+            .iter()
+            .all(|s| s.service_id.as_deref() != Some("main/db"))
+    );
+    let fired = telemetry.alerts(None, &half).unwrap().alerts;
+    let of: Vec<_> = fired.iter().map(|a| a.service_id.as_deref()).collect();
+    assert_eq!(of, [Some("main/db")]);
+    let web = ["web".to_owned()];
+    let denied = |r: Result<oversight_application::Alerts, AppError>| {
+        matches!(r, Err(AppError::Forbidden(_)))
+    };
+    assert!(denied(telemetry.alerts(Some(&web), &half)));
+    let none = caller(&[], &[]);
+    assert!(telemetry.alerts(None, &none).unwrap().alerts.is_empty());
+}

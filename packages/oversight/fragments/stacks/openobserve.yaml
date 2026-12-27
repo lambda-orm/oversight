@@ -2,30 +2,31 @@
 # AGPL-3.0 (unmodified, a separate program; §7.5).
 include: [mappings/openobserve.yaml]
 infrastructure:
-  observability:
-    logs:
-      adapter: openobserve
-      url: ${openobserveUrl:http://openobserve:5080}
-      headers: { Authorization: "${openobserveAuthorization:}" }
-      organization: ${openobserveOrg:default}
-      stream: default
-      timeout: 10s
-      maxLines: 5000
-      fields: { severity: severity, trace.id: trace_id }
-    metrics:
-      adapter: prometheus
-      url: ${openobserveUrl:http://openobserve:5080}/api/${openobserveOrg:default}/prometheus
-      headers: { Authorization: "${openobserveAuthorization:}" }
-      timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      mapping: openobserve
-    traces:
-      adapter: openobserve
-      url: ${openobserveUrl:http://openobserve:5080}
-      headers: { Authorization: "${openobserveAuthorization:}" }
-      organization: ${openobserveOrg:default}
-      stream: default
-      timeout: 10s
-      # the ones a span shows
-      attributes: [http.request.method, http.route, http.response.status_code, url.path, server.address, peer.service, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
-    ui: { adapter: openobserve-ui, url: "${openobserveUiUrl:${openobserveUrl:http://openobserve:5080}}", organization: "${openobserveOrg:default}" }
+  out:
+    observability:
+      logs:
+        adapter: openobserve
+        url: ${openobserveUrl:http://openobserve:5080}
+        headers: { Authorization: "${openobserveAuthorization:}" }
+        organization: ${openobserveOrg:default}
+        stream: default
+        timeout: 10s
+        maxLines: 5000
+        fields: { severity: severity, trace.id: trace_id }
+      metrics:
+        adapter: prometheus
+        url: ${openobserveUrl:http://openobserve:5080}/api/${openobserveOrg:default}/prometheus
+        headers: { Authorization: "${openobserveAuthorization:}" }
+        timeout: 5s
+        fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+        mapping: openobserve
+      traces:
+        adapter: openobserve
+        url: ${openobserveUrl:http://openobserve:5080}
+        headers: { Authorization: "${openobserveAuthorization:}" }
+        organization: ${openobserveOrg:default}
+        stream: default
+        timeout: 10s
+        # the ones a span shows
+        attributes: [http.request.method, http.route, http.response.status_code, url.path, server.address, peer.service, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
+      ui: { adapter: openobserve-ui, url: "${openobserveUiUrl:${openobserveUrl:http://openobserve:5080}}", organization: "${openobserveOrg:default}" }

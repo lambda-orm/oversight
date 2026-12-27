@@ -1,27 +1,28 @@
 # VictoriaMetrics + VictoriaLogs + VictoriaTraces, fed by an OpenTelemetry Collector (§7). Apache-2.0.
 include: [mappings/otel.yaml]
 infrastructure:
-  observability:
-    logs:
-      adapter: victorialogs
-      url: ${victorialogsUrl:http://victorialogs:9428}
-      timeout: 10s
-      maxLines: 5000
-      fields: { service.name: service.name, severity: severity_text, trace.id: trace_id }
-    metrics:
-      adapter: victoriametrics
-      url: ${victoriametricsUrl:http://victoriametrics:8428}
-      timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      mapping: otel
-    traces:
-      adapter: victoriatraces
-      url: ${victoriatracesUrl:http://victoriatraces:10428}
-      timeout: 10s
-      fields: { service.name: resource.service.name }
-    # the pages of the three, by the addresses the browser opens them by
-    ui:
-      adapter: vmui
-      url: ${vmuiUrl:http://victoriametrics:8428/vmui}
-      logs: ${victorialogsUiUrl:http://victorialogs:9428/select/vmui}
-      traces: ${victoriatracesUiUrl:http://victoriatraces:10428/select/vmui}
+  out:
+    observability:
+      logs:
+        adapter: victorialogs
+        url: ${victorialogsUrl:http://victorialogs:9428}
+        timeout: 10s
+        maxLines: 5000
+        fields: { service.name: service.name, severity: severity_text, trace.id: trace_id }
+      metrics:
+        adapter: victoriametrics
+        url: ${victoriametricsUrl:http://victoriametrics:8428}
+        timeout: 5s
+        fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+        mapping: otel
+      traces:
+        adapter: victoriatraces
+        url: ${victoriatracesUrl:http://victoriatraces:10428}
+        timeout: 10s
+        fields: { service.name: resource.service.name }
+      # the pages of the three, by the addresses the browser opens them by
+      ui:
+        adapter: vmui
+        url: ${vmuiUrl:http://victoriametrics:8428/vmui}
+        logs: ${victorialogsUiUrl:http://victorialogs:9428/select/vmui}
+        traces: ${victoriatracesUiUrl:http://victoriatraces:10428/select/vmui}

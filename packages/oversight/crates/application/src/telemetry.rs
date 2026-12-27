@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use oversight_config::Scenario;
-use oversight_domain::{Catalog, Service};
+use oversight_domain::{Aspect, Catalog, Service};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -339,7 +339,7 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Vec<TelemetryLog>> {
         may(caller)?;
-        let s = self.service(id, caller)?;
+        let s = self.shown(id, Aspect::Logs, caller)?;
         let name = self.source(s, "logs", self.default_logs.as_deref())?;
         let source = self
             .logs
@@ -363,7 +363,7 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Vec<TraceSummary>> {
         may(caller)?;
-        let s = self.service(id, caller)?;
+        let s = self.shown(id, Aspect::Traces, caller)?;
         let name = self.source(s, "traces", self.default_traces.as_deref())?;
         let source = self
             .traces
@@ -380,12 +380,12 @@ impl Telemetry {
         })?;
         list.sort_by(|a, b| b.start_ms.total_cmp(&a.start_ms));
         if caller.seen.is_some() {
-            // it may begin in a service that isn't seen
+            // it may begin in a service whose traces aren't seen
             for t in &mut list {
                 if !self
                     .directory
                     .sender(&t.root_service)
-                    .is_some_and(|id| caller.sees(&id))
+                    .is_some_and(|id| caller.sees_its(&id, Aspect::Traces))
                 {
                     t.root_service.clear();
                     t.root_name.clear();
@@ -412,7 +412,7 @@ impl Telemetry {
             .ok_or_else(|| unsupported("traces", &name))?;
         let mut trace = source.trace(&id).map(|t| self.directory.read(t))?;
         if caller.seen.is_some() {
-            trace = trace.only(|id| caller.sees(id));
+            trace = trace.only(|id| caller.sees_its(id, Aspect::Traces));
             if trace.spans.is_empty() {
                 return Err(AppError::NotFound(format!("trace {id}")));
             }
@@ -477,7 +477,7 @@ impl Telemetry {
         may(caller)?;
         let only = ids
             .map(|ids| {
-                let named = ids.iter().map(|id| self.service(id, caller));
+                let named = ids.iter().map(|id| self.shown(id, Aspect::Alerts, caller));
                 named.map(|s| s.map(|s| s.id.to_string())).collect()
             })
             .transpose()?;
@@ -488,7 +488,8 @@ impl Telemetry {
         });
         let mut alerts = told(found, &self.directory, only.as_ref());
         if caller.seen.is_some() {
-            alerts.retain(|a| a.service_id.as_ref().is_some_and(|id| caller.sees(id)));
+            let sees = |id: &String| caller.sees_its(id, Aspect::Alerts);
+            alerts.retain(|a| a.service_id.as_ref().is_some_and(sees));
         }
         Ok(Alerts { alerts, errors })
     }
@@ -517,7 +518,11 @@ impl Telemetry {
         let selector = selector(s);
         let since_secs = since_secs.clamp(60, MAX_RANGE_SECS);
         let mut out = vec![];
+        let seen = caller.aspects(&s.id.to_string());
         for signal in Signal::ALL {
+            if !seen.contains(&signal.aspect()) {
+                continue;
+            }
             let Some(store) = self
                 .source(s, signal.name(), self.default_of(signal))
                 .ok()
@@ -547,6 +552,13 @@ impl Telemetry {
     pub fn trace_links(&self, trace_id: &str, caller: &Caller) -> AppResult<Vec<Link>> {
         may(caller)?;
         let id = hex(trace_id)?;
+        let services = &self.catalog.services;
+        if !services
+            .keys()
+            .any(|id| caller.sees_its(&id.to_string(), Aspect::Traces))
+        {
+            return Ok(vec![]);
+        }
         let signal = Signal::Traces;
         let store = self
             .default_of(signal)
@@ -576,7 +588,7 @@ impl Telemetry {
     /// The presets a service's metrics source answers.
     pub fn presets(&self, id: &str, caller: &Caller) -> AppResult<Vec<String>> {
         may(caller)?;
-        let s = self.service(id, caller)?;
+        let s = self.shown(id, Aspect::Metrics, caller)?;
         let name = self.source(s, "metrics", self.default_metrics.as_deref())?;
         Ok(self
             .metrics
@@ -595,7 +607,7 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Vec<Series>> {
         may(caller)?;
-        let s = self.service(id, caller)?;
+        let s = self.shown(id, Aspect::Metrics, caller)?;
         let name = self.source(s, "metrics", self.default_metrics.as_deref())?;
         let source = self
             .metrics
@@ -656,7 +668,7 @@ impl Telemetry {
         if host.is_empty() || host.len() > 253 {
             return Err(AppError::Invalid(format!("host `{host}`")));
         }
-        if !caller.sees_host(&self.catalog, host) {
+        if !caller.sees_host(&self.catalog, host, Some(Aspect::Metrics)) {
             return Err(AppError::NotFound(format!("host `{host}`")));
         }
         let source = self
@@ -690,6 +702,13 @@ impl Telemetry {
             .and_then(|id| self.catalog.services.get(&id))
             .filter(|s| caller.sees(&s.id.to_string()))
             .ok_or_else(|| AppError::NotFound(id.to_owned()))
+    }
+
+    /// A service, if this may be seen of it.
+    fn shown(&self, id: &str, aspect: Aspect, caller: &Caller) -> AppResult<&Service> {
+        let s = self.service(id, caller)?;
+        caller.check(&s.id.to_string(), aspect)?;
+        Ok(s)
     }
 
     /// The source a service's signal goes to: its own, else the default.

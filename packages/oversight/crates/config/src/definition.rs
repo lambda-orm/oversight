@@ -1,9 +1,10 @@
-//! The definition by `domain` and `infrastructure` (§4.9): the services, how they relate and their volumes; and the sources where
+//! The definition by `domain`, `application` and `infrastructure` (§4.9): the services, how they relate and their volumes; nothing
+//! yet; and what is around them, `in` (who looks: the views, with their roles) and `out` (what oversight reaches): the sources where
 //! they run (each with the mapping that says which ones it has, and how it calls them), where their logs, metrics and traces are,
-//! the stages, each one with some of the sources, the networks and the views. Each file is taken to the sections the rest of
+//! the stages, each one with some of the sources, and the networks. Each file is taken to the sections the rest of
 //! this crate reads before it is merged (`normalize`), so a file of either form includes the other; what needs all the files is
 //! worked out once they are together, for one stage (`lower`).
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use oversight_domain::Text;
@@ -15,6 +16,9 @@ use crate::{Problems, SIGNALS, merge, yaml};
 const DOMAIN: [&str; 7] = [
     "services", "volumes", "nodes", "layers", "sites", "order", "defaults",
 ];
+/// Its two sides.
+const IN: [&str; 1] = ["views"];
+/// What each side has. Until 0.10 it was all straight in `infrastructure`: it is still read.
 const INFRASTRUCTURE: [&str; 8] = [
     "sources",
     "stages",
@@ -33,6 +37,11 @@ const GONE: [(&str, &str); 1] = [(
 pub const NO_STAGES: &str = "they are of the definition: `infrastructure.stages`";
 const MAPPING: [&str; 4] = ["services", "entities", "presets", "hostPresets"];
 const STAGE: [&str; 5] = ["title", "description", "sources", "observability", "vars"];
+/// The side of `infrastructure` a section is in.
+pub fn side(section: &str) -> &'static str {
+    if IN.contains(&section) { "in" } else { "out" }
+}
+
 /// The stage there always is, and the set of observability that is taken when a stage names none.
 pub const DEFAULT: &str = "default";
 
@@ -76,6 +85,8 @@ pub struct Notes {
     pub views: Vec<String>,
     domain: bool,
     infrastructure: bool,
+    /// The sections written in `in` or in `out`.
+    sided: BTreeSet<String>,
     /// The sources in a file of their own.
     source_files: BTreeMap<String, PathBuf>,
     source_names: Vec<String>,
@@ -94,7 +105,7 @@ impl Notes {
             .iter()
             .find(|(at, _)| path == *at || path.starts_with(&format!("{at}.")))
         {
-            return format!("{to}{}", &path[at.len()..]);
+            return self.with_side(&format!("{to}{}", &path[at.len()..]));
         }
         let section = path.split(['.', '[']).next().unwrap_or_default();
         if self.domain && DOMAIN.contains(&section) {
@@ -102,10 +113,20 @@ impl Notes {
         } else if self.infrastructure
             && matches!(section, "networks" | "volumeMappings" | "placement")
         {
-            format!("infrastructure.{path}")
+            self.with_side(&format!("infrastructure.{path}"))
         } else {
-            path.to_owned()
+            self.with_side(path)
         }
+    }
+
+    /// `infrastructure.views.x` → `infrastructure.in.views.x`, if it is written so.
+    fn with_side(&self, path: &str) -> String {
+        let within = path.strip_prefix("infrastructure.").and_then(|rest| {
+            let section = rest.split(['.', '[']).next()?;
+            let sided = self.sided.contains(section);
+            sided.then(|| format!("infrastructure.{}.{rest}", side(section)))
+        });
+        within.unwrap_or_else(|| path.to_owned())
     }
 }
 
@@ -157,6 +178,38 @@ fn titled(m: &mut Map<String, Value>) {
     }
 }
 
+/// `infrastructure` with what its two sides have, straight in it.
+fn joined(written: Map<String, Value>, notes: &mut Notes, p: &mut Problems) -> Map<String, Value> {
+    let (sides, mut all): (Map<_, _>, Map<_, _>) = written
+        .into_iter()
+        .partition(|(key, _)| matches!(key.as_str(), "in" | "out"));
+    for (name, sections) in sides {
+        let at = format!("infrastructure.{name}");
+        let sections = match sections {
+            Value::Null => continue,
+            Value::Object(m) => m,
+            _ => {
+                p.error(at, "a map");
+                continue;
+            }
+        };
+        for (key, v) in sections {
+            let at = format!("{at}.{key}");
+            if !INFRASTRUCTURE.contains(&key.as_str()) || side(&key) != name {
+                let here = INFRASTRUCTURE.iter().filter(|k| side(k) == name);
+                let here: Vec<&str> = here.copied().collect();
+                p.error(at, format!("unknown key ({})", here.join(", ")));
+            } else if all.contains_key(&key) {
+                p.error(at, format!("`infrastructure.{key}` is there too"));
+            } else {
+                notes.sided.insert(key.clone());
+                all.insert(key, v);
+            }
+        }
+    }
+    all
+}
+
 /// A file with `domain` and `infrastructure` → the same with the sections the merge joins.
 pub fn normalize(
     doc: Value,
@@ -202,20 +255,24 @@ pub fn normalize(
         }
         Some(_) => p.error("domain", format!("{shown}: a map")),
     }
+    match doc.remove("application") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(m)) if m.is_empty() => {}
+        Some(_) => p.error("application", "nothing goes in it yet"),
+    }
     match doc.remove("infrastructure") {
         None | Some(Value::Null) => {}
         Some(Value::Object(infrastructure)) => {
             notes.infrastructure = true;
             let mut kept = Map::new();
-            for (key, v) in infrastructure {
+            for (key, v) in joined(infrastructure, notes, p) {
                 let path = format!("infrastructure.{key}");
                 if let Some((_, why)) = GONE.iter().find(|(k, _)| *k == key) {
                     p.error(path, *why);
                     continue;
                 }
                 if !INFRASTRUCTURE.contains(&key.as_str()) {
-                    let known = INFRASTRUCTURE.join(", ");
-                    p.error(path, format!("unknown key ({known})"));
+                    p.error(path, "unknown key (in, out)");
                     continue;
                 }
                 if key == "placement" {

@@ -1,5 +1,15 @@
 # Changelog
 
+### Unreleased
+
+- **The definition by `domain`, `application` and `infrastructure`**, and the infrastructure by its two sides: **`in`**, who looks (`views`, with their roles),
+  and **`out`**, what oversight reaches (`sources`, `stages`, `observability`, `mappings`, `networks`, `volumeMappings`, `placement`). Nothing goes in
+  `application` yet. What was straight in `infrastructure` is still read, and a file written so stays so when a thing of it is changed
+  (docs/OVERSIGHT.md §4.9).
+- **What a role sees of each service**: `see`, in a role or in some of its `services`, with `logs`, `metrics`, `traces`, `alerts` and `resources` (what it uses
+  now). Without it, everything, as before; the rest answers `403`, in HTTP and in the MCP, and isn't in the lists. A service tells it in `sees`. Looking as a
+  role (`?view=&role=`) narrows it too, also in `GET /v1/services/{id}` (docs/OVERSIGHT.md §6.8).
+
 ### 0.10.1 (2026-12-27)
 
 - **Known services**: 44 more have their logo (PostgreSQL, MySQL, Redis, Kafka, MongoDB, NGINX…), 125 of 168.
