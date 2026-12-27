@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.10.0 (2026-12-27)
 
 - **The definition can be changed one thing at a time**: services, volumes, nodes, layers, sites, sources, stages, observability, mappings, networks, views,
   order, defaults, placement and variables. `GET /v1/config/definition`, `GET|PUT|DELETE …/{section}/{name}`, `POST /v1/config/yaml`, and the MCP's

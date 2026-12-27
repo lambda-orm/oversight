@@ -1,6 +1,8 @@
 # Changelog
 
-### Unreleased
+### 0.7.0 (2026-12-27)
+
+- oversight-ui 0.9.0. It needs oversight 0.10.0 for the definition, the known services, the roles and the links.
 
 - **All that the YAML defines can be added, changed and taken out** from the tree: services, volumes, nodes, layers, sites, sources, stages, observability,
   networks, mappings, views… Each one in a form or as YAML. It needs oversight 0.10.0 and a credential with `admin`.
