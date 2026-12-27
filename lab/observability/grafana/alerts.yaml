@@ -1,0 +1,94 @@
+# The rules of the labs lgtm and victoria, that oversight shows in its tab Alerts. They are examples, each easy to make fire. An alert is of
+# the service its label `service_name` says. Nobody is told: Grafana has no mail here.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: lab
+    folder: Lab
+    interval: 20s
+    rules:
+      - uid: lab-idle
+        title: Nobody asks the gateway
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: { severity: info, service_name: data-gateway }
+        annotations:
+          summary: 'The gateway has had no request for data in the last 5 minutes. Any case ends it: ./run 1'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(rate(http_server_request_duration_seconds_count{service_name="data-gateway", http_route=~"/[{]schema[}]/.+"}[5m])) or vector(0)
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: lt, params: [0.001] } }] }
+      # a series that has just begun has no increase in Prometheus: how many there are now, less the ones there were
+      - uid: lab-refused
+        title: The gateway refuses or fails
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: { severity: warning, service_name: data-gateway }
+        annotations:
+          summary: 'It has answered {{ printf "%.0f" $values.A.Value }} requests with an error in the last 2 minutes. To see it: ./run 14 16'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(http_server_request_duration_seconds_count{service_name="data-gateway", http_response_status_code=~"[45].."}) - (sum(http_server_request_duration_seconds_count{service_name="data-gateway", http_response_status_code=~"[45].."} offset 2m) or vector(0))
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: lab-busy
+        title: A service uses more than a core
+        condition: C
+        for: 30s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.service_name }} uses {{ printf "%.1f" $values.A.Value }} cores. To see it: ./run 11'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (service_name) (rate(container_cpu_usage_nanoseconds_total[1m])) / 1e9
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [1] } }] }
+      - uid: lab-down
+        title: The gateway is stopped
+        condition: C
+        for: 30s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: { severity: critical, service_name: data-gateway }
+        annotations:
+          summary: 'Its container isn''t there any more. To see it: stop it from the IDE of oversight, and start it again'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(count_over_time(container_memory_usage_total_bytes{service_name="data-gateway"}[1m])) or vector(0)
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: lt, params: [1] } }] }

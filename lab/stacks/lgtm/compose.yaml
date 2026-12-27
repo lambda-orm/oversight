@@ -25,6 +25,7 @@ services:
   grafana:
     volumes:
       - ./stacks/lgtm/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./observability/grafana/alerts.yaml:/etc/grafana/provisioning/alerting/alerts.yaml:ro
       - grafana:/var/lib/grafana
 
 volumes:

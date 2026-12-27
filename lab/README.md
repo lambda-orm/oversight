@@ -338,6 +338,22 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 10. En la pestaña **Trazas**, quién llama a quién: ejecutá una consulta en el IDE del gateway y abrí su traza, que va del IDE al
     gateway y a cada sentencia en PostgreSQL.
 
+11. En la pestaña **Alertas**, lo que está saltando ahora. [Acá abajo](#las-alertas), cómo hacer saltar cada una.
+
+## Las alertas
+
+En `lgtm` y `victoria`, Grafana tiene cuatro reglas de ejemplo, en `observability/grafana/alerts.yaml`. oversight las muestra en la pestaña **Alertas** de los
+servicios, de cada vista y de cada servicio. Se evalúan cada 20 segundos.
+
+| Alerta | Nivel | Cuándo salta | Para verla |
+| --- | --- | --- | --- |
+| `Nobody asks the gateway` | info | Nadie pidió datos al gateway en 5 minutos | Con el laboratorio en reposo, ya está. `./run 1` la termina |
+| `The gateway refuses or fails` | warning | Respondió con error en los últimos 2 minutos | `./run 14 16` |
+| `A service uses more than a core` | warning | Un contenedor usa más de un núcleo durante 30 segundos | `./run 11`, con más `CALLS` si termina antes |
+| `The gateway is stopped` | critical | No hay contenedor del gateway | Pararlo desde el IDE de oversight, y volver a arrancarlo |
+
+oversight solo las lee: se cambian y se silencian en Grafana. Nadie recibe un aviso, porque el laboratorio no tiene correo.
+
 ## Cómo está armado
 
 ```text
@@ -370,7 +386,7 @@ Con `lgtm` o `victoria`. En `elk` y `tig` es igual, con el tablero de cada uno y
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
 | `oversight/` | Lo que supervisa oversight. En `common.yaml`, lo que comparten los laboratorios: los servicios, su criticidad y cómo se relacionan (`domain`); en `<laboratorio>.yaml`, de dónde sale su telemetría. En `sources/`, dónde corren (docker, un host o kubernetes), un archivo por *source*: se prueba y se guarda desde el IDE de oversight. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
-| `observability/` | El Collector y el tablero de Grafana de `lgtm` y `victoria` |
+| `observability/` | El Collector, y el tablero y las reglas de alertas de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 
 Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`, y el *source* que guardes desde el de oversight, en

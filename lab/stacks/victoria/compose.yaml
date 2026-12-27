@@ -41,6 +41,7 @@ services:
     volumes:
       - ./stacks/victoria/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
       - ./stacks/victoria/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./observability/grafana/alerts.yaml:/etc/grafana/provisioning/alerting/alerts.yaml:ro
       - victoria-grafana:/var/lib/grafana
 
   oversight: { environment: &vmui { VMUI_URL: "http://localhost:${VICTORIAMETRICS_PORT:-28090}/vmui" } }
