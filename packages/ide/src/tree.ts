@@ -5,7 +5,7 @@ import type { Definition, Hosts, Status, Text, Things, Topology, View } from '@l
 import type { Section } from './define-fields.ts'
 import { type Lang, type TextKey, t } from './texts.ts'
 
-export type Kind = 'services' | 'service' | 'view' | 'source' | 'signal' | 'hosts' | 'host' | 'open' | 'network' | 'volume' | 'define'
+export type Kind = 'services' | 'service' | 'view' | 'source' | 'signal' | 'hosts' | 'host' | 'open' | 'network' | 'volume' | 'define' | 'preferences'
 
 /** What a tab shows: a thing of a connection */
 export interface Target { conn: string, kind: Kind, id?: string }

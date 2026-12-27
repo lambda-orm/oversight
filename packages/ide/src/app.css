@@ -112,9 +112,10 @@ dialog label.check { flex-direction: row; align-items: center; gap: 8px; }
 dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
 dialog > footer { margin: 16px; }
 dialog { max-height: 86vh; }
-dialog.wide { width: min(760px, 92vw); }
 dialog pre { margin: 0 16px; padding: 8px 10px; overflow: auto; font-size: 13px; background: var(--side); border: 1px solid var(--ov-border); border-radius: 6px; }
-.prefs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 18px 20px; margin: 16px; }
+.preferences { max-width: 960px; padding: 8px 4px; }
+.preferences h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 18px; }
+.prefs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 18px 20px; padding: 16px; background: var(--ov-bg); border: 1px solid var(--ov-border); border-radius: 10px; }
 .prefs > strong { padding-top: 5px; }
 .pills, .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .choice { padding: 4px 12px; font-size: 13px; border-radius: 16px; }
