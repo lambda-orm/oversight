@@ -473,7 +473,27 @@ layout:                            # how it is drawn (§12)
 - The file is read on every request: an edit by hand shows at the next load. A view added to the scenario needs a restart.
 - **`default` is what the UI shows at first, and there is always one**: if the scenario doesn't declare it, it is everything by its
   layers, and its layout is in `layout.yaml`. (Before it was called `layers`: that name still answers.)
-- **A view isn't a permission**: whoever may `read` reads every service without `view`.
+- A view alone takes nothing away: whoever may `read` reads every service without `view`. What limits is a **role**.
+
+**Roles.** A view may say who looks at it, and which of its services each one sees:
+
+```yaml
+# views/sales.yaml
+name: sales
+services: [web, "order*", database]
+roles:
+  - { name: seller, title: { en: Sellers, es: Vendedores }, services: [web] }
+  - { name: operator, title: Operators }      # without services: all that the view shows
+```
+
+- `services` chooses as the ones of the view do, and only among what the view shows. An empty list is an error. A role's name has no `.`:
+  outside the view it is `view.role`, `sales.seller`.
+- **A credential with `roles`** (§11.2) sees only what they see, in every request: the state, the diagram, the logs, the use, the control, the
+  telemetry, the traces (without the spans of the others), the alerts and the MCP. Anything else is answered as if it weren't there (`404`). With
+  several roles, each view has what its own let it see, and what isn't of a view, all of them together. Of the views, only theirs are listed.
+- What is of the whole isn't for a credential with roles: it never has `admin` nor `layout`, it isn't told of what runs undeclared nor why a platform
+  can't be read, and a host only if it is a node of the domain that it sees. What a service writes in its own logs isn't filtered.
+- Whoever has no roles can look as one: `?view=sales&role=seller`, or in the UI, next to the view.
 
 ## 7. Telemetry
 
@@ -828,7 +848,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `PUT /v1/nodes/{id}/replicas` | Scaling | `scale` |
 | `GET /v1/nodes/{id}/logs` | Platform logs | `logs` |
 | `GET /v1/nodes/{id}/target` | Port-forward / console target | `access` (socket only by default) |
-| `GET /v1/views` | The views of the scenario, `default` the one shown at first (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its layers | `read` |
+| `GET /v1/views` | The views of the scenario, `default` the one shown at first (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its layers; with `&role=`, only what that role sees | `read` |
 | `GET\|PUT /v1/layouts/{view}` | Graph layout per view, kept in the view's file | `read` / `layout` |
 | `PUT\|DELETE /v1/views[/{id}]` | Pending: each person's personal views (groups, visible nodes), by their `sub` | `read` |
 | `GET /v1/config`, `POST /v1/config/reload` | Resolved configuration (secrets masked), warnings; reload | `admin` |
@@ -866,6 +886,10 @@ auth:
 - **By stage:** in a credential, `stages: { production: [read] }` is what it may do there, in the place of its `grant`. A rule of
   `permissions` may have `stages` too; if the credential says something of a stage, only the rules that name it count there. The name of a
   stage that isn't defined is a fatal error: it would be a permission nobody meant.
+- **Only a part:** `roles: [sales.seller]` in a credential, or in a rule of its `permissions`, limits it to what those roles of the views see
+  (§6.8). It adds up over the rules that match, and **one with `roles` is enough to limit**: whoever is to see everything matches none of them. A
+  credential whose rules have `roles` and that has a `grant` of its own is warned of: who matches no rule would see everything. A role that no
+  view has is a fatal error and, if its view changes while it runs, `403`.
 - Each node's `capabilities` is computed with the caller's permissions.
 - `access` is never granted over HTTP, unless the configuration says so explicitly.
 - A failed verification is `401`; something not allowed, `403`. On a verification error (for example the JWKS cannot be

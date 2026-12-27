@@ -1,4 +1,7 @@
-//! The views (§6.8): which services and nodes one shows and in which layers. Also how a network says which services it has.
+//! The views (§6.8): which services and nodes one shows, in which layers, and which of them each of its roles sees. Also how a
+//! network says which services it has.
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -153,6 +156,16 @@ pub struct ViewLayer {
     pub services: Vec<Selector>,
 }
 
+/// Who looks at a view: which of what it shows is seen.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ViewRole {
+    pub name: String,
+    pub title: Text,
+    pub description: Text,
+    /// Of what the view shows. Empty: all of it.
+    pub services: Vec<Selector>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct View {
     pub name: String,
@@ -162,9 +175,23 @@ pub struct View {
     pub services: Vec<Selector>,
     /// In their order. Empty: the ones of the scenario.
     pub layers: Vec<ViewLayer>,
+    pub roles: Vec<ViewRole>,
 }
 
 impl View {
+    pub fn role(&self, name: &str) -> Option<&ViewRole> {
+        self.roles.iter().find(|r| r.name == name)
+    }
+
+    /// What a role sees: only of what the view shows.
+    pub fn seen_by(&self, role: &ViewRole, catalog: &Catalog) -> BTreeSet<NodeId> {
+        let facts = catalog.facts();
+        facts
+            .filter(|(_, f)| chosen(&self.services, f) && chosen(&role.services, f))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// The first of its layers that has a node.
     pub fn layer_of(&self, f: &Facts) -> Option<&ViewLayer> {
         self.layers.iter().find(|g| {

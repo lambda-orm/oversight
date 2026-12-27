@@ -9,6 +9,8 @@ mod prompts;
 pub mod supervision;
 pub mod telemetry;
 
+use std::collections::BTreeSet;
+
 use oversight_application::{AppError, AppResult, Caller};
 use serde_json::{Value, json};
 
@@ -219,6 +221,7 @@ pub fn handle(server: &dyn Server, caller: &Caller, message: &Value) -> Option<V
         "prompts/get" => prompts::get(
             server,
             &tools(),
+            caller,
             name,
             params.get("arguments").unwrap_or(&Value::Null),
         )
@@ -258,7 +261,37 @@ fn offered(server: &dyn Server, caller: &Caller) -> Vec<Tool> {
     tools.retain(|t| {
         t.permission.is_none_or(|p| caller.may(p)) && (t.effect == Effect::Reads || server.writes())
     });
+    // the samples name services: only ones it knows of
+    if caller.seen.is_some() {
+        let mine = seen(server, caller);
+        let sample = mine.first().map_or("site/name", String::as_str);
+        let hidden: BTreeSet<String> = server.services().into_iter().collect();
+        for t in &mut tools {
+            for given in t
+                .example
+                .as_object_mut()
+                .into_iter()
+                .flat_map(|o| o.values_mut())
+            {
+                let named = match given {
+                    Value::Array(items) => items.first_mut(),
+                    other => Some(other),
+                };
+                let named = named.filter(|v| v.as_str().is_some_and(|v| hidden.contains(v)));
+                if let Some(v) = named {
+                    *v = sample.into();
+                }
+            }
+        }
+    }
     tools
+}
+
+/// The services this caller may know of.
+fn seen(server: &dyn Server, caller: &Caller) -> Vec<String> {
+    let mut all = server.services();
+    all.retain(|id| caller.sees(id));
+    all
 }
 
 fn described(t: &Tool) -> Value {
@@ -447,7 +480,7 @@ pub mod tests {
                 full.clone(),
                 json!({ "service": "s/x", "goal": "g", "services": "a,b" }),
             ] {
-                let got = prompts::get(server, &tools, p.name, &args).unwrap();
+                let got = prompts::get(server, &tools, &Caller::local(), p.name, &args).unwrap();
                 let text = got["messages"][0]["content"]["text"].as_str().unwrap();
                 assert!(!text.contains("{{") && !text.is_empty(), "{}", p.name);
             }

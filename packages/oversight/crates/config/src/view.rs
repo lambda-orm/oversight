@@ -2,7 +2,7 @@
 //! drawn; the UI writes it there.
 use std::path::{Path, PathBuf};
 
-use oversight_domain::{Selector, Text, View, ViewLayer};
+use oversight_domain::{Selector, Text, View, ViewLayer, ViewRole};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -21,6 +21,8 @@ struct ViewDoc {
     #[serde(default, alias = "groups")]
     layers: Vec<Value>,
     #[serde(default)]
+    roles: Vec<RoleDoc>,
+    #[serde(default)]
     layout: Option<Map<String, Value>>,
 }
 
@@ -34,6 +36,19 @@ struct LayerDoc {
     description: Text,
     #[serde(default)]
     services: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleDoc {
+    name: String,
+    #[serde(default)]
+    title: Option<Text>,
+    #[serde(default)]
+    description: Text,
+    /// None: all that the view shows.
+    #[serde(default)]
+    services: Option<Value>,
 }
 
 /// A view and how it is drawn, if somebody arranged it.
@@ -53,6 +68,41 @@ pub fn valid_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// What a role is named by: `view.role`.
+pub fn role_name(name: &str) -> Option<(&str, &str)> {
+    name.rsplit_once('.')
+        .filter(|(view, role)| !view.is_empty() && !role.is_empty())
+}
+
+fn roles(docs: Vec<RoleDoc>) -> Result<Vec<ViewRole>, String> {
+    let mut roles: Vec<ViewRole> = vec![];
+    for r in docs {
+        // the dot separates it from its view
+        if !valid_name(&r.name) || r.name.contains('.') {
+            return Err(format!("roles: `{}`: letters, digits, `-` and `_`", r.name));
+        }
+        if roles.iter().any(|x| x.name == r.name) {
+            return Err(format!("roles: `{}` is twice", r.name));
+        }
+        let at = |e: String| format!("roles.{}.services: {e}", r.name);
+        let services = match &r.services {
+            None => vec![],
+            Some(list) => Selector::list(list).map_err(at)?,
+        };
+        // it says what may be seen: that a list left empty shows everything would be a surprise
+        if r.services.is_some() && services.is_empty() {
+            return Err(at("it is empty: without the key, all of the view".into()));
+        }
+        roles.push(ViewRole {
+            title: r.title.unwrap_or_else(|| Text::Plain(r.name.clone())),
+            description: r.description,
+            services,
+            name: r.name,
+        });
+    }
+    Ok(roles)
 }
 
 /// The view `name` from its block. A `name` in it has to be the same.
@@ -97,6 +147,7 @@ pub fn parse_view(name: &str, block: &Value) -> Result<ViewSource, String> {
             description: doc.description,
             services,
             layers,
+            roles: roles(doc.roles)?,
         },
         layout: doc.layout.map(Value::Object),
         file: None,
@@ -114,4 +165,33 @@ pub fn read_view(name: &str, file: &Path) -> Result<ViewSource, String> {
     let mut view = parse_view(name, &block).map_err(at)?;
     view.file = Some(file.to_owned());
     Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_looks_at_it() {
+        let of = |roles: &str| {
+            let text = format!("name: v\nroles: {roles}\n");
+            crate::parse_yaml(&text).and_then(|v| parse_view("v", &v))
+        };
+        let v = of("[{ name: dev, services: [web] }, { name: all, title: { en: All, es: Todo } }]");
+        let v = v.map(|v| v.view.roles).unwrap_or_default();
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].services.len(), v[1].services.len()), (1, 0));
+        assert_eq!(v[0].title, Text::Plain("dev".into()));
+        for wrong in [
+            "[{ name: a.b }]",
+            "[{ name: dev }, { name: dev }]",
+            "[{ name: dev, services: [] }]",
+            "[{ name: dev, sees: [web] }]",
+            "[{ title: x }]",
+        ] {
+            assert!(of(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(role_name("a.b.dev"), Some(("a.b", "dev")));
+        assert_eq!(role_name("dev"), None);
+    }
 }

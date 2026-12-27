@@ -286,6 +286,20 @@ export interface View {
 	description?: Text
 	/** The one shown at first */
 	default: boolean
+	/** Who looks at it, each one seeing only some of its services (oversight 0.10.0) */
+	roles?: ViewRole[]
+}
+
+export interface ViewRole {
+	name: string
+	title: Text
+	description?: Text
+}
+
+export interface Whoami {
+	permissions: string[]
+	/** Only of a credential that sees a part: the roles (`view.role`) it sees it by (oversight 0.10.0) */
+	roles?: string[]
 }
 
 /** What the scenario defines besides its services and views (`GET /v1/definition`, oversight 0.8.0) */

@@ -2,6 +2,10 @@
 
 ### Unreleased
 
+- `<ov-topology>`: the diagram takes the room there is down to the bottom of the window, or of what scrolls it, also as it changes (it was 70% of the window).
+  `--ov-topology-height` still gives it another. `<ov-calls>`: the whole width.
+- `<ov-services>`: a view as one of its roles sees it, `viewRole` and a picker next to the view; the event `ov-role`. `view` of the other elements may be
+  `view/role`. The client: `whoami()` has `roles`; types `ViewRole` and `Whoami` (oversight 0.10.0).
 - `<ov-node>` and `<ov-traces>`: links to the tools of telemetry (Grafana, Kibana…), already on the service, in the range that is seen, or on the open trace. The
   client: `links()` and `traceLinks()` in the one of oversight-ops; types `Signal` and `ToolLink` (it needs the next oversight-ops; with an older one, none).
 - `<ov-alerts>`: without the labels Grafana keeps for itself.

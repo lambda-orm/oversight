@@ -8,6 +8,7 @@
 //! What an argument brings is text, never a template.
 use std::collections::BTreeMap;
 
+use oversight_application::Caller;
 use serde_json::{Value, json};
 
 use super::{Server, Tool};
@@ -99,6 +100,7 @@ impl Prompt {
 pub fn get(
     server: &dyn Server,
     tools: &[Tool],
+    caller: &Caller,
     name: &str,
     given: &Value,
 ) -> Result<Value, String> {
@@ -127,7 +129,7 @@ pub fn get(
         }
         values.insert(a.name, value.to_owned());
     }
-    values.insert("services", services(&server.services()));
+    values.insert("services", services(&super::seen(server, caller)));
     values.insert(">guide", server.guide().trim().to_owned());
     let text = render(prompt.body, &values)?;
     Ok(json!({

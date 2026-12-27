@@ -13,6 +13,16 @@ use crate::ports::Instance;
 pub struct Caller {
     pub local: bool,
     pub permissions: BTreeSet<String>,
+    /// What its roles let it see; none, of one without them: everything.
+    pub seen: Option<Seen>,
+}
+
+/// What the roles of a credential see (§6.8): in each of their views, which services and nodes, by id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    /// `view.role`.
+    pub roles: Vec<String>,
+    pub views: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Caller {
@@ -23,6 +33,7 @@ impl Caller {
                 .iter()
                 .map(|p| (*p).to_owned())
                 .collect(),
+            seen: None,
         }
     }
 
@@ -30,7 +41,30 @@ impl Caller {
         Self {
             local: false,
             permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            seen: None,
         }
+    }
+
+    /// Only what its roles see. What is of the whole (the configuration, how a view is drawn) isn't for who sees a part.
+    #[must_use]
+    pub fn limited(mut self, seen: Seen) -> Self {
+        for whole in ["admin", "layout"] {
+            self.permissions.remove(whole);
+        }
+        self.seen = Some(seen);
+        self
+    }
+
+    /// Whether it may know of a machine: one that is a node it sees, by its name.
+    pub fn sees_host(&self, catalog: &oversight_domain::Catalog, host: &str) -> bool {
+        let mut nodes = catalog.nodes.keys();
+        self.seen.is_none() || nodes.any(|n| n.name == host && self.sees(&n.to_string()))
+    }
+
+    /// Whether it may know of a service or node, by its id.
+    pub fn sees(&self, id: &str) -> bool {
+        let seen = self.seen.as_ref();
+        seen.is_none_or(|s| s.views.values().any(|ids| ids.contains(id)))
     }
 
     pub fn may(&self, permission: &str) -> bool {

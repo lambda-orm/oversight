@@ -232,6 +232,18 @@ impl Party {
 }
 
 impl Traced {
+    /// Only what is of the services seen: of the rest, neither their spans nor that they were called.
+    #[must_use]
+    pub fn only(mut self, sees: impl Fn(&str) -> bool) -> Self {
+        let known = |id: &Option<String>| id.as_deref().is_some_and(&sees);
+        self.spans.retain(|s| known(&s.service_id));
+        for s in &mut self.spans {
+            s.to = s.to.take().filter(|p| known(&p.id));
+        }
+        self.calls.retain(|c| known(&c.from.id) && known(&c.to.id));
+        self
+    }
+
     /// Its summary. The root may be of who didn't send its span: then it is the first one there is.
     pub fn summary(self, mut found: TraceSummary) -> TracedSummary {
         if found.root_name.is_empty()
@@ -401,5 +413,19 @@ mod tests {
         add(&mut d.addresses, "postgres", "other/postgres");
         let q = span("q", None, "gateway", "client", "postgres");
         assert_eq!(d.called(&q).unwrap().id, None);
+    }
+
+    #[test]
+    fn who_sees_a_part_isnt_told_of_the_rest() {
+        let t = read(vec![
+            span("click", None, "ide", "internal", ""),
+            span("post", Some("click"), "ide", "client", "gateway"),
+            span("execute", Some("post"), "gateway", "server", ""),
+            span("q1", Some("execute"), "gateway", "client", "postgres"),
+        ]);
+        let part = t.only(|id| id != "main/postgres" && id != "main/ide");
+        assert_eq!(part.spans.len(), 2);
+        assert!(part.calls.is_empty());
+        assert!(part.spans.iter().all(|s| s.to.is_none()));
     }
 }

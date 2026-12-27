@@ -84,3 +84,12 @@ test('the links to the tools: of a service and of a trace, only addresses of the
 	assert.deepEqual(linksOf(got, 'logs').map(l => l.tool), ['Grafana'])
 	assert.deepEqual(linksOf(undefined, 'logs'), [])
 })
+
+test('a view as one of its roles sees it', async () => {
+	const calls = fake(() => json({}))
+	const c = createClient('/o')
+	await c.status(undefined, 'team/seller')
+	await c.topology(undefined, 'team/seller')
+	await c.allStats(undefined, 'team')
+	assert.deepEqual(calls.map(x => x.url), ['/o/v1/status?view=team&role=seller', '/o/v1/topology?view=team&role=seller', '/o/v1/stats?view=team'])
+})

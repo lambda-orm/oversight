@@ -1,6 +1,6 @@
 //! The MCP of the daemon (`oversight serve`): state, topology, control, logs and stats of the platform, hosts and the
 //! layouts of the graph.
-use oversight_application::{AppError, AppResult, Caller, SourceAdmin};
+use oversight_application::{AppError, AppResult, Caller, Look, SourceAdmin};
 use serde_json::{Value, json};
 
 use super::{
@@ -132,12 +132,13 @@ impl Server for Supervision<'_> {
         let service = service.as_str();
         let source = self.app.sources.names().next().unwrap_or("local");
         let view = text("The view, by its name in views_list");
+        let role = text("Of that view, only what this role sees (the `roles` of views_list)");
         let only = text("Only what this view shows, by its layers (views_list)");
         vec![
             Tool {
                 name: "oversight_whoami",
                 title: "Who am I",
-                description: "What this credential may do here, the site and the version of oversight.",
+                description: "What this credential may do here, the site and the version of oversight. With `roles` (view.role), it sees only what they see: the rest is as if it weren't there.",
                 permission: None,
                 effect: Effect::Reads,
                 properties: json!({}),
@@ -171,6 +172,7 @@ impl Server for Supervision<'_> {
                     "problems": flag("Only the ones not running that nobody stopped on purpose"),
                     "text": text("Only the ones whose id or description has this text (case ignored)"),
                     "view": only,
+                    "role": role,
                     "layer": text("Only the ones of this layer"),
                     "group": text("Only the ones of this group"),
                     "complete": flag("With instances, ports, endpoints, links, capabilities…")
@@ -240,7 +242,7 @@ impl Server for Supervision<'_> {
                 description: "What there is and how it is related, as the scenario declares it: the layers in order, the nodes (services, hosts, devices, external systems) and the relations from → to, with their kind and whether they are required. To know what a stop would affect, follow the relations whose `to` is the service. Without states: services_status has them.",
                 permission: Some("read"),
                 effect: Effect::Reads,
-                properties: json!({ "view": only }),
+                properties: json!({ "view": only, "role": role }),
                 required: &[],
                 output: json!({
                     "site": text("The site this oversight supervises"),
@@ -253,13 +255,13 @@ impl Server for Supervision<'_> {
             Tool {
                 name: "views_list",
                 title: "Views",
-                description: "The views the scenario defines, the first one shown at first: which services each one is about. Its name goes in `view` of services_status and topology_get, and in the layout_ tools.",
+                description: "The views the scenario defines, the first one shown at first: which services each one is about. Its name goes in `view` of services_status and topology_get, and in the layout_ tools; the name of one of its `roles`, in `role`, for only what that one sees.",
                 permission: Some("read"),
                 effect: Effect::Reads,
                 properties: json!({}),
                 required: &[],
                 output: json!({
-                    "views": list("name, title, description, default", "object")
+                    "views": list("name, title, description, default, roles", "object")
                 }),
                 example: json!({}),
             },
@@ -430,16 +432,18 @@ impl Server for Supervision<'_> {
     fn call(&self, tool: &str, args: &Args, caller: &Caller) -> AppResult<Value> {
         let o = &self.app.oversight;
         let service = || args.needed("service");
+        let look = || Look::asked(args.text("view"), args.text("role"));
         match tool {
-            "oversight_whoami" => Ok(json!({
-                "permissions": caller.permissions,
-                "site": o.catalog().site,
-                "version": env!("CARGO_PKG_VERSION"),
-                "changes": self.writes
-            })),
+            "oversight_whoami" => {
+                let mut told = serve::whoami(caller);
+                told["site"] = json!(o.catalog().site);
+                told["version"] = env!("CARGO_PKG_VERSION").into();
+                told["changes"] = self.writes.into();
+                Ok(told)
+            }
             "oversight_guide" => Ok(json!({ "guide": self.guide() })),
             "services_status" => {
-                let all = serve::status(o, &self.app.views, args.text("view"), caller)?;
+                let all = serve::status(o, &self.app.views, look()?, caller)?;
                 status(&all, args)
             }
             "service_get" => o.service(service()?, caller).and_then(|s| to_json(&s)),
@@ -458,10 +462,10 @@ impl Server for Supervision<'_> {
                 }
                 None => stats(o, &self.app.views, None, caller),
             },
-            "topology_get" => serve::topology(o, &self.app.views, args.text("view"), caller),
+            "topology_get" => look().and_then(|l| serve::topology(o, &self.app.views, l, caller)),
             "views_list" => Ok(json!({ "views": self.app.views.list(caller)? })),
             "definition_get" => serve::to_json(&self.app.views.definition(caller)?),
-            "hosts_list" => Ok(hosts(o)),
+            "hosts_list" => Ok(hosts(o, caller)),
             "service_start" => control(o, "start", service()?, caller, "mcp"),
             "service_stop" => control(o, "stop", service()?, caller, "mcp"),
             "service_restart" => control(o, "restart", service()?, caller, "mcp"),

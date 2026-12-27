@@ -2,6 +2,8 @@
 
 ### Unreleased
 
+- **Roles in the views**: `roles` of a view says which of its services each one sees, and `roles: [view.role]` of a credential, or of a rule of it, limits it
+  to that everywhere: API, telemetry and MCP. `?view=…&role=…` looks as one of them. `whoami` tells them (docs/OVERSIGHT.md §6.8, §11.2).
 - **The links to the tools**: where Grafana, VMUI, Jaeger, Kibana, OpenSearch Dashboards, OpenObserve, SigNoz or any other by a template (`web`) show the
   metrics, the logs and the traces of a service, or a trace. `GET /v1/services/{id}/links` and `GET /v1/traces/{id}/links` of `ops serve`, and the MCP's
   `links_get` (docs/OVERSIGHT.md §7.7).

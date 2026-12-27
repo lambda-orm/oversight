@@ -150,7 +150,7 @@ impl Server for TelemetryMcp<'_> {
                 ..reads(
                     "telemetry_whoami",
                     "Who am I",
-                    "What this credential may do here: without `telemetry` it reads nothing.",
+                    "What this credential may do here: without `telemetry` it reads nothing. With `roles` (view.role), it sees only what they see: the rest is as if it weren't there.",
                     json!({}),
                     &[],
                     json!({
@@ -371,10 +371,11 @@ impl Server for TelemetryMcp<'_> {
             between,
         };
         match tool {
-            "telemetry_whoami" => Ok(json!({
-                "permissions": caller.permissions,
-                "version": env!("CARGO_PKG_VERSION")
-            })),
+            "telemetry_whoami" => {
+                let mut told = crate::serve::whoami(caller);
+                told["version"] = env!("CARGO_PKG_VERSION").into();
+                Ok(told)
+            }
             "telemetry_guide" => Ok(json!({ "guide": self.guide() })),
             "telemetry_sources" => t.sources(caller).and_then(|s| to_json(&s)),
             "telemetry_test" => {

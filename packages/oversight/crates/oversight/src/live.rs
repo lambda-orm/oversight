@@ -197,8 +197,10 @@ fn load(
         let app = App {
             oversight: built.oversight,
             layouts: Layouts::new(Box::new(layouts), read_only),
+            auth: Auth::from(&built.auth)
+                .map_err(|e| Broken::from(vec![e]))?
+                .with_roles(Arc::<Views>::clone(&views)),
             views,
-            auth: Auth::from(&built.auth).map_err(|e| Broken::from(vec![e]))?,
             sources: built.sources,
         };
         Ok((app, built.warnings))
@@ -416,5 +418,191 @@ infrastructure:
         let db = json!({ "adapter": "fake", "mapping": { "services": { "db": "postgresql" } } });
         live.save(&served, "node1", &db, &admin, "test").unwrap();
         assert_eq!(state(&live, Some("production"), "main/db"), "Running");
+    }
+
+    const SECRET: &str = r#"
+version: 1
+instance: { name: t, site: main }
+auth:
+  credentials:
+    boss: { adapter: token, token: boss, grant: [read, logs, control, layout, admin, telemetry] }
+    dev: { adapter: token, token: dev, grant: [read, logs, control, layout, admin, telemetry], roles: [shop.dev] }
+domain:
+  services:
+    web: { group: apps, relations: [{ to: vault, label: reads }, { to: api, label: calls }] }
+    api: { group: apps }
+    vault: { group: safe }
+  nodes: { box: { kind: host }, vaulthost: { kind: host } }
+infrastructure:
+  sources: { local: { adapter: fake } }
+  networks: { back: { services: [web, vault] }, vaultnet: { services: [vault] } }
+  views:
+    shop:
+      title: Shop
+      roles:
+        - { name: dev, title: Developers, services: [{ group: apps }, box] }
+        - { name: ops }
+      layout: { nodes: { main/web: [1, 2], main/vault: [3, 4] }, links: { "main/web>main/vault": { vertices: [] } }, hidden: [main/vault] }
+    safe: { title: The vault, services: [vault], roles: [{ name: keeper }] }
+"#;
+
+    /// Everything that can be asked for, by a credential whose role doesn't see a service: its name is nowhere.
+    #[test]
+    fn a_role_sees_only_its_part() {
+        use crate::mcp::{self, supervision::Supervision};
+        use tiny_http::Method;
+        let dir = tempfile::tempdir().unwrap();
+        let live = live(dir.path(), SECRET, false);
+        let app = app(&live, None);
+        let ask = |who: &str, method: &Method, url: &str| {
+            let bearer = format!("Bearer {who}");
+            crate::serve::answered(&live, &app, method, url, Some(&bearer), b"")
+        };
+        let get = |who: &str, url: &str| ask(who, &Method::Get, url);
+        let hidden = |what: &str, told: &Value| {
+            assert!(!told.to_string().contains("vault"), "{what}: {told}");
+        };
+        for url in [
+            "/v1/whoami",
+            "/v1/status",
+            "/v1/status?view=shop",
+            "/v1/status?view=default",
+            "/v1/status?view=shop&role=ops",
+            "/v1/topology",
+            "/v1/topology?view=shop",
+            "/v1/views",
+            "/v1/definition",
+            "/v1/hosts",
+            "/v1/stats",
+            "/v1/stats?view=shop",
+            "/v1/services/main%2Fweb",
+            "/v1/services/web/logs",
+            "/v1/services/web/stats",
+            "/v1/layouts/shop",
+        ] {
+            let (code, told) = get("dev", url);
+            assert_eq!(code, 200, "{url}: {told}");
+            hidden(url, &told);
+        }
+        assert!(
+            get("boss", "/v1/status")
+                .1
+                .to_string()
+                .contains("main/vault")
+        );
+        assert_eq!(get("dev", "/v1/whoami").1["roles"], json!(["shop.dev"]));
+        // what isn't seen is as what isn't there
+        for (url, missing) in [
+            ("/v1/services/vault", "/v1/services/nope"),
+            (
+                "/v1/services/main%2Fvault/logs",
+                "/v1/services/main%2Fnope/logs",
+            ),
+        ] {
+            let (seen, none) = (get("dev", url), get("dev", missing));
+            assert_eq!((seen.0, none.0), (404, 404));
+            assert_eq!(
+                seen.1.to_string().replace("vault", "nope"),
+                none.1.to_string()
+            );
+        }
+        assert_eq!(get("dev", "/v1/status?view=safe").0, 404);
+        assert_eq!(get("dev", "/v1/layouts/safe").0, 404);
+        for op in ["start", "stop", "restart"] {
+            assert_eq!(
+                ask("dev", &Method::Post, &format!("/v1/services/vault/{op}")).0,
+                404
+            );
+        }
+        assert_eq!(ask("dev", &Method::Post, "/v1/services/web/restart").0, 200);
+        // what is of the whole isn't for it
+        for url in ["/v1/config/sources", "/v1/config/sources/local"] {
+            assert_eq!(get("dev", url).0, 403, "{url}");
+        }
+        assert_eq!(ask("dev", &Method::Delete, "/v1/layouts/shop").0, 403);
+        assert!(!live.stages().admin(Some("Bearer dev")));
+
+        // who may see all looks as a role
+        let (code, told) = get("boss", "/v1/status?view=shop&role=dev");
+        assert_eq!(
+            (code, told["services"].as_array().map(Vec::len)),
+            (200, Some(2))
+        );
+        assert_eq!(get("boss", "/v1/status?view=shop&role=nope").0, 404);
+        assert_eq!(get("boss", "/v1/status?role=dev").0, 400);
+
+        let dev = app.auth.caller(Some("Bearer dev")).ok().unwrap();
+        let server = Supervision {
+            live: &live,
+            app: &app,
+            admin: false,
+            stages: json!({}),
+            writes: true,
+        };
+        let mut said = 0;
+        for (method, params) in [
+            ("tools/list", json!({})),
+            ("resources/list", json!({})),
+            ("prompts/list", json!({})),
+            (
+                "tools/call",
+                json!({ "name": "services_status", "arguments": { "complete": true } }),
+            ),
+            (
+                "tools/call",
+                json!({ "name": "topology_get", "arguments": { "view": "shop" } }),
+            ),
+            ("tools/call", json!({ "name": "hosts_list" })),
+            ("tools/call", json!({ "name": "views_list" })),
+            ("tools/call", json!({ "name": "definition_get" })),
+            ("tools/call", json!({ "name": "services_stats" })),
+            (
+                "tools/call",
+                json!({ "name": "layout_get", "arguments": { "view": "shop" } }),
+            ),
+            ("prompts/get", json!({ "name": "health_report" })),
+        ] {
+            let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+            let told = mcp::handle(&server, &dev, &message).unwrap();
+            assert!(
+                told.get("error").is_none() && told["result"]["isError"] != json!(true),
+                "{told}"
+            );
+            hidden(method, &told);
+            said += 1;
+        }
+        assert_eq!(said, 11);
+    }
+
+    /// Its view changes while it runs: a role that isn't there any more sees nothing, never everything.
+    #[test]
+    fn a_role_that_is_lost_sees_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let view = dir.path().join("shop.yaml");
+        let (with, without) = (
+            "name: shop\nroles: [{ name: dev, services: [web] }]\n",
+            "name: shop\n",
+        );
+        std::fs::write(&view, with).unwrap();
+        let views = format!(
+            "], views: [{{ name: shop, file: \"{}\" }}] }}\n",
+            view.display()
+        );
+        let sources = format!("{{ name: here, adapter: fake }}{views}");
+        let main = MAIN.replace("{ name: here, file: here.yaml }] }\n", &sources)
+            + "auth: { credentials: { dev: { adapter: token, token: dev, grant: [read], roles: [shop.dev] } } }\n";
+        let live = live(dir.path(), &main, false);
+        let app = app(&live, None);
+        let code = || {
+            app.auth
+                .caller(Some("Bearer dev"))
+                .map_err(|r| r.0)
+                .map(|c| c.sees("main/db"))
+        };
+        assert_eq!(code(), Ok(false));
+        std::fs::write(&view, without).unwrap();
+        assert_eq!(code(), Err(403));
+        std::fs::remove_file(&view).unwrap();
+        assert_eq!(code(), Err(403));
     }
 }

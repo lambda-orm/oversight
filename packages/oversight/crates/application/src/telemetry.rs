@@ -339,7 +339,7 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Vec<TelemetryLog>> {
         may(caller)?;
-        let s = self.service(id)?;
+        let s = self.service(id, caller)?;
         let name = self.source(s, "logs", self.default_logs.as_deref())?;
         let source = self
             .logs
@@ -363,7 +363,7 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Vec<TraceSummary>> {
         may(caller)?;
-        let s = self.service(id)?;
+        let s = self.service(id, caller)?;
         let name = self.source(s, "traces", self.default_traces.as_deref())?;
         let source = self
             .traces
@@ -379,6 +379,19 @@ impl Telemetry {
             skip_health: filter.skip_health,
         })?;
         list.sort_by(|a, b| b.start_ms.total_cmp(&a.start_ms));
+        if caller.seen.is_some() {
+            // it may begin in a service that isn't seen
+            for t in &mut list {
+                if !self
+                    .directory
+                    .sender(&t.root_service)
+                    .is_some_and(|id| caller.sees(&id))
+                {
+                    t.root_service.clear();
+                    t.root_name.clear();
+                }
+            }
+        }
         Ok(list)
     }
 
@@ -397,7 +410,14 @@ impl Telemetry {
             .traces
             .get(&name)
             .ok_or_else(|| unsupported("traces", &name))?;
-        source.trace(&id).map(|t| self.directory.read(t))
+        let mut trace = source.trace(&id).map(|t| self.directory.read(t))?;
+        if caller.seen.is_some() {
+            trace = trace.only(|id| caller.sees(id));
+            if trace.spans.is_empty() {
+                return Err(AppError::NotFound(format!("trace {id}")));
+            }
+        }
+        Ok(trace)
     }
 
     /// The latest traces any of these services took part in, each with who calls whom in it; and the calls of all, together.
@@ -457,7 +477,7 @@ impl Telemetry {
         may(caller)?;
         let only = ids
             .map(|ids| {
-                let named = ids.iter().map(|id| self.service(id));
+                let named = ids.iter().map(|id| self.service(id, caller));
                 named.map(|s| s.map(|s| s.id.to_string())).collect()
             })
             .transpose()?;
@@ -466,10 +486,11 @@ impl Telemetry {
             Some(source) => source.alerts(),
             None => Err(unsupported("alerts", name)),
         });
-        Ok(Alerts {
-            alerts: told(found, &self.directory, only.as_ref()),
-            errors,
-        })
+        let mut alerts = told(found, &self.directory, only.as_ref());
+        if caller.seen.is_some() {
+            alerts.retain(|a| a.service_id.as_ref().is_some_and(|id| caller.sees(id)));
+        }
+        Ok(Alerts { alerts, errors })
     }
 
     /// One that was found, read whole. If it can't be, it is told as it was found.
@@ -486,7 +507,7 @@ impl Telemetry {
     /// Where each tool shows this service: its metrics, its logs and its traces of the last `since_secs`.
     pub fn links(&self, id: &str, since_secs: u64, caller: &Caller) -> AppResult<Vec<Link>> {
         may(caller)?;
-        let s = self.service(id)?;
+        let s = self.service(id, caller)?;
         // `false`: none; a name: only that one
         let chosen = s.observability.get("ui");
         if chosen == Some(&Value::Bool(false)) {
@@ -555,7 +576,7 @@ impl Telemetry {
     /// The presets a service's metrics source answers.
     pub fn presets(&self, id: &str, caller: &Caller) -> AppResult<Vec<String>> {
         may(caller)?;
-        let s = self.service(id)?;
+        let s = self.service(id, caller)?;
         let name = self.source(s, "metrics", self.default_metrics.as_deref())?;
         Ok(self
             .metrics
@@ -574,7 +595,7 @@ impl Telemetry {
         caller: &Caller,
     ) -> AppResult<Vec<Series>> {
         may(caller)?;
-        let s = self.service(id)?;
+        let s = self.service(id, caller)?;
         let name = self.source(s, "metrics", self.default_metrics.as_deref())?;
         let source = self
             .metrics
@@ -635,6 +656,9 @@ impl Telemetry {
         if host.is_empty() || host.len() > 253 {
             return Err(AppError::Invalid(format!("host `{host}`")));
         }
+        if !caller.sees_host(&self.catalog, host) {
+            return Err(AppError::NotFound(format!("host `{host}`")));
+        }
         let source = self
             .host_source()
             .ok_or_else(|| unsupported("metrics", "default"))?;
@@ -660,10 +684,11 @@ impl Telemetry {
             .map(AsRef::as_ref)
     }
 
-    fn service(&self, id: &str) -> AppResult<&Service> {
+    fn service(&self, id: &str, caller: &Caller) -> AppResult<&Service> {
         self.catalog
             .resolve(id, &self.catalog.site)
             .and_then(|id| self.catalog.services.get(&id))
+            .filter(|s| caller.sees(&s.id.to_string()))
             .ok_or_else(|| AppError::NotFound(id.to_owned()))
     }
 
