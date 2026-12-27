@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.10.1 (2026-12-27)
 
 - **Known services**: 44 more have their logo (PostgreSQL, MySQL, Redis, Kafka, MongoDB, NGINX…), 125 of 168.
 
