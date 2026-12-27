@@ -1731,6 +1731,7 @@ dependencies = [
  "oversight-platform-host",
  "oversight-platform-kubernetes",
  "oversight-telemetry-lambdaorm",
+ "oversight-telemetry-links",
  "oversight-telemetry-rest",
  "serde",
  "serde_json",
@@ -1850,6 +1851,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "oversight-telemetry-links"
+version = "0.9.0"
+dependencies = [
+ "oversight-application",
+ "serde_json",
 ]
 
 [[package]]

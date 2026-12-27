@@ -29,7 +29,11 @@ infrastructure:
       index: telemetry-traces
       # the ones a span shows
       attributes: [http.request.method, http.route, http.response.status_code, url.path, db.system.name, db.collection.name, db.operation.name, db.query.text, error.type, exception.message]
-    ui: { adapter: kibana, url: "${kibanaUrl:http://kibana:5601}" }
+    ui:
+      adapter: kibana
+      url: ${kibanaUrl:http://kibana:5601}
+      # the ids of its data views; without one, the one by default
+      dataViews: { logs: "${logsView:}", metrics: "${metricsView:}", traces: "${tracesView:}" }
   mappings:
     - name: elasticsearch
       # What there is to read: an entity by index, a column by metric (the exporter writes together the ones with the same attributes).

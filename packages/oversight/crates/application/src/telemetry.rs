@@ -15,9 +15,10 @@ use serde_json::{Map, Value};
 
 use crate::alerts::{Alerts, told};
 use crate::error::{AppError, AppResult};
+use crate::links::{Link, Signal, Store};
 use crate::ports::{
-    AlertSource, LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector, Series,
-    TelemetryFactory, TelemetryLog, TraceQuery, TraceSource, TraceSummary,
+    AlertSource, LinkQuery, LogQuery, LogSource, MetricModel, MetricQuery, MetricSource, Selector,
+    Series, TelemetryFactory, TelemetryLog, TraceQuery, TraceSource, TraceSummary, UiLinks,
 };
 use crate::status::Caller;
 use crate::traces::{Directory, Traced, TracedSummary, Traces, together};
@@ -62,6 +63,10 @@ pub struct Telemetry {
     metrics: BTreeMap<String, Box<dyn MetricSource>>,
     traces: BTreeMap<String, Box<dyn TraceSource>>,
     alerts: BTreeMap<String, Box<dyn AlertSource>>,
+    /// The tools the links go to.
+    uis: BTreeMap<String, Box<dyn UiLinks>>,
+    /// The stores of each signal, by name, as the tools see them.
+    stores: BTreeMap<(Signal, String), Store>,
     default_logs: Option<String>,
     default_metrics: Option<String>,
     default_traces: Option<String>,
@@ -112,8 +117,10 @@ impl Telemetry {
         let mut metrics = BTreeMap::new();
         let mut traces = BTreeMap::new();
         let mut alerts = BTreeMap::new();
+        let mut uis = BTreeMap::new();
+        let mut stores = BTreeMap::new();
         let (mut default_logs, mut default_metrics, mut default_traces) = (None, None, None);
-        for signal in ["logs", "metrics", "traces", "alerts"] {
+        for signal in ["logs", "metrics", "traces", "alerts", "ui"] {
             let Some(sources) = obs.get(signal).and_then(Value::as_object) else {
                 continue;
             };
@@ -153,6 +160,12 @@ impl Telemetry {
                             alerts.insert(name.clone(), s);
                         })
                     })
+                } else if signal == "ui" {
+                    factory.ui(name, settings).map(|r| {
+                        r.map(|s| {
+                            uis.insert(name.clone(), s);
+                        })
+                    })
                 } else {
                     // the entities of its own mapping, when there are several (§7.1)
                     let mut settings = settings.clone();
@@ -169,6 +182,11 @@ impl Telemetry {
                         })
                     })
                 };
+                if let (Some(Ok(())), Some(signal)) =
+                    (&built, Signal::ALL.into_iter().find(|s| s.name() == signal))
+                {
+                    stores.insert((signal, name.clone()), Store::of(settings));
+                }
                 match built {
                     None => warnings.push(format!(
                         "observability.{signal}.{name}: adapter `{adapter}` has no {signal}: left out"
@@ -204,6 +222,8 @@ impl Telemetry {
                 metrics,
                 traces,
                 alerts,
+                uis,
+                stores,
                 default_logs,
                 default_metrics,
                 default_traces,
@@ -365,10 +385,7 @@ impl Telemetry {
     /// One trace, whole, from the default traces source.
     pub fn trace(&self, trace_id: &str, caller: &Caller) -> AppResult<Traced> {
         may(caller)?;
-        let id = trace_id.to_ascii_lowercase();
-        if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(AppError::Invalid(format!("trace id `{trace_id}`: hex")));
-        }
+        let id = hex(trace_id)?;
         let name = self
             .default_traces
             .clone()
@@ -464,6 +481,75 @@ impl Telemetry {
                 calls: vec![],
             },
         }
+    }
+
+    /// Where each tool shows this service: its metrics, its logs and its traces of the last `since_secs`.
+    pub fn links(&self, id: &str, since_secs: u64, caller: &Caller) -> AppResult<Vec<Link>> {
+        may(caller)?;
+        let s = self.service(id)?;
+        // `false`: none; a name: only that one
+        let chosen = s.observability.get("ui");
+        if chosen == Some(&Value::Bool(false)) {
+            return Ok(vec![]);
+        }
+        let chosen = chosen.and_then(Value::as_str);
+        let selector = selector(s);
+        let since_secs = since_secs.clamp(60, MAX_RANGE_SECS);
+        let mut out = vec![];
+        for signal in Signal::ALL {
+            let Some(store) = self
+                .source(s, signal.name(), self.default_of(signal))
+                .ok()
+                .and_then(|name| self.stores.get(&(signal, name)))
+            else {
+                continue;
+            };
+            let query = LinkQuery {
+                signal,
+                store,
+                selector: &selector,
+                since_secs,
+            };
+            let uis = self.uis.iter();
+            for (_, ui) in uis.filter(|(name, _)| chosen.is_none_or(|c| c == *name)) {
+                out.extend(ui.service(&query).map(|url| Link {
+                    signal,
+                    tool: ui.title().to_owned(),
+                    url,
+                }));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Where each tool shows one trace.
+    pub fn trace_links(&self, trace_id: &str, caller: &Caller) -> AppResult<Vec<Link>> {
+        may(caller)?;
+        let id = hex(trace_id)?;
+        let signal = Signal::Traces;
+        let store = self
+            .default_of(signal)
+            .and_then(|name| self.stores.get(&(signal, name.to_owned())));
+        let Some(store) = store else {
+            return Ok(vec![]);
+        };
+        let link = |ui: &dyn UiLinks| {
+            Some(Link {
+                signal,
+                tool: ui.title().to_owned(),
+                url: ui.trace(store, &id)?,
+            })
+        };
+        Ok(self.uis.values().filter_map(|ui| link(&**ui)).collect())
+    }
+
+    fn default_of(&self, signal: Signal) -> Option<&str> {
+        match signal {
+            Signal::Metrics => &self.default_metrics,
+            Signal::Logs => &self.default_logs,
+            Signal::Traces => &self.default_traces,
+        }
+        .as_deref()
     }
 
     /// The presets a service's metrics source answers.
@@ -603,6 +689,15 @@ fn window(range_secs: u64, step_secs: Option<u64>) -> (u64, u64) {
         .max(range.div_ceil(MAX_POINTS))
         .max(15);
     (range, step)
+}
+
+/// The id of a trace, as every store writes it.
+fn hex(trace_id: &str) -> AppResult<String> {
+    let id = trace_id.to_ascii_lowercase();
+    if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(AppError::Invalid(format!("trace id `{trace_id}`: hex")));
+    }
+    Ok(id)
 }
 
 fn few(ids: &[String]) -> AppResult<()> {

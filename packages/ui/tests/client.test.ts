@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { createClient, createOpsClient, OversightError, query, segment } from '../src/client.ts'
+import { linksOf } from '../src/tool-links.ts'
 
 const real = globalThis.fetch
 afterEach(() => { globalThis.fetch = real })
@@ -71,4 +72,15 @@ test('the telemetry client and the stats routes', async () => {
 	])
 	assert.equal(query({ a: 1, b: undefined, c: '' }), '?a=1')
 	assert.equal(query({}), '')
+})
+
+test('the links to the tools: of a service and of a trace, only addresses of the web', async () => {
+	const links = [{ signal: 'logs', tool: 'Grafana', url: 'https://g/x' }, { signal: 'logs', tool: 'Bad', url: 'javascript:alert(1)' }, { signal: 'traces', tool: 'Jaeger', url: 'http://j' }]
+	const calls = fake(() => json({ links }))
+	const ops = createOpsClient('/ops')
+	const got = await ops.links('cloud/api', 900)
+	await ops.traceLinks('ab12')
+	assert.deepEqual(calls.map(c => c.url), ['/ops/v1/services/cloud%2Fapi/links?since=900', '/ops/v1/traces/ab12/links'])
+	assert.deepEqual(linksOf(got, 'logs').map(l => l.tool), ['Grafana'])
+	assert.deepEqual(linksOf(undefined, 'logs'), [])
 })

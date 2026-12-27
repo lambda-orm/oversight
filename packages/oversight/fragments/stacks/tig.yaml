@@ -23,12 +23,12 @@ infrastructure:
       database: ${influxdbDatabase:telemetry}
       token: ${influxdbToken:}
       table: spans
+    # the address the browser opens it by, and the uid of its data source
     ui:
       adapter: grafana
       url: ${grafanaUrl:http://grafana:3000}
       orgId: 1
       datasources: { influxdb: influxdb }
-      range: { from: now-1h, to: now }
   mappings:
     - name: influxdb
       # What there is to read: an entity by metric, that is a table; a value is in `gauge` or `counter`.

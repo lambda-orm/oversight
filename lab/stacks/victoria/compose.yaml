@@ -44,7 +44,12 @@ services:
       - ./observability/grafana/alerts.yaml:/etc/grafana/provisioning/alerting/alerts.yaml:ro
       - victoria-grafana:/var/lib/grafana
 
-  oversight: { environment: &vmui { VMUI_URL: "http://localhost:${VICTORIAMETRICS_PORT:-28090}/vmui" } }
+  # the addresses of the three pages, as the browser opens them
+  oversight:
+    environment: &vmui
+      VMUI_URL: "http://localhost:${VICTORIAMETRICS_PORT:-28090}/vmui"
+      VICTORIALOGS_UI_URL: "http://localhost:${VICTORIALOGS_PORT:-28094}/select/vmui"
+      VICTORIATRACES_UI_URL: "http://localhost:${VICTORIATRACES_PORT:-28095}/select/vmui"
   oversight-ops: { environment: *vmui }
 
 volumes:

@@ -1,5 +1,11 @@
 # Changelog
 
+### Unreleased
+
+- `<ov-node>` and `<ov-traces>`: links to the tools of telemetry (Grafana, Kibana…), already on the service, in the range that is seen, or on the open trace. The
+  client: `links()` and `traceLinks()` in the one of oversight-ops; types `Signal` and `ToolLink` (it needs the next oversight-ops; with an older one, none).
+- `<ov-alerts>`: without the labels Grafana keeps for itself.
+
 ### 0.8.0 (2026-12-27)
 
 - `<ov-alerts>`: the alerts that fire now, of a service or of the ones of a view; a tab Alerts in `<ov-services>` and, if there is a source of them, in

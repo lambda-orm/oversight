@@ -19,4 +19,9 @@ infrastructure:
       url: ${victoriatracesUrl:http://victoriatraces:10428}
       timeout: 10s
       fields: { service.name: resource.service.name }
-    ui: { adapter: vmui, url: "${vmuiUrl:http://victoriametrics:8428/vmui}" }
+    # the pages of the three, by the addresses the browser opens them by
+    ui:
+      adapter: vmui
+      url: ${vmuiUrl:http://victoriametrics:8428/vmui}
+      logs: ${victorialogsUiUrl:http://victorialogs:9428/select/vmui}
+      traces: ${victoriatracesUiUrl:http://victoriatraces:10428/select/vmui}

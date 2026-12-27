@@ -5,6 +5,7 @@ pub mod alerts;
 pub mod desired;
 pub mod error;
 pub mod layouts;
+mod links;
 pub mod oversight;
 pub mod ports;
 pub mod sources;
@@ -19,15 +20,16 @@ pub use error::{AppError, AppResult};
 pub use layouts::{
     FileLayoutStore, LayoutStore, Layouts, MAX_LAYOUT_BYTES, MemoryLayoutStore, emit_yaml,
 };
+pub use links::{Link, Signal, Store};
 pub use oversight::{
     Action, AllStats, Oversight, Registry, Topology, TopologyLayer, TopologyNode, TopologyRelation,
 };
 pub use ports::{
     AlertSource, Devices, Fired, HEALTH, Host, HostDevices, HostReader, Instance, InstanceStats,
-    LogLine, LogQuery, LogReader, LogSource, MetricModel, MetricQuery, MetricSource,
+    LinkQuery, LogLine, LogQuery, LogReader, LogSource, MetricModel, MetricQuery, MetricSource,
     NetworkAddress, Platform, PlatformFactory, PlatformSnapshot, Reached, Scaler, Selector, Series,
     ServiceRef, Span, StateStore, StatsReader, TelemetryFactory, TelemetryLog, Trace, TraceQuery,
-    TraceSource, TraceSummary, Workload, WorkloadControl, WorkloadReader, duration,
+    TraceSource, TraceSummary, UiLinks, Workload, WorkloadControl, WorkloadReader, duration,
 };
 pub use sources::{
     PlatformProbe, SourceAdmin, SourceFiles, Sources, StageSources, Supervision, Variables,

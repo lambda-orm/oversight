@@ -9,8 +9,9 @@ import { createClient, createOpsClient, type OversightError, type TokenSource } 
 import { t, type TextKey } from './texts.ts'
 import type { Alert } from './types.ts'
 
-/** The labels that are already told in another way */
-const TOLD = new Set(['service.name', 'service_name', 'host.name', 'host_name'])
+/** The labels that are already told in another way, and the ones Grafana keeps for itself */
+const TOLD = new Set(['service.name', 'service_name', 'host.name', 'host_name', 'grafana_folder'])
+const told = (label: string) => TOLD.has(label) || /^__.+__$/.test(label)
 
 export class OvAlerts extends LitElement {
 	static override properties = {
@@ -133,7 +134,7 @@ export class OvAlerts extends LitElement {
 
 	private item (a: Alert) {
 		const L = this.lang
-		const labels = Object.entries(a.labels).filter(([k]) => !TOLD.has(k))
+		const labels = Object.entries(a.labels).filter(([k]) => !told(k))
 		const pick = () => this.dispatchEvent(new CustomEvent('ov-select', { detail: { id: a.serviceId } }))
 		return html`<li class=${a.silenced ? 'silenced' : ''}>
 			<span class="level ${a.level}" title=${a.severity ?? ''}>${t(L, `level_${a.level}` as TextKey)}</span>

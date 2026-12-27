@@ -8,7 +8,7 @@ use super::{
 use crate::serve::{decode, to_json};
 
 #[cfg(test)]
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     "telemetry_whoami",
     "telemetry_guide",
     "telemetry_sources",
@@ -21,6 +21,7 @@ pub const NAMES: [&str; 14] = [
     "traces_between",
     "trace_get",
     "alerts_list",
+    "links_get",
     "host_metrics_presets",
     "host_metrics_query",
 ];
@@ -314,6 +315,19 @@ impl Server for TelemetryMcp<'_> {
                 json!({}),
             ),
             reads(
+                "links_get",
+                "Links to the tools",
+                "Where a person sees it in the tools of the site (Grafana, Kibana…): of a service, its metrics, its logs and its traces; of a trace, that one. They are for whoever is answered, who opens them in a browser: they aren't read here. None: the scenario has no tool that shows it.",
+                json!({
+                    "service": text("A service, by its id; or traceId"),
+                    "traceId": text("A trace, by its id; or service"),
+                    "since": range()
+                }),
+                &[],
+                json!({ "links": list("signal (metrics, logs, traces), tool, url", "object") }),
+                json!({ "service": service }),
+            ),
+            reads(
                 "host_metrics_presets",
                 "Metrics of the hosts",
                 "The names of the metrics (presets) that can be asked of a host.",
@@ -418,6 +432,11 @@ impl Server for TelemetryMcp<'_> {
                 t.alerts((!only.is_empty()).then_some(only.as_slice()), caller)
                     .and_then(|a| to_json(&a))
             }
+            "links_get" => match args.text("traceId") {
+                Some(id) => t.trace_links(id, caller),
+                None => t.links(args.needed("service")?, args.number("since").unwrap_or(HOUR), caller),
+            }
+            .map(|l| json!({ "links": l })),
             "host_metrics_presets" => t
                 .sources(caller)
                 .map(|s| json!({ "presets": s.host_presets })),

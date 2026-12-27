@@ -510,8 +510,7 @@ adapter with its connection.
   under `minStep` (default 30 s).
 - **In `infrastructure`** (§4.9) `entities` and `presets` are of a **mapping**, that the
   store of the metrics names.
-- **`ui`**: Grafana, vmui, the VictoriaLogs UI, Jaeger UI, Kibana, OpenSearch Dashboards, Sentry. It builds the node's URL
-  with the same `fields`. A node picks one tool for everything or one per signal.
+- **`ui`**: the tool people look at it with, that the links of each service go to (§7.7).
 
 ### 7.2 What it assumes about the services: OpenTelemetry, nothing else
 
@@ -544,7 +543,7 @@ in the backends.
 | metrics, of hosts | `netdata` (also of containers), `zabbix` | Netdata, Zabbix |
 | alerts | `alertmanager` (Alertmanager, Grafana, Mimir), `signoz`, `netdata`, `zabbix` | next to any |
 | errors | `sentry` (`flavor: sentry \| glitchtip`) | Sentry / GlitchTip |
-| ui | `grafana`, `vmui`, `victorialogs-ui`, `jaeger-ui`, `kibana`, `opensearch-dashboards`, `sentry-ui` | — |
+| ui | `grafana`, `vmui`, `jaeger-ui`, `kibana`, `opensearch-dashboards`, `openobserve-ui`, `signoz-ui`, `web` (§7.7) | — |
 | logs, stats (platform) | from the daemon (`docker logs`, `pods/log`, stats) | all |
 
 Built: `prometheus`, `victoriametrics`, `loki`, `victorialogs`, `tempo`, `victoriatraces`, `elasticsearch`, `opensearch`, `influxdb` (v3; the
@@ -643,6 +642,36 @@ oversight reads them: the rules, the silences and who is told stay in each tool.
 | `signoz` | `http://signoz:8080` | the labels of the rule |
 | `zabbix` | `http://zabbix-web:8080` | the tag `service.name` or `service` of the trigger |
 
+### 7.7 Links to the tools
+
+`GET /v1/services/{id}/links` of `oversight-ops` says where each tool of `ui` shows the metrics, the logs and the traces of a service over the last `since`
+seconds, and `GET /v1/traces/{id}/links`, where it shows a trace. Nothing is asked of the tool: the address is written from its block and the one of the store it
+reads (its `adapter`, `fields` and table; never its credential), by the crate `oversight-telemetry-links`.
+
+- **`url` is the address the browser opens it by**, that isn't the one of the network of the containers. Each fragment has it in a variable of its own
+  (`grafanaUrl`, `vmuiUrl`, `openobserveUiUrl`…). `title` calls the tool in another way.
+- Each person enters the tool as they do there: a link has no credential.
+- A signal whose store the tool doesn't read has no link.
+- In a service, `observability.ui` is the name of the only tool it has links to, or `false`: none.
+
+| Adapter | Its keys | What it opens |
+|---|---|---|
+| `grafana` | `datasources`: the uid by type (`prometheus`, `loki`, `tempo`, `jaeger`, `influxdb`, `victoriametrics-logs-datasource`); `orgId` | Explore. The metrics of InfluxDB have no link: each one is a table |
+| `vmui` | `url`, the page of VictoriaMetrics; `logs`, the one of VictoriaLogs; `traces`, the one of VictoriaTraces | Each page with its query |
+| `jaeger-ui` | | Its search, and the trace |
+| `kibana`, `opensearch-dashboards` | `dataViews`: the id of the one of `logs`, `metrics` and `traces`; without it, the one by default | Discover |
+| `openobserve-ui` | `organization` | Logs and Traces |
+| `signoz-ui` | | The page of the service, the two explorers, and the trace |
+| `web` | `metrics`, `logs`, `traces`, `trace`: the template of each address | Any other tool |
+
+In a template of `web`, `{{service.name}}` and the other attributes of the service, `{{range}}` (`1h`), `{{seconds}}` and `{{traceId}}` are written as an address needs them:
+
+```yaml
+ui: { adapter: web, title: Perses, metrics: "https://perses.example/projects/shop/dashboards/service?var-service={{service.name}}" }
+```
+
+`sentry-ui` is read and has no links yet: they come with the errors.
+
 ## 8. Platforms
 
 ### 8.1 How each one is spoken to
@@ -706,7 +735,7 @@ trait CredentialCheck { fn check(&self, cred: &Credential) -> AppResult<Principa
 
 // Telemetry (oversight-ops / CLI)
 trait MetricsQuery { .. }  trait LogQuery { .. }  trait TraceQuery { .. }  trait ErrorQuery { .. }
-trait UiLinks      { fn links(&self, n: &ResolvedNode) -> Links; }     // pure
+trait UiLinks      { fn service(&self, q: &LinkQuery) -> Option<String>; fn trace(..) -> Option<String>; }     // pure
 ```
 
 Each adapter publishes its **capabilities**, per node when they depend on it. What is not supported is
@@ -806,6 +835,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `oversight-ops`: `GET /v1/telemetry/{signal}/{name}/test` | Whether a store answers, and in how long (`logs`, `metrics`, `traces`) | `telemetry` |
 | `/v1/ext/<name>/…` | Extension routes | whatever each one declares |
 | `oversight-ops`: `GET /v1/traces?services=a,b`, `GET /v1/traces/{id}` | The traces between services, and one whole, with who calls whom (§7.4) | `telemetry` |
+| `oversight-ops`: `GET /v1/services/{id}/links[?since=3600]`, `GET /v1/traces/{id}/links` | Where the tools show a service, or a trace (§7.7) | `telemetry` |
 | `oversight-ops`: `GET /v1/nodes/{id}/{metrics\|logs\|traces\|errors}` | Telemetry | `telemetry` |
 
 ### 11.2 Credentials and permissions

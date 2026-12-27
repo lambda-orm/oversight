@@ -25,4 +25,4 @@ infrastructure:
       url: ${signozUrl:http://signoz:8080}
       headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
       timeout: 5s
-    ui: { adapter: signoz-ui, url: "${signozUrl:http://signoz:8080}" }
+    ui: { adapter: signoz-ui, url: "${signozUiUrl:${signozUrl:http://signoz:8080}}" }

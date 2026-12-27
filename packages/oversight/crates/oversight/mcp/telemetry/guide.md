@@ -23,6 +23,7 @@ A service is named by its id, `site/name`. The MCP of `oversight` lists them wit
 | Who calls whom, and where does it fail? | `traces_between`, then `trace_get` |
 | Who uses more? | `metrics_compare` |
 | Is it the machine? | `host_metrics_query`; the hosts are in `hosts_list` of `oversight` |
+| Where can the person see it? | `links_get`: its addresses in the tools of the site, to give them. You don't read them |
 | What else happened in that request? | The `traceId` of a log line, in `trace_get` |
 
 ## Reading an answer

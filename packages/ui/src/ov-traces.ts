@@ -11,8 +11,9 @@ import { seriesColor } from './chart.ts'
 import { columnsOf } from './calls.ts'
 import { sameCall } from './ov-calls.ts'
 import { t } from './texts.ts'
-import type { Call, Span, Trace, Traces, TraceSummary } from './types.ts'
+import type { Call, Span, ToolLink, Trace, Traces, TraceSummary } from './types.ts'
 import { formatDuration, spanTree } from './traces.ts'
+import { toolLinks } from './tool-links.ts'
 
 const RANGES = [900, 3600, 21600, 86400, 604800]
 const rangeText = (secs: number) => secs < 3600 ? `${secs / 60} min` : secs < 86400 ? `${secs / 3600} h` : `${secs / 86400} d`
@@ -45,6 +46,7 @@ export class OvTraces extends LitElement {
 		picked: { state: true },
 		list: { state: true },
 		trace: { state: true },
+		links: { state: true },
 		span: { state: true },
 		since: { state: true },
 		errorsOnly: { state: true },
@@ -74,6 +76,8 @@ export class OvTraces extends LitElement {
 	private picked?: Call
 	list?: TraceSummary[]
 	trace?: Trace
+	/** Where the tools show what is seen: the traces of the service, or the open one */
+	links: ToolLink[] = []
 	span?: Span
 	since = 3600
 	errorsOnly = false
@@ -93,6 +97,7 @@ export class OvTraces extends LitElement {
 		select, button { font: inherit; font-size: 12px; color: inherit; background: var(--ov-bg, transparent); border: 1px solid var(--ov-border, #d9dee4); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
 		button:hover { border-color: var(--ov-accent, #2f6fde); }
 		label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+		a { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ov-accent, #2f6fde); }
 		.muted { color: var(--ov-muted, #6b7785); }
 		.error { padding: 8px 10px; border: 1px solid var(--ov-blocked, #d64545); border-radius: 6px; color: var(--ov-blocked, #d64545); margin-bottom: 8px; }
 		table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -194,6 +199,7 @@ export class OvTraces extends LitElement {
 		this.abort = new AbortController()
 		this.loading = true
 		const { signal } = this.abort
+		this.loadLinks(signal)
 		const options = { since: this.since, limit: 60, errors: this.errorsOnly, minDurationMs: this.minDuration || undefined, operation: this.operation || undefined, health: this.health }
 		try {
 			if (this.several) {
@@ -207,11 +213,20 @@ export class OvTraces extends LitElement {
 		} catch (e) { this.fail(e); this.list ??= [] } finally { this.loading = false }
 	}
 
+	/** An older oversight-ops has none */
+	private async loadLinks (signal: AbortSignal, trace?: string) {
+		this.links = []
+		if (!trace && !this.serviceId) return
+		const links = await (trace ? this.ops().traceLinks(trace, signal) : this.ops().links(this.serviceId, this.since, signal)).catch(() => [])
+		if (!signal.aborted) this.links = links
+	}
+
 	async open (id: string) {
 		this.abort?.abort()
 		this.abort = new AbortController()
 		this.loading = true
 		try {
+			this.loadLinks(this.abort.signal, id)
 			this.trace = await this.ops().trace(id, this.abort.signal)
 			this.span = undefined
 			this.error = undefined
@@ -257,6 +272,7 @@ export class OvTraces extends LitElement {
 				${picked ? html`<button @click=${() => { this.picked = undefined }}>${t(L, 'onlyCall')} ${picked.from.name ?? t(L, 'unknownCaller')} → ${picked.to.name} ✕</button>` : nothing}
 				<span class="spacer"></span>
 				${list ? html`<span class="muted">${list.length} ${t(L, 'tracesFound')}</span>` : nothing}
+				${toolLinks(this.links, 'traces', L)}
 				${this.barless ? nothing : html`<button @click=${() => this.search()}>${t(L, 'refresh')}</button>`}
 			</div>
 			${this.error ? html`<div class="error">${this.error}</div>` : nothing}
@@ -293,8 +309,9 @@ export class OvTraces extends LitElement {
 		const pct = (v: number) => `${(v / total * 100).toFixed(3)}%`
 		return html`
 			<div class="bar">
-				<button @click=${() => { this.trace = undefined; this.span = undefined; if (!this.list) this.search() }}>← ${t(L, 'backToTraces')}</button>
+				<button @click=${() => { this.trace = undefined; this.span = undefined; if (this.list) this.loadLinks((this.abort = new AbortController()).signal); else this.search() }}>← ${t(L, 'backToTraces')}</button>
 				<span class="spacer"></span>
+				${toolLinks(this.links, 'traces', L)}
 				<button @click=${() => this.open(trace.traceId)}>${t(L, 'refresh')}</button>
 			</div>
 			<div class="head">

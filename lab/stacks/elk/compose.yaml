@@ -38,5 +38,8 @@ services:
     volumes: ["./stacks/elk/kibana.ndjson:/lab.ndjson:ro"]
     depends_on: { kibana: { condition: service_healthy } }
 
+  oversight: { environment: &kibana { KIBANA_URL: "http://localhost:${KIBANA_PORT:-28096}" } }
+  oversight-ops: { environment: *kibana }
+
 volumes:
   elasticsearch:
