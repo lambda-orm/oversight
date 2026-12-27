@@ -49,7 +49,7 @@ fn every_service_is_whole() {
             assert!(icon.contains("<svg") && !icon.contains("<script"), "{name}");
         }
     }
-    assert!(all.services().iter().filter(|s| s.icon.is_some()).count() > 50);
+    assert!(all.services().iter().filter(|s| s.icon.is_some()).count() > 120);
 }
 
 #[test]
