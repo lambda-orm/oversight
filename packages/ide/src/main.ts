@@ -15,12 +15,13 @@ import type { DefinePage } from './define-page.ts'
 import './define-page.ts'
 import type { OpenService } from './open-service.ts'
 import { ofStage, viaProxy } from './proxy.ts'
-import { close, open, restored, type Tabs } from './tabs.ts'
+import { close, open, PREFERENCES, restored, type Tabs } from './tabs.ts'
 import type { ServiceStatus, Text } from '@lambdaorm/oversight-ui'
 import { entriesOf, PROTOCOL } from './transport.ts'
 import { fill, type Lang, t, type TextKey } from './texts.ts'
 import { IMAGE, latestRelease, newer, type Release, REPOSITORY, wikiUrl } from './releases.ts'
-import { SYSTEM, type Theme, themeOf, THEMES, variablesOf } from './themes.ts'
+import { type Prefs, preferences } from './preferences.ts'
+import { SYSTEM, themeOf, variablesOf } from './themes.ts'
 import { type Data, define, defined, keyOf, type Row, rowOf, type Target, treeOf, visible, words } from './tree.ts'
 
 const KEYS = { lang: 'oversight-ide.lang', theme: 'oversight-ide.theme', panel: 'oversight-ide.panel', width: 'oversight-ide.width', folded: 'oversight-ide.folded', tabs: 'oversight-ide.tabs' }
@@ -28,7 +29,7 @@ const EVERY = 10000
 const kept = (key: string): unknown => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') } catch { return null } }
 const keep = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value))
 
-const prefs = {
+const prefs: Prefs = {
 	lang: (localStorage.getItem(KEYS.lang) as Lang) ?? (navigator.language.startsWith('es') ? 'es' : 'en'),
 	theme: localStorage.getItem(KEYS.theme) ?? SYSTEM
 }
@@ -95,6 +96,8 @@ const poll = async () => {
 
 // ---- the tabs
 
+const setPref = (key: keyof Prefs, value: string) => { Object.assign(prefs, { [key]: value }); localStorage.setItem(KEYS[key], value); draw() }
+
 const show = (target: Target) => { tabs = open(tabs, target); keep(KEYS.tabs, tabs); draw() }
 
 const leave = (gone: (target: Target) => boolean) => {
@@ -107,6 +110,7 @@ const leave = (gone: (target: Target) => boolean) => {
 }
 
 const make = (target: Target): HTMLElement => {
+	if (target.kind === 'preferences') return Object.assign(document.createElement('div'), { className: 'preferences' })
 	const c = connection(target.conn)!
 	const common = { lang: L(), getToken: () => tokenOf(c), api: apiOf(c), opsApi: opsOf(c) }
 	const go = (id: string) => show({ conn: c.id, kind: 'service', id })
@@ -183,7 +187,7 @@ const place = (main: HTMLElement, bar: OvToolbar) => {
 		pages.set(key, page)
 	}
 	if (page.tagName === 'OV-SERVICES') page.toolbar = bar
-	else Object.assign(bar, { tools: { ...target.kind === 'open' ? {} : { refresh: { run: () => { page?.load ? page.load() : readAll(connection(target.conn)!) } } } }, search: undefined })
+	else Object.assign(bar, { tools: { ...target.kind === 'open' || target.kind === 'preferences' ? {} : { refresh: { run: () => { page?.load ? page.load() : readAll(connection(target.conn)!) } } } }, search: undefined })
 	if (fresh) main.append(page)
 	else if (page.hidden) {
 		page.hidden = false
@@ -191,6 +195,7 @@ const place = (main: HTMLElement, bar: OvToolbar) => {
 		page.load?.()
 	}
 	if (page.classList.contains('info')) render(info(target), page)
+	if (target.kind === 'preferences') render(preferences(prefs, setPref), page)
 	// its status may come after the tab, restored
 	if (target.kind === 'source') Object.assign(page, { services: serviceNames(target.conn) })
 	if (target.kind === 'define') Object.assign(page, { things: data[target.conn]?.things, groups: groupsOf(target.conn) })
@@ -334,24 +339,6 @@ const askRemove = (c: Connection) => dialog(c.name, done => html`<p>${tr('remove
 		leave(x => x.conn === c.id)
 	}}>${tr('remove')}</button></footer>`)
 
-/** A theme with its own colors, not the ones of the page: a card with a text, a muted line and a button */
-const swatch = (label: string, on: boolean, themes: Theme[], pick: () => void) => html`<button type="button" role="radio" aria-checked=${on ? 'true' : 'false'} class="swatch ${on ? 'on' : ''}" @click=${pick}>
-	<span class="preview">${themes.map(({ colors: c }) => html`<span class="half" style="background:${c.background}"><span class="card" style="background:${c.surface};border-color:${c.border}">
-		<span class="line" style="background:${c.text};width:70%"></span><span class="line" style="background:${c.muted};width:45%"></span><span class="pill" style="background:${c.primary}"></span></span></span>`)}</span>
-	<span>${label}</span></button>`
-
-const askPreferences = () => {
-	const again = () => { draw(); box.fill(tr('preferences'), preferences()) }
-	const set = (key: 'lang' | 'theme', value: string) => { (prefs as Record<string, string>)[key] = value; localStorage.setItem(KEYS[key], value); again() }
-	const preferences = (): TemplateResult => html`<div class="prefs"><strong id="language">${tr('language')}</strong>
-		<div class="pills" role="radiogroup" aria-labelledby="language">${[['en', 'English'], ['es', 'Español']].map(([v, name]) => html`<button type="button" role="radio" lang=${v} aria-checked=${v === prefs.lang ? 'true' : 'false'} class="choice ${v === prefs.lang ? 'on' : ''}" @click=${() => set('lang', v)}>${name}</button>`)}</div>
-		<strong id="theme">${tr('theme')}</strong>
-		<div class="swatches" role="radiogroup" aria-labelledby="theme">${swatch(tr('system'), !THEMES.some(x => x.id === prefs.theme), [themeOf('light', false), themeOf('dark', true)], () => set('theme', SYSTEM))}
-			${THEMES.map(x => swatch(x.id === 'light' || x.id === 'dark' ? tr(x.id) : x.name, x.id === prefs.theme, [x], () => set('theme', x.id)))}</div></div>`
-	const box = dialog(tr('preferences'), preferences)
-	box.classList.add('wide')
-}
-
 const OUT = { target: '_blank', rel: 'noopener noreferrer' }
 const link = (url: string, text: string) => html`<a href=${url} target=${OUT.target} rel=${OUT.rel}>${text}</a>`
 /** What the desktop app gives the page (ide-desktop/src/preload.cjs) */
@@ -435,6 +422,7 @@ const card = (c: Connection) => {
 // ---- all of it
 
 const label = (target: Target) => {
+	if (target.kind === 'preferences') return { text: tr('preferences'), icon: icon('settings', 14), state: undefined }
 	const row = rowOf(treeOf(target.conn, data[target.conn] ?? {}, L()), target)
 	if (target.kind === 'define') {
 		const { section, name } = defined(target)
@@ -453,9 +441,9 @@ const tabItem = (target: Target) => {
 	const on = key === tabs.active
 	const { text, icon: shape, state } = label(target)
 	const name = connection(target.conn)?.name
-	return html`<div class="tab ${on ? 'on' : ''}" title=${`${text} · ${name}`} @auxclick=${(e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); leave(x => keyOf(x) === key) } }}
+	return html`<div class="tab ${on ? 'on' : ''}" title=${name ? `${text} · ${name}` : text} @auxclick=${(e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); leave(x => keyOf(x) === key) } }}
 		@contextmenu=${(e: MouseEvent) => { e.preventDefault(); menu = { tab: key, x: e.clientX, y: e.clientY }; draw() }}>
-		<button type="button" role="tab" aria-selected=${on ? 'true' : 'false'} @click=${() => show(target)}>${shape}<span>${text}</span>${connections.length > 1 ? html`<small>${name}</small>` : nothing}${state && state !== 'running' ? dot(state) : nothing}</button>
+		<button type="button" role="tab" aria-selected=${on ? 'true' : 'false'} @click=${() => show(target)}>${shape}<span>${text}</span>${name && connections.length > 1 ? html`<small>${name}</small>` : nothing}${state && state !== 'running' ? dot(state) : nothing}</button>
 		<button type="button" class="x" aria-label=${tr('close')} title=${tr('close')} @click=${() => leave(x => keyOf(x) === key)}>${icon('close', 13)}</button></div>`
 }
 
@@ -487,7 +475,7 @@ function draw () {
 	const ofTab = typeof menu === 'object' ? menu : undefined
 	render(html`<ov-toolbar .lang=${L()}><div slot="start" class="lead">
 			<div class="menu"><button type="button" class="app" aria-haspopup="menu" aria-expanded=${String(menu === 'app')} @click=${(e: Event) => { e.stopPropagation(); menu = menu === 'app' ? undefined : 'app'; draw() }}><img src="./favicon.svg" alt="">oversight${icon('down', 14)}</button>
-				${menu === 'app' ? html`<div class="popover" role="menu">${item('settings', 'preferences', askPreferences)}${item('book', 'wiki', () => { window.open(wikiUrl(L()), '_blank', 'noopener,noreferrer') })}${item('refresh', 'update', askUpdate)}${item('info', 'about', askAbout)}</div>` : nothing}</div>
+				${menu === 'app' ? html`<div class="popover" role="menu">${item('settings', 'preferences', () => show(PREFERENCES))}${item('book', 'wiki', () => { window.open(wikiUrl(L()), '_blank', 'noopener,noreferrer') })}${item('refresh', 'update', askUpdate)}${item('info', 'about', askAbout)}</div>` : nothing}</div>
 			<span class="sep"></span>
 			<button type="button" class="tool" aria-label=${tr('panel')} title=${tr('panel')} aria-pressed=${String(!root.classList.contains('alone'))} @click=${togglePanel}>${icon('panel', 18)}</button>
 			<button type="button" class="tool" aria-label=${tr('newConnection')} title=${tr('newConnection')} @click=${() => askConnection()}>${icon('plus', 18)}</button></div></ov-toolbar>

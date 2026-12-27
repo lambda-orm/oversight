@@ -1,5 +1,9 @@
 # Changelog
 
+### Unreleased
+
+- **The preferences open in a tab**, as in the Data Gateway's IDE: they were a window over the page.
+
 ### 0.7.0 (2026-12-27)
 
 - oversight-ui 0.9.0. It needs oversight 0.10.0 for the definition, the known services, the roles and the links.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { close, open, restored } from '../src/tabs.ts'
+import { close, open, PREFERENCES, restored } from '../src/tabs.ts'
 import { type Data, define, defined, type Kind, keyOf, type Row, rowOf, treeOf, visible } from '../src/tree.ts'
 
 const service = (name: string, state: string, more = {}) => ({ id: `lab/${name}`, name, workload: { state }, ...more })
@@ -91,4 +91,11 @@ test('who may change the definition sees all of it, with what adds and changes e
 	assert.deepEqual(defined(rowOf(rows, define('c', 'observability', 'two/logs'))!.target!), { section: 'observability', name: 'two/logs' })
 	assert.deepEqual(['order', 'defaults', 'placement', 'vars'].map(s => !!rowOf(rows, define('c', s as 'order', s))), [true, true, true, true])
 	assert.ok(!visible(treeOf('c', data, 'en'), {}).some(x => x.row.add || x.row.edit))
+})
+
+test('the preferences are a tab of the application: once, and restored without any connection', () => {
+	const tabs = open(open({ list: [] }, PREFERENCES), { ...PREFERENCES })
+	assert.equal(tabs.list.length, 1)
+	assert.deepEqual(restored(JSON.parse(JSON.stringify(tabs)), []), { list: [PREFERENCES], active: keyOf(PREFERENCES) })
+	assert.deepEqual(restored({ list: [{ conn: '', kind: 'services' }] }, []).list, [])
 })
