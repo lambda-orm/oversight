@@ -42,6 +42,7 @@ domain:
       relations: [{ to: glitchtip, kind: writes, label: errors }]
 
 infrastructure:
-  # oversight doesn't read GlitchTip: the logs are the ones of the containers, and there are no metrics or traces
-  volumeMappings:
-    errors: "${composeProject}_glitchtip"
+  out:
+    # oversight doesn't read GlitchTip: the logs are the ones of the containers, and there are no metrics or traces
+    volumeMappings:
+      errors: "${composeProject}_glitchtip"

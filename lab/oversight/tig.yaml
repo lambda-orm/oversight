@@ -34,5 +34,6 @@ domain:
       ports: { 8181: { name: http, protocol: http } }
 
 infrastructure:
-  volumeMappings:
-    telemetry: "${composeProject}_influxdb"
+  out:
+    volumeMappings:
+      telemetry: "${composeProject}_influxdb"

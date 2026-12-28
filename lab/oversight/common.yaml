@@ -110,17 +110,21 @@ domain:
       relations: [{ to: oversight, label: REST }, { to: oversight-ops, label: REST }]
 
 infrastructure:
-  # where the services run: the containers of this compose project, by their name in compose.yaml. It is in a file of its own, so
-  # the IDE of oversight can try it and save it
-  sources:
-    - { name: local, file: sources/local.yaml }
-  networks:
-    - { name: lab, title: { en: The network of the lab, es: La red del laboratorio }, network: "${composeProject}_default" }
-  # what each volume is in docker
-  volumeMappings:
-    tpch: "${composeProject}_postgres"
-    workspace: { type: bind, source: lab/gateway/workspace }
-  views:
-    - { name: default, file: views/default.yaml }
-    - { name: gateway, file: views/gateway.yaml }
-    - { name: telemetry, file: views/telemetry.yaml }
+  # who looks: the views, with their roles
+  in:
+    views:
+      - { name: default, file: views/default.yaml }
+      - { name: gateway, file: views/gateway.yaml }
+      - { name: telemetry, file: views/telemetry.yaml }
+  # what oversight reaches
+  out:
+    # where the services run: the containers of this compose project, by their name in compose.yaml. It is in a file of its own, so
+    # the IDE of oversight can try it and save it
+    sources:
+      - { name: local, file: sources/local.yaml }
+    networks:
+      - { name: lab, title: { en: The network of the lab, es: La red del laboratorio }, network: "${composeProject}_default" }
+    # what each volume is in docker
+    volumeMappings:
+      tpch: "${composeProject}_postgres"
+      workspace: { type: bind, source: lab/gateway/workspace }
