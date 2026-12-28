@@ -34,5 +34,6 @@ domain:
       relations: [{ to: elasticsearch, kind: reads }]
 
 infrastructure:
-  volumeMappings:
-    telemetry: "${composeProject}_elasticsearch"
+  out:
+    volumeMappings:
+      telemetry: "${composeProject}_elasticsearch"

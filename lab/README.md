@@ -385,7 +385,7 @@ oversight solo las lee: se cambian y se silencian en Grafana. Nadie recibe un av
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
 | `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
-| `oversight/` | Lo que supervisa oversight. En `common.yaml`, lo que comparten los laboratorios: los servicios, su criticidad y cómo se relacionan (`domain`); en `<laboratorio>.yaml`, de dónde sale su telemetría. En `sources/`, dónde corren (docker, un host o kubernetes), un archivo por *source*. Todo se puede cambiar desde el IDE de oversight. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*) y cómo se dibujan |
+| `oversight/` | Lo que supervisa oversight. En `common.yaml`, lo que comparten los laboratorios: los servicios, su criticidad y cómo se relacionan (`domain`), y, en `infrastructure`, quién mira (`in`: las vistas y sus roles) y a qué llega (`out`); en `<laboratorio>.yaml`, de dónde sale su telemetría. En `sources/`, dónde corren (docker, un host o kubernetes), un archivo por *source*. Todo se puede cambiar desde el IDE de oversight. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*), cómo se dibujan y qué ve cada rol de cada servicio: logs, métricas, trazas, alertas, uso (`gateway.yaml` tiene tres) |
 | `observability/` | El Collector, y el tablero y las reglas de alertas de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 

@@ -3,9 +3,13 @@ name: gateway
 title: { en: Gateway and data, es: Gateway y datos }
 description: { en: Who asks and where the data is, es: Quién pide y dónde están los datos }
 services: [dgw, "data-gateway*", postgres]
-roles: # who looks at it, and what each one sees of it
+roles: # who looks at it, which services each one sees and what of them: logs, metrics, traces, alerts, resources (what it uses now); without `see`, everything
   - { name: user, title: { en: Who asks, es: Quién pide }, services: [{ group: clients }, { group: apps }] }
-  - { name: dba, title: { en: Who keeps the data, es: Quién cuida los datos }, services: [{ group: data }] }
+  - { name: dba, title: { en: Who keeps the data, es: Quién cuida los datos }, see: [logs, metrics, resources], services: [{ group: data }] }
+  - name: support
+    title: { en: Support, es: Soporte }
+    see: [logs, traces, alerts]
+    services: [{ group: apps }, { group: data, see: [metrics] }] # of the data, only how it is doing
 layers:
   - { name: clients, title: { en: Clients, es: Clientes }, services: [{ group: clients }] }
   - { name: apps, title: { en: Gateway, es: Gateway }, services: [{ group: apps }] }

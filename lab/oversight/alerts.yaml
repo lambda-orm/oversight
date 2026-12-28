@@ -2,8 +2,9 @@
 # network of the lab; GRAFANA_URL is the one of the browser.
 include: [alerts/grafana.yaml]
 infrastructure:
-  observability:
-    alerts:
-      url: http://grafana:3000/api/alertmanager/grafana
-      # administrator:administrator
-      headers: { Authorization: "Basic YWRtaW5pc3RyYXRvcjphZG1pbmlzdHJhdG9y" }
+  out:
+    observability:
+      alerts:
+        url: http://grafana:3000/api/alertmanager/grafana
+        # administrator:administrator
+        headers: { Authorization: "Basic YWRtaW5pc3RyYXRvcjphZG1pbmlzdHJhdG9y" }
