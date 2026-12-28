@@ -11,7 +11,7 @@ layers:
   - { name: keeps, title: { en: Keeps, es: Guarda }, services: ["*"] }
 layout:
   grid:
-    sends: { x: 0, "y": 0, w: 3, direction: vertical }
-    takes: { x: 3, "y": 0, w: 3, direction: vertical }
-    keeps: { x: 6, "y": 0, w: 3, direction: vertical }
-    shows: { x: 9, "y": 0, w: 3, direction: vertical }
+    keeps: { direction: horizontal, h: 3, w: 12, x: 0, "y": 4 }
+    sends: { direction: vertical, w: 3, x: 0, "y": 0 }
+    shows: { direction: horizontal, w: 12, x: 0, "y": 7 }
+    takes: { direction: vertical, w: 3, x: 4, "y": 1 }

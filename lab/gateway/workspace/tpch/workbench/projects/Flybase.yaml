@@ -1,0 +1,14 @@
+name: Flybase
+id: 3d73442f-979f-43a4-849c-e58ee66a14e5
+createdAt: 2026-12-27T16:07:32.233Z
+updatedAt: 2026-12-27T16:07:32.233Z
+content:
+  - type: diagram
+    name: Authors
+    id: 5ee05435-045c-40ac-a16b-3abb059ae3c2
+    entities:
+      - FlybaseAuthors
+    compact: false
+    relationNames: false
+    createdAt: 2026-12-27T16:08:04.576Z
+    updatedAt: 2026-12-27T16:08:04.576Z

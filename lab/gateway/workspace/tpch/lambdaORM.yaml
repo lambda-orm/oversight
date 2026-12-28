@@ -111,6 +111,119 @@ domain:
         - { name: order, from: orderKey, entity: Orders, to: orderKey, target: lineItems }
         - { name: part, from: partKey, entity: Parts, to: partKey, target: lineItems }
         - { name: supplier, from: suppKey, entity: Suppliers, to: suppKey, target: lineItems }
+  enums:
+    - name: TreatmentTreatmentType
+      values:
+        - name: fertilizer
+          value: fertilizer
+        - name: herbicide
+          value: herbicide
+        - name: insecticide
+          value: insecticide
+        - name: fungicide
+          value: fungicide
+        - name: irrigation
+          value: irrigation
+        - name: other
+          value: other
+    - name: LotStatus
+      values:
+        - name: harvested
+          value: harvested
+        - name: stored
+          value: stored
+        - name: processed
+          value: processed
+        - name: shipped
+          value: shipped
+        - name: recalled
+          value: recalled
+        - name: consumed
+          value: consumed
+    - name: LotLineageProcessType
+      values:
+        - name: split
+          value: split
+        - name: merge
+          value: merge
+        - name: wash
+          value: wash
+        - name: pack
+          value: pack
+        - name: process
+          value: process
+    - name: QualityTestTestType
+      values:
+        - name: residues
+          value: residues
+        - name: microbiology
+          value: microbiology
+        - name: moisture
+          value: moisture
+        - name: grade
+          value: grade
+        - name: weight
+          value: weight
+        - name: metals
+          value: metals
+    - name: QualityTestResult
+      values:
+        - name: passed
+          value: passed
+        - name: failed
+          value: failed
+        - name: pending
+          value: pending
+    - name: ShipmentStatus
+      values:
+        - name: planned
+          value: planned
+        - name: in_transit
+          value: in_transit
+        - name: delivered
+          value: delivered
+        - name: rejected
+          value: rejected
+    - name: CertificateCertificateType
+      values:
+        - name: organic
+          value: organic
+        - name: global_gap
+          value: global_gap
+        - name: fair_trade
+          value: fair_trade
+        - name: haccp
+          value: haccp
+        - name: halal
+          value: halal
+        - name: kosher
+          value: kosher
+        - name: phytosanitary
+          value: phytosanitary
+    - name: CertificateStatus
+      values:
+        - name: active
+          value: active
+        - name: expired
+          value: expired
+        - name: suspended
+          value: suspended
+    - name: RecallSeverity
+      values:
+        - name: low
+          value: low
+        - name: medium
+          value: medium
+        - name: high
+          value: high
+    - name: RecallStatus
+      values:
+        - name: open
+          value: open
+        - name: notified
+          value: notified
+        - name: closed
+          value: closed
 infrastructure:
   views:
     - name: default
@@ -330,3 +443,5 @@ infrastructure:
     - name: default
       sources:
         - { name: tpch }
+application:
+  projects: []
