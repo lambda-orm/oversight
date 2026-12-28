@@ -54,9 +54,20 @@ transports:
   management: { port: 9292 }
   webSocket: { port: 9293 }
   mcpHttp: { port: 9294 }
-# where the backups go: a source chooses a storage and one of its paths
+# where the backups and the files of the queries go: what uses them chooses a storage and one of its paths
 storages:
-  - { name: disk, description: The folder gateway/backups of the lab, type: file, path: /backups, paths: [{ name: daily, path: daily }, { name: monthly, path: monthly }] }
+  - name: disk
+    description: The folder gateway/backups of the lab
+    type: file
+    path: /backups
+    compression: zstd
+    paths:
+      - { name: daily, path: daily }
+      # only encrypted and signed. The keys that open them, in gateway/keys, aren't of the gateway
+      - name: monthly
+        path: monthly
+        encryption: { recipients: $LAB_BACKUP_RECIPIENTS, signingKey: $LAB_BACKUP_SIGNING_KEY, required: true }
+      - { name: queries, path: queries, compression: gzip }
 # the configuration in git: Pull and Push, in Settings of the IDE. The token is of the person, in .env
 repository:
   url: https://github.com/lambda-orm/data-gateway-lab-tpch-config
