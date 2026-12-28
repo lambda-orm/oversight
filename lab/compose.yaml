@@ -31,21 +31,24 @@ services:
   # ── the gateway ───────────────────────────────────────────────────────────────────────────────────────────────────
   data-gateway:
     <<: *restart
-    image: flaviorita/data-gateway:9.45.0
+    image: flaviorita/data-gateway:9.46.0
     # the owner of the folder of the lab: what the IDE saves is written in gateway/workspace
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     environment:
-      CNN_TPCH: '{"host":"postgres","port":5432,"user":"administrator","password":"administrator","database":"tpch","max":20}'
+      # backup: where the backups of the source go, gateway/backups in this folder
+      CNN_TPCH: '{"host":"postgres","port":5432,"user":"administrator","password":"administrator","database":"tpch","max":20,"backup":{"type":"file","path":"/backups"}}'
       # the part of the requests with a trace, from 0 to 1: ./traces writes it
       OTEL_TRACES_SAMPLER: traceidratio
       OTEL_TRACES_SAMPLER_ARG: "${TRACES_RATIO:-1}"
     volumes:
       - ./gateway/data-gateway.config.yaml:/config/data-gateway.config.yaml:ro
       - ./gateway/workspace:/workspace
+      - ./gateway/backups:/backups
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-28091}:9291"
       - "127.0.0.1:${MANAGEMENT_PORT:-28092}:9292"
       - "127.0.0.1:${WEBSOCKET_PORT:-28093}:9293"
+      - "127.0.0.1:${GATEWAY_MCP_PORT:-28102}:9294"
     depends_on: { tpch: { condition: service_completed_successfully } }
     healthcheck:
       # the image has no curl: bash asks for /health, that answers 200 when the schema is ready
@@ -54,7 +57,7 @@ services:
       retries: 30
   data-gateway-ide:
     <<: *restart
-    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.45.0", CONNECTION: data-gateway-ide.js } }
+    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.46.0", CONNECTION: data-gateway-ide.js } }
     environment:
       DATA_GATEWAY_IDE_TARGETS: "http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293"
       # its requests to the gateway, in the same traces, and the same part of them
