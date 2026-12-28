@@ -45,9 +45,10 @@ case $stack in
   sentry) files=stacks/no-explore.yaml waits+=(glitchtip) ;;
 esac
 files=compose.yaml:$files:stacks/$stack/compose.yaml
-# the ports the person changed stay, and what ./traces wrote
-kept=$(grep -E '^([A-Z_]+_PORT|TRACES_RATIO)=' .env 2> /dev/null || true)
+# the ports the person changed stay, their token of git and what ./traces wrote
+kept=$(grep -E '^([A-Z_]+_PORT|TRACES_RATIO|LAB_GIT_TOKEN)=' .env 2> /dev/null || true)
 # what depends on the machine, for this start and for any `docker compose` by hand
+touch .env && chmod 600 .env # it may have a token
 cat > .env <<ENV
 LAB_STACK=$stack
 COMPOSE_FILE=$files

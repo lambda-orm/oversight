@@ -11,4 +11,60 @@ projects:
     file: projects/4 Views and roles.yaml
   - name: 5 Performance
     file: projects/5 Performance.yaml
-content: []
+  - name: Flybase
+    file: projects/Flybase.yaml
+content:
+  - type: query
+    name: BigData
+    id: 8249be8a-cd57-432d-bb4c-194cbe97ec72
+    mode: query
+    query: |-
+      Orders
+      	.include(p => [p.customer, p.lineItems.include(q => q.part)])
+    options: |-
+      {
+        "trace": true
+      }
+    wizard:
+      root: Orders
+      tables:
+        - entity: Customers
+          from: Orders
+          relation: customer
+        - entity: LineItems
+          from: Orders
+          relation: lineItems
+        - entity: Parts
+          from: LineItems
+          relation: part
+      entities: {}
+      page:
+        number: ""
+        size: ""
+    createdAt: 2026-12-25T20:26:48.247Z
+    updatedAt: 2026-12-26T16:51:07.609Z
+  - type: performanceTest
+    name: Test
+    id: 3a2f2dec-ca21-4811-b1cd-0522a22adcae
+    definition: |
+      steps:
+        - saved: 3 Reporting/Orders by year
+        - name: Group
+          mode: parallel
+          steps:
+            - name: Group
+              mode: parallel
+              steps:
+                - saved: 2 Purchasing/Suppliers of a part
+                  times: 100
+                - saved: 1 Sales/Customer 360
+                  times: 20
+            - name: Group
+              mode: sequence
+              steps:
+                - saved: 3 Reporting/TPC-H Q6, forecast of revenue
+                  duration: 20s
+                - saved: 4 Views and roles/My orders, as a customer
+                  times: 1000
+    createdAt: 2026-12-25T21:54:08.525Z
+    updatedAt: 2026-12-26T16:51:03.947Z

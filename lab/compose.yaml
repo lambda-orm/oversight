@@ -31,17 +31,20 @@ services:
   # ── the gateway ───────────────────────────────────────────────────────────────────────────────────────────────────
   data-gateway:
     <<: *restart
-    image: flaviorita/data-gateway:9.46.0
-    # the owner of the folder of the lab: what the IDE saves is written in gateway/workspace
+    image: flaviorita/data-gateway:9.47.0
+    # the owner of the folder of the lab: what the IDE saves is written in gateway/
     user: "${LAB_UID:-1000}:${LAB_GID:-1000}"
     environment:
-      # backup: where the backups of the source go, gateway/backups in this folder
-      CNN_TPCH: '{"host":"postgres","port":5432,"user":"administrator","password":"administrator","database":"tpch","max":20,"backup":{"type":"file","path":"/backups"}}'
+      # of whoever wants to keep the configuration in git: without a value here, the one of .env, if there is one
+      LAB_GIT_TOKEN:
       # the part of the requests with a trace, from 0 to 1: ./traces writes it
       OTEL_TRACES_SAMPLER: traceidratio
       OTEL_TRACES_SAMPLER_ARG: "${TRACES_RATIO:-1}"
     volumes:
-      - ./gateway/data-gateway.config.yaml:/config/data-gateway.config.yaml:ro
+      # what is changed in Settings and Storages of the IDE is written in it
+      - ./gateway/data-gateway.config.yaml:/config/data-gateway.config.yaml
+      # a file for each variable: when one changes, the schemas that use it are loaded again, without restarting
+      - ./gateway/secrets:/run/secrets:ro
       - ./gateway/workspace:/workspace
       - ./gateway/backups:/backups
     ports:
@@ -57,7 +60,7 @@ services:
       retries: 30
   data-gateway-ide:
     <<: *restart
-    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.46.0", CONNECTION: data-gateway-ide.js } }
+    build: { context: ./tools/ide, args: { IMAGE: "flaviorita/data-gateway-ide:1.47.0", CONNECTION: data-gateway-ide.js } }
     environment:
       DATA_GATEWAY_IDE_TARGETS: "http://data-gateway:9291,http://data-gateway:9292,http://data-gateway:9293"
       # its requests to the gateway, in the same traces, and the same part of them
