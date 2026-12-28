@@ -1,9 +1,10 @@
 # The alerts that fire in Netdata (§7.6). Next to any stack. `container` is what it calls the container of a service. GPL-3.0: oversight only calls its API.
 infrastructure:
-  observability:
-    alerts:
-      adapter: netdata
-      url: ${netdataUrl:http://netdata:19999}
-      headers: { Authorization: "${netdataAuthorization:}" }
-      container: "${netdataBefore:}{service.name}${netdataAfter:}"
-      timeout: 10s
+  out:
+    observability:
+      alerts:
+        adapter: netdata
+        url: ${netdataUrl:http://netdata:19999}
+        headers: { Authorization: "${netdataAuthorization:}" }
+        container: "${netdataBefore:}{service.name}${netdataAfter:}"
+        timeout: 10s

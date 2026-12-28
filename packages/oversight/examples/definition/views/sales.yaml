@@ -6,6 +6,13 @@ services: [web, { tag: sales }]
 layers:
   - { name: people, title: { en: What people see, es: Lo que ve la gente }, services: [web] }
   - { name: orders, title: { en: Orders, es: Pedidos }, services: [{ tag: sales }] }
+# who looks at it, and what each one sees of each service: logs, metrics, traces, alerts, resources (what it uses now); without `see`, everything
+roles:
+  - { name: seller, title: { en: Sellers, es: Vendedores }, see: [], services: [web] }
+  - name: support
+    title: { en: Support, es: Soporte }
+    see: [logs, metrics]
+    services: ["*", { name: database, see: [metrics, resources] }]
 # how it is drawn: the UI writes it here when the diagram is saved, and touches nothing else
 layout:
   grid:

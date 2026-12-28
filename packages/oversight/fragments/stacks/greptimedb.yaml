@@ -3,26 +3,27 @@
 # The network of the containers isn't read: its PromQL can't add up the rates of several metrics as it is asked for. Apache-2.0.
 include: [mappings/otel.yaml]
 infrastructure:
-  observability:
-    logs:
-      adapter: greptimedb
-      url: ${greptimedbUrl:http://greptimedb:4000}
-      headers: { Authorization: "${greptimedbAuthorization:}" }
-      table: opentelemetry_logs
-      timeout: 10s
-      maxLines: 5000
-      fields: { severity: severity_text, trace.id: trace_id }
-    metrics:
-      adapter: prometheus
-      url: ${greptimedbUrl:http://greptimedb:4000}/v1/prometheus
-      headers: { Authorization: "${greptimedbAuthorization:}" }
-      timeout: 5s
-      fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
-      mapping: otel
-    traces:
-      adapter: jaeger
-      url: ${greptimedbUrl:http://greptimedb:4000}/v1/jaeger
-      headers: { Authorization: "${greptimedbAuthorization:}" }
-      timeout: 10s
-  mappings:
-    - { name: otel, presets: { containerNetwork: null } }
+  out:
+    observability:
+      logs:
+        adapter: greptimedb
+        url: ${greptimedbUrl:http://greptimedb:4000}
+        headers: { Authorization: "${greptimedbAuthorization:}" }
+        table: opentelemetry_logs
+        timeout: 10s
+        maxLines: 5000
+        fields: { severity: severity_text, trace.id: trace_id }
+      metrics:
+        adapter: prometheus
+        url: ${greptimedbUrl:http://greptimedb:4000}/v1/prometheus
+        headers: { Authorization: "${greptimedbAuthorization:}" }
+        timeout: 5s
+        fields: { service.name: service_name, service.namespace: service_namespace, deployment.environment.name: deployment_environment_name, host.name: host_name }
+        mapping: otel
+      traces:
+        adapter: jaeger
+        url: ${greptimedbUrl:http://greptimedb:4000}/v1/jaeger
+        headers: { Authorization: "${greptimedbAuthorization:}" }
+        timeout: 10s
+    mappings:
+      - { name: otel, presets: { containerNetwork: null } }

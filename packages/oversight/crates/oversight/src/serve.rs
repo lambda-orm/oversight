@@ -341,7 +341,10 @@ fn route(
         ["v1", "definition"] if get => views.definition(&caller).and_then(|d| to_json(&d)),
         ["v1", "hosts"] if get => Ok(hosts(oversight, &caller)),
         ["v1", "stats"] if get => stats(oversight, views, look, &caller),
-        ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| to_json(&s)),
+        ["v1", "services", id] if get => oversight.service(id, &caller).and_then(|s| match look {
+            Some(look) => to_json(&views.service(look, s, &caller)?),
+            None => to_json(&s),
+        }),
         ["v1", "services", id, "stats"] if get => oversight
             .stats(id, &caller)
             .map(|s| json!({ "instances": s })),

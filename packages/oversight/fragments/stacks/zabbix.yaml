@@ -1,14 +1,15 @@
 # Zabbix (§7.3): the metrics of the hosts, by the items of its templates for the agent, and the alerts. It has no metrics by service, logs nor traces.
 # The credential is `Bearer <token of its API>`. AGPL-3.0: oversight only calls its API.
 infrastructure:
-  observability:
-    metrics:
-      adapter: zabbix
-      url: ${zabbixUrl:http://zabbix-web:8080}
-      headers: { Authorization: "${zabbixAuthorization:}" }
-      timeout: 10s
-    alerts:
-      adapter: zabbix
-      url: ${zabbixUrl:http://zabbix-web:8080}
-      headers: { Authorization: "${zabbixAuthorization:}" }
-      timeout: 10s
+  out:
+    observability:
+      metrics:
+        adapter: zabbix
+        url: ${zabbixUrl:http://zabbix-web:8080}
+        headers: { Authorization: "${zabbixAuthorization:}" }
+        timeout: 10s
+      alerts:
+        adapter: zabbix
+        url: ${zabbixUrl:http://zabbix-web:8080}
+        headers: { Authorization: "${zabbixAuthorization:}" }
+        timeout: 10s

@@ -1,16 +1,17 @@
 # Netdata (§7.3): the metrics of the hosts and of their containers, and the alerts. It has no logs nor traces of a service. For the network of the containers
 # it has to see the host's (`network_mode: host`), and for their names, the socket of docker. GPL-3.0: oversight only calls its API.
 infrastructure:
-  observability:
-    metrics:
-      adapter: netdata
-      url: ${netdataUrl:http://netdata:19999}
-      headers: { Authorization: "${netdataAuthorization:}" }
-      container: "${netdataBefore:}{service.name}${netdataAfter:}"
-      timeout: 10s
-    alerts:
-      adapter: netdata
-      url: ${netdataUrl:http://netdata:19999}
-      headers: { Authorization: "${netdataAuthorization:}" }
-      container: "${netdataBefore:}{service.name}${netdataAfter:}"
-      timeout: 10s
+  out:
+    observability:
+      metrics:
+        adapter: netdata
+        url: ${netdataUrl:http://netdata:19999}
+        headers: { Authorization: "${netdataAuthorization:}" }
+        container: "${netdataBefore:}{service.name}${netdataAfter:}"
+        timeout: 10s
+      alerts:
+        adapter: netdata
+        url: ${netdataUrl:http://netdata:19999}
+        headers: { Authorization: "${netdataAuthorization:}" }
+        container: "${netdataBefore:}{service.name}${netdataAfter:}"
+        timeout: 10s

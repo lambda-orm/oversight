@@ -3,7 +3,7 @@
 // drawn by the elements of @lambdaorm/oversight-ui. Over all of it, the bar (<ov-toolbar>): the menu of the application, the
 // tree, the + of the connections and what the tab shown offers.
 import '@lambdaorm/oversight-ui'
-import { COLORS, createClient, createOpsClient, type OvToolbar } from '@lambdaorm/oversight-ui'
+import { COLORS, createClient, createOpsClient, lookOf, type OvToolbar } from '@lambdaorm/oversight-ui'
 import { html, nothing, render, type TemplateResult } from 'lit'
 import { repeat } from 'lit/directives/repeat.js'
 import './app.css'
@@ -118,7 +118,7 @@ const make = (target: Target): HTMLElement => {
 		case 'services':
 			return Object.assign(document.createElement('ov-services'), common, { flat: true, tabs: ['services', 'diagram', 'current', 'history', 'traces', 'alerts'] })
 		case 'view':
-			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history', 'traces', 'alerts'], tab: 'diagram', view: target.id, pinned: true })
+			return Object.assign(document.createElement('ov-services'), common, { tabs: ['diagram', 'services', 'current', 'history', 'traces', 'alerts'], tab: 'diagram', view: lookOf(target.id).view, viewRole: lookOf(target.id).role, pinned: true, pinnedRole: !!lookOf(target.id).role })
 		case 'service': {
 			const node = Object.assign(document.createElement('ov-node'), common, { serviceId: target.id,
 				entries: (s: ServiceStatus) => entriesOf(s).map(e => ({ name: e.name, protocol: PROTOCOL[e.protocol], url: e.url })) })

@@ -37,7 +37,10 @@ test('what a view shows, and the views there are', async () => {
 	await c.status()
 	await c.topology(undefined, 'a b')
 	await c.allStats(undefined, 'team')
-	assert.deepEqual(calls.map(x => x.url), ['/o/v1/views', '/o/v1/status?view=team', '/o/v1/status', '/o/v1/topology?view=a%20b', '/o/v1/stats?view=team'])
+	await c.service('cloud/api', undefined, 'team/seller')
+	await c.service('cloud/api')
+	assert.deepEqual(calls.map(x => x.url), ['/o/v1/views', '/o/v1/status?view=team', '/o/v1/status', '/o/v1/topology?view=a%20b', '/o/v1/stats?view=team',
+		'/o/v1/services/cloud%2Fapi?view=team&role=seller', '/o/v1/services/cloud%2Fapi'])
 	// an oversight without views
 	fake(() => json({ error: 'not found' }, 404))
 	assert.deepEqual(await createClient('/o').views(), [])
@@ -91,5 +94,8 @@ test('a view as one of its roles sees it', async () => {
 	await c.status(undefined, 'team/seller')
 	await c.topology(undefined, 'team/seller')
 	await c.allStats(undefined, 'team')
-	assert.deepEqual(calls.map(x => x.url), ['/o/v1/status?view=team&role=seller', '/o/v1/topology?view=team&role=seller', '/o/v1/stats?view=team'])
+	await c.service('cloud/api', undefined, 'team/seller')
+	await c.service('cloud/api')
+	assert.deepEqual(calls.map(x => x.url), ['/o/v1/status?view=team&role=seller', '/o/v1/topology?view=team&role=seller', '/o/v1/stats?view=team',
+		'/o/v1/services/cloud%2Fapi?view=team&role=seller', '/o/v1/services/cloud%2Fapi'])
 })

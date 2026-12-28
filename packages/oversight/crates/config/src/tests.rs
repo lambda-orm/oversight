@@ -277,3 +277,100 @@ fn the_roles_of_a_credential_are_of_the_views() {
     assert!(warned(&rules("grant: [read], ").unwrap()));
     assert!(!warned(&rules("").unwrap()));
 }
+
+#[test]
+fn the_infrastructure_by_its_sides_is_the_one_of_before() {
+    let of = |rest: &str| {
+        let text = format!(
+            "version: 1\ninstance: {{ name: t, site: main }}\ndomain: {{ services: [web, db] }}\n{rest}\n"
+        );
+        load_text(&[("s.yaml", &text)])
+    };
+    let views = "views: [{ name: shop, services: [web] }]";
+    let out =
+        "sources: [{ name: here, adapter: fake }], networks: [{ name: back, services: [db] }]";
+    let before = of(&format!("infrastructure: {{ {views}, {out} }}")).unwrap();
+    let now = of(&format!(
+        "application: {{}}\ninfrastructure: {{ in: {{ {views} }}, out: {{ {out} }} }}"
+    ))
+    .unwrap();
+    assert_eq!(now.scenario.views, before.scenario.views);
+    assert_eq!(now.merged, before.merged);
+    // a problem is told where it is written
+    let wrong = "in: { views: [{ name: shop, services: [nobody] }] }";
+    let told = |rest: &str| of(rest).unwrap().warnings;
+    let at = |rest: &str, path: &str| told(rest).iter().any(|w| w.path == path);
+    assert!(at(
+        &format!("infrastructure: {{ {wrong} }}"),
+        "infrastructure.in.views.shop"
+    ));
+    assert!(at(
+        "infrastructure: { views: [{ name: shop, services: [nobody] }] }",
+        "infrastructure.views.shop"
+    ));
+    for (rest, said) in [
+        ("application: { queries: [] }", "nothing goes in it yet"),
+        (
+            "infrastructure: { in: { sources: [] } }",
+            "unknown key (views)",
+        ),
+        (
+            "infrastructure: { out: { views: [] } }",
+            "unknown key (sources,",
+        ),
+        ("infrastructure: { in: [] }", "a map"),
+        ("infrastructure: { nope: {} }", "unknown key (in, out)"),
+        (
+            "infrastructure: { sources: [], out: { sources: [] } }",
+            "is there too",
+        ),
+    ] {
+        let e = errors(of(rest));
+        assert!(e.iter().any(|m| m.contains(said)), "{rest}: {e:?}");
+    }
+}
+
+#[test]
+fn a_role_says_what_it_sees_of_each_service() {
+    use oversight_domain::Aspect::{Alerts, Logs, Metrics};
+    let of = |role: &str| {
+        let text = format!(
+            "version: 1\ninstance: {{ name: t, site: main }}\ndomain: {{ services: {{ web: {{ group: apps }}, api: {{ group: apps }}, db: {{}} }} }}\n\
+             infrastructure: {{ in: {{ views: [{{ name: shop, roles: [{{ name: dev, {role} }}] }}] }} }}\n"
+        );
+        load_text(&[("s.yaml", &text)]).unwrap()
+    };
+    let seen = |role: &str| {
+        let scenario = of(role).scenario;
+        let view = &scenario.views[0].view;
+        let ids = view.seen_by(&view.roles[0], &scenario.catalog);
+        let told = ids.into_iter().map(|(id, a)| (id.name, a));
+        told.collect::<BTreeMap<_, _>>()
+    };
+    let all = oversight_domain::Aspect::all();
+    // without `see`, everything of each one
+    assert_eq!(
+        seen("services: [web]"),
+        [("web".into(), all.clone())].into()
+    );
+    // the role's, and the last one that says something of a service
+    let some = seen(
+        "see: [logs], services: [{ group: apps }, { name: api, see: [metrics, alerts] }, { name: db, see: [] }]",
+    );
+    assert_eq!(some["web"], [Logs].into());
+    assert_eq!(some["api"], [Metrics, Alerts].into());
+    assert!(some["db"].is_empty());
+    // of all that the view shows
+    assert_eq!(seen("see: [logs]").len(), 3);
+    for wrong in [
+        "see: [smoke]",
+        "see: logs",
+        "services: [{ name: web, see: [smoke] }]",
+        "services: [{ name: web, exclude: true, see: [logs] }]",
+        "services: [{ see: [logs] }]",
+    ] {
+        let loaded = of(wrong);
+        assert!(loaded.scenario.views.is_empty(), "{wrong}");
+        assert!(!loaded.warnings.is_empty());
+    }
+}

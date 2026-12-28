@@ -2,27 +2,28 @@
 # the one of a service account that can view. MIT, but for its `ee` folders (a separate program; §7.5).
 include: [mappings/signoz.yaml]
 infrastructure:
-  observability:
-    logs:
-      adapter: signoz
-      url: ${signozUrl:http://signoz:8080}
-      headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
-      timeout: 10s
-    metrics:
-      adapter: prometheus
-      url: ${signozUrl:http://signoz:8080}/prometheus
-      headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
-      timeout: 10s
-      fields: { service.name: service.name, service.namespace: service.namespace, deployment.environment.name: deployment.environment.name, host.name: host.name }
-      mapping: signoz
-    traces:
-      adapter: signoz
-      url: ${signozUrl:http://signoz:8080}
-      headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
-      timeout: 15s
-    alerts:
-      adapter: signoz
-      url: ${signozUrl:http://signoz:8080}
-      headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
-      timeout: 5s
-    ui: { adapter: signoz-ui, url: "${signozUiUrl:${signozUrl:http://signoz:8080}}" }
+  out:
+    observability:
+      logs:
+        adapter: signoz
+        url: ${signozUrl:http://signoz:8080}
+        headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
+        timeout: 10s
+      metrics:
+        adapter: prometheus
+        url: ${signozUrl:http://signoz:8080}/prometheus
+        headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
+        timeout: 10s
+        fields: { service.name: service.name, service.namespace: service.namespace, deployment.environment.name: deployment.environment.name, host.name: host.name }
+        mapping: signoz
+      traces:
+        adapter: signoz
+        url: ${signozUrl:http://signoz:8080}
+        headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
+        timeout: 15s
+      alerts:
+        adapter: signoz
+        url: ${signozUrl:http://signoz:8080}
+        headers: { SIGNOZ-API-KEY: "${signozApiKey:}" }
+        timeout: 5s
+      ui: { adapter: signoz-ui, url: "${signozUiUrl:${signozUrl:http://signoz:8080}}" }

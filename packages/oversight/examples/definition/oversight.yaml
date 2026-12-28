@@ -1,6 +1,7 @@
-# A whole definition in the form of docs/OVERSIGHT.md §4.9: the domain (every service and how they relate) and the
-# infrastructure (the sources where they run, the stages, where their logs, metrics and traces are, and the views, each in its file with its layers). To try it without
-# containers: oversight serve --config oversight.yaml
+# A whole definition in the form of docs/OVERSIGHT.md §4.9: the domain (every service and how they relate), the application
+# (nothing yet) and the infrastructure: in, who looks (the views, each in its file with its layers and its roles), and out, what oversight reaches
+# (the sources where the services run, the stages, and where their logs, metrics and traces are). To try it without containers:
+# oversight serve --config oversight.yaml
 version: 1
 instance: { name: shop, site: main, fragmentPath: [../../fragments] }
 
@@ -37,35 +38,39 @@ domain:
     - { name: victoriatraces, criticality: N3, group: telemetry }
   order: { start: [data, telemetry, back, front] }
 
+application: {}
+
 infrastructure:
-  # where the services run: docker, kubernetes or host (`fake` keeps them in memory, to try this without containers). One without
-  # a mapping has the services it is found with
-  sources:
-    - { name: local, title: { en: This machine, es: Esta máquina }, adapter: fake }
-    - { name: cluster, title: { en: The cluster, es: El cluster }, adapter: fake, mapping: cluster }
-    - { name: node1, title: { en: The database's machine, es: La máquina de la base }, adapter: fake, mapping: { services: { database: postgresql } } }
-  # the environments: each one with some of the sources
-  stages:
-    - { name: default, title: { en: Development, es: Desarrollo }, sources: [local] }
-    - { name: production, title: { en: Production, es: Producción }, sources: [cluster, node1] }
-  # how a source calls the services it has (service: its name there), and what the metrics are called in the store: how that is
-  # written is in fragments/mappings/otel.yaml
-  mappings:
-    - { name: cluster, services: { web: shop-web, orders: shop-orders, catalog: shop-catalog } }
-    - name: otel
-      entities:
-        Up: { metric: up, properties: { value: value } }
-        HttpRequests: { metric: http_server_request_duration_seconds, properties: { status: http_response_status_code, perSecond: "_count:rate" } }
-      presets:
-        up: 'Up.filter(p => {{matchers}}).map(p => { time: p.time, value: p.value, labels: p.labels })'
-        httpRate: 'HttpRequests.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.perSecond) })'
-  # where what the services tell is read from
-  observability:
-    logs: { adapter: victorialogs, url: "${VICTORIALOGS_URL:http://victorialogs:9428}" }
-    metrics: { adapter: victoriametrics, url: "${VICTORIAMETRICS_URL:http://victoriametrics:8428}", mapping: otel }
-    traces: { adapter: victoriatraces, url: "${VICTORIATRACES_URL:http://victoriatraces:10428}" }
-    # where the links to the dashboards go
-    ui: { adapter: vmui, url: "${VMUI_URL:http://victoriametrics:8428/vmui}" }
-  views:
-    - { name: default, file: views/default.yaml }
-    - { name: sales, file: views/sales.yaml }
+  in:
+    views:
+      - { name: default, file: views/default.yaml }
+      - { name: sales, file: views/sales.yaml }
+  out:
+    # where the services run: docker, kubernetes or host (`fake` keeps them in memory, to try this without containers). One without
+    # a mapping has the services it is found with
+    sources:
+      - { name: local, title: { en: This machine, es: Esta máquina }, adapter: fake }
+      - { name: cluster, title: { en: The cluster, es: El cluster }, adapter: fake, mapping: cluster }
+      - { name: node1, title: { en: The database's machine, es: La máquina de la base }, adapter: fake, mapping: { services: { database: postgresql } } }
+    # the environments: each one with some of the sources
+    stages:
+      - { name: default, title: { en: Development, es: Desarrollo }, sources: [local] }
+      - { name: production, title: { en: Production, es: Producción }, sources: [cluster, node1] }
+    # how a source calls the services it has (service: its name there), and what the metrics are called in the store: how that is
+    # written is in fragments/mappings/otel.yaml
+    mappings:
+      - { name: cluster, services: { web: shop-web, orders: shop-orders, catalog: shop-catalog } }
+      - name: otel
+        entities:
+          Up: { metric: up, properties: { value: value } }
+          HttpRequests: { metric: http_server_request_duration_seconds, properties: { status: http_response_status_code, perSecond: "_count:rate" } }
+        presets:
+          up: 'Up.filter(p => {{matchers}}).map(p => { time: p.time, value: p.value, labels: p.labels })'
+          httpRate: 'HttpRequests.filter(p => {{matchers}}).map(p => { time: p.time, value: sum(p.perSecond) })'
+    # where what the services tell is read from
+    observability:
+      logs: { adapter: victorialogs, url: "${VICTORIALOGS_URL:http://victorialogs:9428}" }
+      metrics: { adapter: victoriametrics, url: "${VICTORIAMETRICS_URL:http://victoriametrics:8428}", mapping: otel }
+      traces: { adapter: victoriatraces, url: "${VICTORIATRACES_URL:http://victoriatraces:10428}" }
+      # where the links to the dashboards go
+      ui: { adapter: vmui, url: "${VMUI_URL:http://victoriametrics:8428/vmui}" }

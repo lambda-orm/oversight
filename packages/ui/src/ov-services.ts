@@ -49,6 +49,7 @@ export class OvServices extends LitElement {
 		toolbar: { attribute: false },
 		flat: { type: Boolean },
 		pinned: { type: Boolean },
+		pinnedRole: { type: Boolean, attribute: 'pinned-role' },
 		tabs: { attribute: false },
 		selected: { state: true },
 		views: { state: true },
@@ -75,6 +76,8 @@ export class OvServices extends LitElement {
 	flat = false
 	/** Its view is the one given: no other is offered */
 	pinned = false
+	/** So is its role */
+	pinnedRole = false
 	/** The tabs there are, the first one shown if `tab` isn't one of them */
 	tabs: Tab[] = TABS
 	selected?: string
@@ -160,7 +163,7 @@ export class OvServices extends LitElement {
 	private pickers () {
 		const view = this.shown
 		const views = !this.pinned && (this.views?.length ?? 0) > 1 ? this.views! : []
-		const roles = view?.roles ?? []
+		const roles = this.pinnedRole ? [] : view?.roles ?? []
 		if (!views.length && !roles.length) return nothing
 		return html`<span class="look">
 			${views.length ? html`<label>${t(this.lang, 'view')}<select title=${textOf(view?.description, this.lang)} @change=${this.see}>
@@ -273,7 +276,7 @@ export class OvServices extends LitElement {
 				<div>${this.views ? this.list() : nothing}</div>
 				${open ? html`<div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t(this.lang, 'resizePanel')} title=${t(this.lang, 'resizePanel')}
 					aria-valuenow=${this.detail} aria-valuemin=${DETAIL_MIN} @pointerdown=${this.resize} @dblclick=${() => this.setDetail(DETAIL)} @keydown=${this.resizeKey}></div>
-				<div class="detail"><ov-node closable .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}
+				<div class="detail"><ov-node closable .look=${this.look} .api=${this.api} .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken}
 					.serviceId=${this.selected} @ov-close=${() => { this.selected = undefined }} @ov-select=${(e: CustomEvent<{ id: string }>) => this.pick(e.detail.id)}
 					@ov-action=${() => this.renderRoot.querySelector('ov-status')?.load()}></ov-node></div>` : nothing}
 			</div>`

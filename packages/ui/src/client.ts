@@ -63,7 +63,8 @@ export const createClient = (api: string, getToken?: TokenSource) => {
 	return {
 		/** Of everything, or only what a view shows (by its layers); `view/role`, only what that role of it sees (oversight 0.10.0) */
 		status: (signal?: AbortSignal, view?: string) => call<Status>('GET', `/v1/status${query(lookOf(view))}`, signal),
-		service: (id: string, signal?: AbortSignal) => call<ServiceStatus>('GET', `/v1/services/${segment(id)}`, signal),
+		/** `view/role`: what that role sees of it, in `sees` (oversight 0.11.0) */
+		service: (id: string, signal?: AbortSignal, view?: string) => call<ServiceStatus>('GET', `/v1/services/${segment(id)}${query(lookOf(view))}`, signal),
 		logs: (id: string, tail = 200, signal?: AbortSignal) =>
 			call<{ lines: LogLine[] }>('GET', `/v1/services/${segment(id)}/logs?tail=${tail}`, signal).then(r => r.lines),
 		act: (id: string, action: Action) => call<{ ok: boolean }>('POST', `/v1/services/${segment(id)}/${action}`),

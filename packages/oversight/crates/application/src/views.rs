@@ -4,19 +4,19 @@
 //!
 //! A view is a way of seeing. Its **roles** say which of its services each one sees: whoever may read everything looks as one of
 //! them (`Look`), and a credential that has some sees only that, in every request (`Views::limit`).
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use oversight_config::{Definition, ViewSource, parse_view, parse_yaml, read_view};
-use oversight_domain::{Catalog, Text, View};
+use oversight_domain::{Aspect, Aspects, Catalog, Text, View};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::layouts::{LayoutStore, emit_layout};
 use crate::oversight::{AllStats, Topology, TopologyLayer};
-use crate::status::{Caller, Seen, Status};
+use crate::status::{Caller, Seen, ServiceStatus, Status};
 
 /// The view shown at first. There is always one: if the scenario doesn't declare it, it is everything by its layers.
 pub const DEFAULT: &str = "default";
@@ -71,6 +71,8 @@ struct Shown {
     /// Only what a role sees of it.
     part: bool,
     nodes: BTreeMap<String, Option<String>>,
+    /// What the role it is looked at as sees of each one.
+    role: Option<BTreeMap<String, Aspects>>,
     view: View,
 }
 
@@ -131,18 +133,21 @@ impl Views {
             let unknown = || AppError::Forbidden(format!("no view has the role `{name}`"));
             let (view, role) = oversight_config::role_name(name).ok_or_else(unknown)?;
             let ids = self.ids(view, role).map_err(|_| unknown())?;
-            seen.views.entry(view.to_owned()).or_default().extend(ids);
+            let all = seen.views.entry(view.to_owned()).or_default();
+            for (id, aspects) in ids {
+                all.entry(id).or_default().extend(aspects);
+            }
         }
         Ok(caller.limited(seen))
     }
 
-    /// What a role of a view sees.
-    fn ids(&self, view: &str, role: &str) -> AppResult<BTreeSet<String>> {
+    /// What a role of a view sees, and what of each.
+    fn ids(&self, view: &str, role: &str) -> AppResult<BTreeMap<String, Aspects>> {
         let read = self.read(view)?.view;
         let found = read.role(role);
         let role = found.ok_or_else(|| AppError::NotFound(format!("role `{role}` of `{view}`")))?;
         let ids = read.seen_by(role, &self.catalog);
-        Ok(ids.iter().map(ToString::to_string).collect())
+        Ok(ids.into_iter().map(|(id, a)| (id.to_string(), a)).collect())
     }
 
     pub fn list(&self, caller: &Caller) -> AppResult<Vec<ViewInfo>> {
@@ -232,6 +237,7 @@ impl Views {
                         .find(|l| Some(&l.id) == group.as_ref())
                         .map(|l| l.name.clone());
                 }
+                shown.limit(x);
                 true
             }
             None => false,
@@ -250,6 +256,21 @@ impl Views {
         Ok(s)
     }
 
+    /// One service as a role of a view sees it.
+    pub fn service(
+        &self,
+        look: Look,
+        mut s: ServiceStatus,
+        caller: &Caller,
+    ) -> AppResult<ServiceStatus> {
+        let shown = self.shown(look, caller)?;
+        if !shown.nodes.contains_key(&s.id) {
+            return Err(AppError::NotFound(s.id));
+        }
+        shown.limit(&mut s);
+        Ok(s)
+    }
+
     pub fn stats(
         &self,
         look: Look,
@@ -257,8 +278,8 @@ impl Views {
         caller: &Caller,
     ) -> AppResult<AllStats> {
         let shown = self.shown(look, caller)?;
-        stats.retain(|id, _| shown.nodes.contains_key(id));
-        errors.retain(|id, _| shown.nodes.contains_key(id));
+        stats.retain(|id, _| shown.has(id, Aspect::Resources));
+        errors.retain(|id, _| shown.has(id, Aspect::Resources));
         Ok((stats, errors))
     }
 
@@ -289,9 +310,9 @@ impl Views {
         }
         let role = look.role.map(|role| self.ids(name, role)).transpose()?;
         let is_in = |id: &String| {
-            role.as_ref().is_none_or(|ids| ids.contains(id))
+            role.as_ref().is_none_or(|ids| ids.contains_key(id))
                 && match mine {
-                    Some(Some(ids)) => ids.contains(id),
+                    Some(Some(ids)) => ids.contains_key(id),
                     _ => caller.sees(id),
                 }
         };
@@ -306,6 +327,7 @@ impl Views {
             part: role.is_some() || mine.is_some(),
             nodes,
             view,
+            role,
         })
     }
 
@@ -361,6 +383,18 @@ impl Views {
 }
 
 impl Shown {
+    /// Whether it shows this of a service.
+    fn has(&self, id: &str, aspect: Aspect) -> bool {
+        let role = self.role.as_ref();
+        let sees =
+            |ids: &BTreeMap<String, Aspects>| ids.get(id).is_some_and(|a| a.contains(&aspect));
+        self.nodes.contains_key(id) && role.is_none_or(sees)
+    }
+
+    fn limit(&self, s: &mut ServiceStatus) {
+        s.sees.retain(|a| self.has(&s.id, *a));
+    }
+
     fn everything(&self) -> bool {
         !self.part && self.view.services.is_empty()
     }

@@ -910,6 +910,88 @@ infrastructure:
         assert_eq!(said, 11);
     }
 
+    /// What a role sees of each service: the rest of it is `403`, and isn't in what is asked of all.
+    #[test]
+    fn a_role_sees_some_things_of_each_service() {
+        use tiny_http::Method;
+        let main = r#"
+version: 1
+instance: { name: t, site: main }
+auth:
+  credentials:
+    boss: { adapter: token, token: boss, grant: [read, logs, telemetry] }
+    dev: { adapter: token, token: dev, grant: [read, logs, telemetry], roles: [shop.dev] }
+    both: { adapter: token, token: both, grant: [read, logs, telemetry], roles: [shop.dev, shop.ops] }
+domain:
+  services: { web: { group: apps }, api: { group: apps }, db: {} }
+infrastructure:
+  in:
+    views:
+      - name: shop
+        roles:
+          - { name: dev, see: [logs], services: [{ group: apps }, { name: api, see: [resources, metrics] }, { name: db, see: [] }] }
+          - { name: ops, see: [resources, alerts], services: [web] }
+  out:
+    sources: { local: { adapter: fake } }
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let live = live(dir.path(), main, false);
+        let app = app(&live, None);
+        let get = |who: &str, url: &str| {
+            let bearer = format!("Bearer {who}");
+            crate::serve::answered(&live, &app, &Method::Get, url, Some(&bearer), b"")
+        };
+        let code = |who: &str, url: &str| get(who, url).0;
+        assert_eq!(code("dev", "/v1/services/web/logs"), 200);
+        assert_eq!(code("dev", "/v1/services/web/stats"), 403);
+        assert_eq!(code("dev", "/v1/services/api/logs"), 403);
+        assert_eq!(code("dev", "/v1/services/api/stats"), 200);
+        // it knows of it, and nothing else
+        assert_eq!(code("dev", "/v1/services/db"), 200);
+        assert_eq!(code("dev", "/v1/services/db/logs"), 403);
+        // with several roles, what any of them sees
+        assert_eq!(code("both", "/v1/services/web/logs"), 200);
+        assert_eq!(code("both", "/v1/services/web/stats"), 200);
+        let measured = |who: &str, url: &str| {
+            let (_, told) = get(who, url);
+            let ids = |key: &str| {
+                told[key]
+                    .as_object()
+                    .map(|m| m.keys().cloned().collect::<Vec<_>>())
+            };
+            [ids("services").unwrap(), ids("errors").unwrap()].concat()
+        };
+        assert_eq!(measured("dev", "/v1/stats"), ["main/api"]);
+        assert_eq!(measured("boss", "/v1/stats").len(), 3);
+        assert_eq!(
+            measured("boss", "/v1/stats?view=shop&role=ops"),
+            ["main/web"]
+        );
+        // and it is told, for who shows it
+        let sees = |who: &str, url: &str| get(who, url).1["sees"].clone();
+        let all = json!(["logs", "metrics", "traces", "alerts", "resources"]);
+        assert_eq!(sees("boss", "/v1/services/web"), all);
+        assert_eq!(
+            sees("dev", "/v1/services/api"),
+            json!(["metrics", "resources"])
+        );
+        assert_eq!(
+            sees("both", "/v1/services/web"),
+            json!(["logs", "alerts", "resources"])
+        );
+        assert_eq!(sees("dev", "/v1/services/db"), json!([]));
+        // whoever sees everything looks as one
+        let url = "/v1/services/web?view=shop&role=ops";
+        assert_eq!(sees("boss", url), json!(["alerts", "resources"]));
+        assert_eq!(code("boss", "/v1/services/db?view=shop&role=ops"), 404);
+        let (_, told) = get("boss", "/v1/status?view=shop&role=dev");
+        let of = |name: &str| {
+            let mut all = told["services"].as_array().unwrap().iter();
+            all.find(|s| s["name"] == name).unwrap()["sees"].clone()
+        };
+        assert_eq!([of("web"), of("db")], [json!(["logs"]), json!([])]);
+    }
+
     /// Its view changes while it runs: a role that isn't there any more sees nothing, never everything.
     #[test]
     fn a_role_that_is_lost_sees_nothing() {

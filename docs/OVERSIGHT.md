@@ -90,7 +90,7 @@ A product can ship the same binary under another name with its own extensions.
 
 ### 4.1 Shape
 
-There are two forms, and a file of one can include files of the other. The one to write is `domain` and `infrastructure` (§4.9); this
+There are two forms, and a file of one can include files of the other. The one to write is `domain`, `application` and `infrastructure` (§4.9); this
 is the other, by sections, that oversight works with inside:
 
 ```yaml
@@ -152,7 +152,7 @@ catalog of a few lines. The tests load every combination against example catalog
 
 ### 4.5 `platforms`
 
-What is written is `infrastructure.sources` (§4.9): inside, the ones of the stage are this map.
+What is written is `infrastructure.out.sources` (§4.9): inside, the ones of the stage are this map.
 
 A map name → platform. `adapter` picks the implementation, and the rest of the keys belong to that adapter, which validates
 them. `default: true` marks the one a service takes when it does not name one.
@@ -184,12 +184,16 @@ What every service inherits, key by key: `platform`, `workload: "{{name}}"`, `sc
 - **API**: `/v1` only adds fields and routes. An incompatible change is `/v2`, and both live together during the transition.
   Clients ignore unknown fields.
 
-### 4.9 The definition: `domain` and `infrastructure`
+### 4.9 The definition: `domain`, `application` and `infrastructure`
 
 The whole definition is YAML, organised as λORM's schema: the **domain** has every service and how they relate; the
-**infrastructure**, the **sources** where they run, each with the ones it has; the **stages** (the environments), each with some of
-the sources; where their telemetry is, the networks, the volumes and the views, each with its layers. The views and the relations are
-of the domain: they are the same in every stage.
+**application**, nothing yet; and the **infrastructure** has two sides:
+
+- **`in`**, who looks: the **views**, each with its layers and its **roles**, that say what is seen of each service (§6.8).
+- **`out`**, what oversight reaches: the **sources** where the services run, each with the ones it has; the **stages** (the environments),
+  each with some of the sources; where their telemetry is, the networks and the volumes.
+
+The services, their relations and the views are the same in every stage.
 
 ```yaml
 version: 1
@@ -204,29 +208,32 @@ domain:
       relations: [{ to: database, kind: writes, required: true }]
     - { name: database, group: back, criticality: N1, volumes: [{ name: orders-data, path: /var/lib/postgresql/data }] }
   # and, if they are needed, nodes, sites, order, defaults
+application: {}                    # nothing goes in it yet
 infrastructure:
-  mappings:                        # what a source calls its services, and a store the metrics (§7.1)
-    - { name: cluster, services: { orders: shop-orders-api } }
-    - { name: mine, entities: {…}, presets: {…}, hostPresets: {…} }
-  sources:                         # where the services run
-    - { name: local, adapter: docker, compose: { project: shop } }     # without a mapping: the ones it is found with
-    - { name: node1, file: sources/node1.yaml }                         # in a file of its own, that the IDE edits
-    - { name: cluster, adapter: kubernetes, namespace: shop, mapping: cluster }
-  stages:                          # the environments
-    - { name: default, title: Development, sources: [local] }
-    - { name: production, title: Production, sources: [cluster, node1], vars: { region: eu } }
-  observability:                   # where the telemetry is, by signal
-    logs: { adapter: loki, url: "${LOKI_URL}" }
-    metrics: { adapter: prometheus, url: "${PROMETHEUS_URL}", mapping: mine }
-    traces: { adapter: tempo, url: "${TEMPO_URL}" }
-    ui: { adapter: grafana, url: "${GRAFANA_URL}" }
-  networks:                        # which services belong to each one
-    - { name: back, network: shop_back, services: [{ group: back }] }
-  volumeMappings:                  # what each volume is on the platform
-    orders-data: shop_orders       # or { type: pvc, source: orders-claim }
-  views:                           # each one in its file (§6.8)
-    - { name: default, file: views/default.yaml }
-    - { name: sales, file: views/sales.yaml }
+  in:                              # who looks
+    views:                           # each one in its file (§6.8)
+      - { name: default, file: views/default.yaml }
+      - { name: sales, file: views/sales.yaml }
+  out:                             # what oversight reaches
+    mappings:                        # what a source calls its services, and a store the metrics (§7.1)
+      - { name: cluster, services: { orders: shop-orders-api } }
+      - { name: mine, entities: {…}, presets: {…}, hostPresets: {…} }
+    sources:                         # where the services run
+      - { name: local, adapter: docker, compose: { project: shop } }     # without a mapping: the ones it is found with
+      - { name: node1, file: sources/node1.yaml }                         # in a file of its own, that the IDE edits
+      - { name: cluster, adapter: kubernetes, namespace: shop, mapping: cluster }
+    stages:                          # the environments
+      - { name: default, title: Development, sources: [local] }
+      - { name: production, title: Production, sources: [cluster, node1], vars: { region: eu } }
+    observability:                   # where the telemetry is, by signal
+      logs: { adapter: loki, url: "${LOKI_URL}" }
+      metrics: { adapter: prometheus, url: "${PROMETHEUS_URL}", mapping: mine }
+      traces: { adapter: tempo, url: "${TEMPO_URL}" }
+      ui: { adapter: grafana, url: "${GRAFANA_URL}" }
+    networks:                        # which services belong to each one
+      - { name: back, network: shop_back, services: [{ group: back }] }
+    volumeMappings:                  # what each volume is on the platform
+      orders-data: shop_orders       # or { type: pvc, source: orders-claim }
 ```
 
 ```yaml
@@ -237,6 +244,9 @@ sudo: true
 mapping: { services: { database: postgresql } }
 ```
 
+- `application` may be left out or empty: anything in it is an error. So is a section in the side that isn't its own.
+- **Up to 0.10** the sections were straight in `infrastructure`, without `in` and `out`: it is still read, also in some files and not in others,
+  and a file written so stays so when something of it is changed (§4.10). The same section in both ways in one file is an error.
 - What has a name is written as a list (`- name: …`) or as a map by name. Lists are joined **by name** when files are merged, not
   replaced. `title` is what people read.
 - **A source** is where services run: `adapter`, its settings (§4.5) and its `mapping`. oversight deploys nothing: it connects by the
@@ -422,7 +432,7 @@ that don't say theirs: what is written now is the `layers` of each view (§6.8).
 ### 6.4 Sites and placement
 
 - A **site** is a place where services run, with its own oversight (for example `home`, `cloud`, `edge-3`).
-- **`placement`** says which groups (or services) run on which site; in the definition, `infrastructure.placement` (§4.9).
+- **`placement`** says which groups (or services) run on which site; in the definition, `infrastructure.out.placement` (§4.9).
 
 ```yaml
 sites:
@@ -481,7 +491,7 @@ alone.
 ### 6.8 Views
 
 A view says **which services are seen, in which layers and how they are drawn**. Each one is a file that the scenario names in
-`infrastructure.views`:
+`infrastructure.in.views`:
 
 ```yaml
 # views/sales.yaml
@@ -521,13 +531,24 @@ services: [web, "order*", database]
 roles:
   - { name: seller, title: { en: Sellers, es: Vendedores }, services: [web] }
   - { name: operator, title: Operators }      # without services: all that the view shows
+  - name: support
+    see: [logs, metrics]                      # of its services; without it, everything
+    services:
+      - "order*"
+      - { name: database, see: [metrics] }    # of this one, only this
 ```
 
 - `services` chooses as the ones of the view do, and only among what the view shows. An empty list is an error. A role's name has no `.`:
   outside the view it is `view.role`, `sales.seller`.
+- **`see`** is what it sees of each service, besides that it is there and how it is: `logs`, `metrics`, `traces`, `alerts` and `resources` (what it
+  uses now). In the role, it is of all its services; in one of its `services`, of the ones that item chooses, and **the last item with `see` that
+  matches a service wins**. Without it, everything; `see: []`, only its state. With `exclude` it is an error.
+- What isn't seen is `403`, and is left out of what is asked of several: the use of all, the alerts, the traces (a span of a service whose traces
+  aren't seen isn't told) and the links to the tools. Each service says in `sees` what who asks sees of it: the UI has only those tabs.
+- **A role gives no permission**, it only takes away: `logs` still needs the permission `logs`, and `metrics`, `traces` and `alerts`, `telemetry` (§11.2).
 - **A credential with `roles`** (§11.2) sees only what they see, in every request: the state, the diagram, the logs, the use, the control, the
   telemetry, the traces (without the spans of the others), the alerts and the MCP. Anything else is answered as if it weren't there (`404`). With
-  several roles, each view has what its own let it see, and what isn't of a view, all of them together. Of the views, only theirs are listed.
+  several roles, of a service it sees what any of them does; each view has what its own let it see, and what isn't of a view, all of them together. Of the views, only theirs are listed.
 - What is of the whole isn't for a credential with roles: it never has `admin` nor `layout`, it isn't told of what runs undeclared nor why a platform
   can't be read, and a host only if it is a node of the domain that it sees. What a service writes in its own logs isn't filtered.
 - Whoever has no roles can look as one: `?view=sales&role=seller`, or in the UI, next to the view.
@@ -565,7 +586,7 @@ adapter with its connection.
   (the labels that stay; the others are added up), `complement` (1 − value), and `quantile` with `bounds`: the query counts
   the rows up to `bound`, and is asked for once by each. A numeric column is declared `number:<column>`. The step is never
   under `minStep` (default 30 s).
-- **In `infrastructure`** (§4.9) `entities` and `presets` are of a **mapping**, that the
+- **In `infrastructure.out`** (§4.9) `entities` and `presets` are of a **mapping**, that the
   store of the metrics names.
 - **`ui`**: the tool people look at it with, that the links of each service go to (§7.7).
 
@@ -890,7 +911,7 @@ OpenAPI published with the binary (`/v1/openapi.json`). It is the same contract 
 | `PUT /v1/nodes/{id}/replicas` | Scaling | `scale` |
 | `GET /v1/nodes/{id}/logs` | Platform logs | `logs` |
 | `GET /v1/nodes/{id}/target` | Port-forward / console target | `access` (socket only by default) |
-| `GET /v1/views` | The views of the scenario, `default` the one shown at first (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its layers; with `&role=`, only what that role sees | `read` |
+| `GET /v1/views` | The views of the scenario, `default` the one shown at first (§6.8). `?view=` in `/v1/status`, `/v1/stats` and `/v1/topology`: only what it shows, by its layers; with `&role=`, only what that role sees, also in `/v1/services/{id}` | `read` |
 | `GET\|PUT /v1/layouts/{view}` | Graph layout per view, kept in the view's file | `read` / `layout` |
 | `PUT\|DELETE /v1/views[/{id}]` | Pending: each person's personal views (groups, visible nodes), by their `sub` | `read` |
 | `GET /v1/config`, `POST /v1/config/reload` | Resolved configuration (secrets masked), warnings; reload | `admin` |
@@ -1055,8 +1076,9 @@ Laid out as the Data Gateway's: a bar over everything, a tree at the left and wh
 - **Update** asks the API of GitHub for the latest release, only when it is chosen. The desktop app installs it; the web one says which image to take.
 - **Connection:** its address, its token and the **stage** it works with: another stage is another connection.
 - **Tree:** each connection with its **domain** (its services in one list, with a search by name, description, criticality, tag, group or
-  protocol; and its volumes), its **infrastructure** (the sources, the observability by signal, the networks, and the hosts of
-  docker or the nodes of kubernetes) and its **views**.
+  protocol; and its volumes), its **application** (nothing yet) and its **infrastructure**: **in**, the views, each one with its roles under it, and
+  **out**, the sources, the observability by signal, the networks, and the hosts of docker or the nodes of kubernetes. A role opens its view as it
+  sees it (§6.8).
 - **Source:** its tab chooses docker, kubernetes or host, and if it is in another machine, by SSH; has what each one needs (§4.9), with
   variables, which services it has and what it calls them; and **Test** and **Save**. It is oversight that connects, not the browser. It
   needs `admin`, and to be saved, a `file` of its own.

@@ -17,12 +17,12 @@ const data = {
 
 const tree = (rows: Row[]): unknown[] => rows.map(r => r.children?.length ? [r.label, tree(r.children)] : r.label)
 
-test('the tree: the domain with its services in one list, the infrastructure and the views', () => {
+test('the tree: the domain with its services in one list, the application, and the infrastructure by its sides', () => {
 	const rows = treeOf('c', data, 'es')
 	assert.deepEqual(tree(rows), [
 		['Dominio', [['Servicios', ['alone', 'api', 'db']], ['Volúmenes', ['data']]]],
-		['Infraestructura', [['Sources', ['here', 'later']], ['Observabilidad', ['Logs', 'Métricas']], ['Redes', ['back']], ['Hosts', ['pc']]]],
-		['Vistas', ['Todo']]])
+		'Aplicación',
+		['Infraestructura', [['Entrada', [['Vistas', ['Todo']]]], ['Salida', [['Sources', ['here', 'later']], ['Observabilidad', ['Logs', 'Métricas']], ['Redes', ['back']], ['Hosts', ['pc']]]]]]])
 	assert.equal(rows[0].children![0].note, '2/3')
 	const of = (kind: Kind, id?: string) => rowOf(rows, { conn: 'c', kind, id })
 	assert.deepEqual([of('service', 'lab/db')?.state, of('service', 'lab/db')?.note], ['stopped', undefined])
@@ -35,7 +35,7 @@ test('the tree: the domain with its services in one list, the infrastructure and
 
 test('the machines of kubernetes are nodes', () => {
 	const definition = { ...data.definition!, sources: [{ name: 'here', title: 'here', adapter: 'kubernetes', services: null }] }
-	assert.equal(treeOf('c', { ...data, definition }, 'en')[1].children!.at(-1)!.label, 'Nodes')
+	assert.equal(treeOf('c', { ...data, definition }, 'en')[2].children!.at(-1)!.children!.at(-1)!.label, 'Nodes')
 })
 
 test('the services are found by any of their words, and the search stays when none is', () => {
@@ -85,7 +85,7 @@ test('who may change the definition sees all of it, with what adds and changes e
 	const rows = treeOf('c', { ...data, things }, 'en')
 	const all = visible(rows, new Proxy({}, { get: () => false }) as Record<string, boolean>).map(x => x.row)
 	const adds = all.flatMap(r => r.add ? [defined(r.add).section] : [])
-	assert.deepEqual(adds, ['services', 'volumes', 'nodes', 'layers', 'sites', 'sources', 'stages', 'observability', 'networks', 'volumeMappings', 'mappings', 'views'])
+	assert.deepEqual(adds, ['services', 'volumes', 'nodes', 'layers', 'sites', 'views', 'sources', 'stages', 'observability', 'networks', 'volumeMappings', 'mappings'])
 	assert.deepEqual(all.find(r => r.label === 'db')!.edit, define('c', 'services', 'db'))
 	assert.equal(all.find(r => r.label === 'api')!.edit, undefined)
 	assert.deepEqual(defined(rowOf(rows, define('c', 'observability', 'two/logs'))!.target!), { section: 'observability', name: 'two/logs' })
@@ -98,4 +98,12 @@ test('the preferences are a tab of the application: once, and restored without a
 	assert.equal(tabs.list.length, 1)
 	assert.deepEqual(restored(JSON.parse(JSON.stringify(tabs)), []), { list: [PREFERENCES], active: keyOf(PREFERENCES) })
 	assert.deepEqual(restored({ list: [{ conn: '', kind: 'services' }] }, []).list, [])
+})
+
+test('a view has its roles under it, and each one opens it as that role', () => {
+	const views = [{ name: 'shop', title: 'Shop', default: true, roles: [{ name: 'support', title: { en: 'Support', es: 'Soporte' } }] }, { name: 'all', title: 'All', default: false }]
+	const rows = treeOf('c', { ...data, views } as Data, 'es')
+	assert.deepEqual(tree(rows[2].children![0].children!), [['Vistas', [['Shop', ['Soporte']], 'All']]])
+	assert.equal(rowOf(rows, { conn: 'c', kind: 'view', id: 'shop/support' })?.icon, 'role')
+	assert.equal(rowOf(rows, { conn: 'c', kind: 'view', id: 'shop' })?.label, 'Shop')
 })

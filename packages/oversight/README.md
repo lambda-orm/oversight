@@ -68,9 +68,11 @@ in `/usr/share/oversight/examples`. Its healthcheck is `oversight health`.
 
 ## Configuration
 
-Everything is defined in YAML: the **domain** (the services and how they relate) and the **infrastructure** (the **sources** where they
-run: docker, kubernetes or a host, here or by SSH; the **stages**, each with some of the sources; the **observability**, where their logs,
-metrics and traces are; and the **views**, each in a file of its own: what is seen, in which layers and how it is drawn).
+Everything is defined in YAML: the **domain** (the services and how they relate), the **application** (nothing yet) and the
+**infrastructure**, with two sides. **`in`**, who looks: the **views**, each in a file of its own, with what is seen, in which layers, how it is drawn and
+what each **role** sees of each service (its logs, metrics, traces, alerts, what it uses). **`out`**, what oversight reaches: the **sources** where the
+services run (docker, kubernetes or a host, here or by SSH), the **stages**, each with some of the sources, and the **observability**, where their
+logs, metrics and traces are.
 
 ```yaml
 version: 1
@@ -81,14 +83,16 @@ domain:
     - { name: orders, group: back, criticality: N1, relations: [{ to: database, required: true }] }
     - { name: database, group: data }
 infrastructure:
-  sources:
-    - { name: local, adapter: docker, compose: { project: shop } }
-    - { name: node1, file: sources/node1.yaml }     # a host by SSH, whose units are the services its mapping names
-  stages:
-    - { name: default, sources: [local] }
-    - { name: production, sources: [node1] }
-  views:
-    - { name: default, file: views/default.yaml }
+  in:
+    views:
+      - { name: default, file: views/default.yaml }
+  out:
+    sources:
+      - { name: local, adapter: docker, compose: { project: shop } }
+      - { name: node1, file: sources/node1.yaml }   # a host by SSH, whose units are the services its mapping names
+    stages:
+      - { name: default, sources: [local] }
+      - { name: production, sources: [node1] }
 ```
 
 ```yaml
@@ -97,6 +101,10 @@ name: default
 layers:
   - { name: services, title: Services, services: [{ group: back }] }
   - { name: data, title: Data, services: [database] }
+roles:                               # without them, whoever may read sees everything
+  - name: support
+    see: [logs, metrics]
+    services: [orders, { name: database, see: [metrics] }]
 ```
 
 One oversight serves every stage at once: `/v1/…` is the default one, and `/stages/production/v1/…` another. In a file of its own, a

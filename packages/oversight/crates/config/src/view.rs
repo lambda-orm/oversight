@@ -2,7 +2,7 @@
 //! drawn; the UI writes it there.
 use std::path::{Path, PathBuf};
 
-use oversight_domain::{Selector, Text, View, ViewLayer, ViewRole};
+use oversight_domain::{Aspect, RoleItem, Selector, Text, View, ViewLayer, ViewRole};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -46,6 +46,9 @@ struct RoleDoc {
     title: Option<Text>,
     #[serde(default)]
     description: Text,
+    /// None: everything of each service.
+    #[serde(default)]
+    see: Option<Value>,
     /// None: all that the view shows.
     #[serde(default)]
     services: Option<Value>,
@@ -89,13 +92,15 @@ fn roles(docs: Vec<RoleDoc>) -> Result<Vec<ViewRole>, String> {
         let at = |e: String| format!("roles.{}.services: {e}", r.name);
         let services = match &r.services {
             None => vec![],
-            Some(list) => Selector::list(list).map_err(at)?,
+            Some(list) => RoleItem::list(list).map_err(at)?,
         };
         // it says what may be seen: that a list left empty shows everything would be a surprise
         if r.services.is_some() && services.is_empty() {
             return Err(at("it is empty: without the key, all of the view".into()));
         }
+        let see = r.see.as_ref().map(Aspect::list).transpose();
         roles.push(ViewRole {
+            see: see.map_err(|e| format!("roles.{}.{e}", r.name))?,
             title: r.title.unwrap_or_else(|| Text::Plain(r.name.clone())),
             description: r.description,
             services,

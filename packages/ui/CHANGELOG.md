@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.10.0 (2026-12-28)
+
+- **What a role sees of each service** (oversight 0.11.0): `<ov-node>` has only the tabs of what is seen of it (metrics, logs, traces, alerts) and what it uses
+  only if it is seen too; `<ov-history>`, `<ov-traces>` and `<ov-alerts>` ask only for the services whose metrics, traces or alerts are seen. `ServiceStatus.sees`,
+  the type `Aspect` and `seesOf()`. With an older oversight, everything, as before.
+- `<ov-node>`: `look`, the `view/role` it is looked at from; the client's `service()` takes it too. `<ov-services>`: `pinnedRole`, without the picker of the role.
+
 ### 0.9.0 (2026-12-27)
 
 - `<ov-topology>`: takes its colors again when the theme of the page changes. `--ov-on-accent`: what is written over the accent (white by default).

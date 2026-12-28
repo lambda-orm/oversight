@@ -11,8 +11,8 @@ export interface Field {
 	/** Where it is: `license.name` */
 	path: string
 	label: TextKey
-	/** `local`: a text that may be one by language; `words`: a list; `chosen`: which services; `rows`: a list of maps; `pairs`: a map of texts */
-	kind?: 'text' | 'number' | 'flag' | 'local' | 'words' | 'choice' | 'chosen' | 'rows' | 'pairs'
+	/** `local`: a text that may be one by language; `words`: a list; `sees`: what a role sees, where an empty list isn't the same as none; `chosen`: which services; `rows`: a list of maps; `pairs`: a map of texts */
+	kind?: 'text' | 'number' | 'flag' | 'local' | 'words' | 'sees' | 'choice' | 'chosen' | 'rows' | 'pairs'
 	options?: string[]
 	from?: From
 	required?: boolean
@@ -49,7 +49,7 @@ export const FIELDS: Partial<Record<Section, Field[]>> = {
 	volumeMappings: [{ path: 'source', label: 'onPlatform', required: true }, { path: 'type', label: 'kind', kind: 'choice', options: ['volume', 'bind', 'pvc'] }],
 	vars: [{ path: '', label: 'vars', kind: 'pairs' }],
 	views: [TITLE, DESCRIPTION, CHOSEN, { path: 'layers', label: 'layers', kind: 'rows', columns: [named('name'), { path: 'title', label: 'title', kind: 'local' }, CHOSEN] },
-		{ path: 'roles', label: 'roles', kind: 'rows', columns: [named('name'), { path: 'title', label: 'title', kind: 'local' }, CHOSEN] }]
+		{ path: 'roles', label: 'roles', kind: 'rows', hint: 'rolesHint', columns: [named('name'), { path: 'title', label: 'title', kind: 'local' }, { path: 'see', label: 'sees', kind: 'sees' }, CHOSEN] }]
 }
 
 /** The ones there is only one of, named as their section */
@@ -85,17 +85,26 @@ export const withLocal = (v: unknown, lang: string, to: string): unknown => {
 
 export const words = (typed: string): string[] => typed.split(',').map(x => x.trim()).filter(Boolean)
 
-/** Which services, in a line: `web, group=back, !tag=old&site=home` */
+/** What a role sees: nothing written is everything, and `none`, only the state */
+export const sees = (v: unknown, by = ', '): string => !Array.isArray(v) ? '' : v.length ? v.map(text).join(by) : 'none'
+export const seen = (typed: string): string[] | undefined => {
+	const all = typed.split(/[,+]/).map(x => x.trim()).filter(Boolean)
+	return all.length ? all.filter(x => x !== 'none') : undefined
+}
+/** A row with something else in a column */
+export const placed = (row: Map, column: Field, to: unknown): Map => column.kind === 'sees' && Array.isArray(to) ? { ...row, [column.path]: to } : put(row, column.path, to)
+
+/** Which services, in a line: `web, group=back, !tag=old&site=home`; in a role, what it sees of them: `name=db&see=metrics+logs` */
 export const chosen = (list: unknown): string => !Array.isArray(list) ? '' : list.map(x => {
 	if (!isMap(x)) return text(x)
 	const { exclude, ...by } = x
-	return (exclude ? '!' : '') + Object.entries(by).map(([k, v]) => `${k}=${text(v)}`).join('&')
+	return (exclude ? '!' : '') + Object.entries(by).map(([k, v]) => `${k}=${k === 'see' ? sees(v, '+') : text(v)}`).join('&')
 }).join(', ')
 export const choose = (typed: string): unknown[] => words(typed).map(x => {
 	const out = x.startsWith('!')
 	const rest = out ? x.slice(1) : x
 	if (!out && !rest.includes('=')) return rest
-	const by = Object.fromEntries((rest.includes('=') ? rest : `name=${rest}`).split('&').map(kv => { const i = kv.indexOf('='); return [kv.slice(0, i).trim(), kv.slice(i + 1).trim()] }))
+	const by = Object.fromEntries((rest.includes('=') ? rest : `name=${rest}`).split('&').map(kv => { const i = kv.indexOf('='); const [k, v] = [kv.slice(0, i).trim(), kv.slice(i + 1).trim()]; return [k, k === 'see' ? seen(v) ?? [] : v] }))
 	return out ? { ...by, exclude: true } : by
 })
 

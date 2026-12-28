@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::SIGNALS;
-use crate::definition::DEFAULT;
+use crate::definition::{DEFAULT, side};
 
 /// The sections with names, each in `domain` or in `infrastructure`.
 pub const SECTIONS: [(&str, &str); 12] = [
@@ -65,10 +65,20 @@ fn is_whole(section: &str) -> bool {
     WHOLE.iter().any(|(_, s)| *s == section)
 }
 
-/// Where a section is in the document: a file of the older form has it out of its group.
+/// Where a section is in the document: a file of an older form has it out of its side, or of its group; what is new goes as the
+/// rest of the file does.
 fn path(doc: &Value, section: &str) -> Option<Vec<&'static str>> {
     let (group, section) = *SECTIONS.iter().chain(&WHOLE).find(|(_, s)| *s == section)?;
-    let grouped = doc.get(group).and_then(|g| g.get(section));
+    let whole = doc.get(group).filter(|g| !g.is_null());
+    let grouped = whole.and_then(|g| g.get(section));
+    if group == "infrastructure" && grouped.is_none() {
+        let side = side(section);
+        let sided = whole.and_then(|g| g.get(side)).and_then(|s| s.get(section));
+        let older = whole.is_some_and(|g| g.get("in").or_else(|| g.get("out")).is_none());
+        if sided.is_some() || (!older && doc.get(section).is_none()) {
+            return Some(vec![group, side, section]);
+        }
+    }
     Some(
         if group.is_empty() || (grouped.is_none() && doc.get(section).is_some()) {
             vec![section]
@@ -292,10 +302,10 @@ mod tests {
         assert_eq!(
             doc,
             json!({
-                "infrastructure": {
+                "infrastructure": { "out": {
                     "networks": [{ "name": "back", "network": "shop_back" }],
                     "volumeMappings": { "data": "shop_data" },
-                },
+                } },
                 "domain": { "order": { "start": ["back"] } },
                 "vars": { "a": "b" },
             })
@@ -305,6 +315,19 @@ mod tests {
         let mut older = json!({ "services": { "web": {} } });
         put(&mut older, "services", "db", json!({}));
         assert_eq!(older, json!({ "services": { "web": {}, "db": {} } }));
+        // each side has its own; a file that has none stays without them
+        put(&mut doc, "views", "all", json!({}));
+        assert_eq!(
+            doc["infrastructure"]["in"],
+            json!({ "views": [{ "name": "all" }] })
+        );
+        let mut before = json!({ "infrastructure": { "sources": [] } });
+        put(&mut before, "views", "all", json!({}));
+        put(&mut before, "sources", "here", json!({}));
+        assert_eq!(
+            before,
+            json!({ "infrastructure": { "sources": [{ "name": "here" }], "views": [{ "name": "all" }] } })
+        );
     }
 
     #[test]
@@ -324,7 +347,7 @@ mod tests {
         );
         assert_eq!(names(&doc, "observability"), ["logs", "metrics"]);
         assert_eq!(
-            doc["infrastructure"]["observability"]["logs"]["adapter"],
+            doc["infrastructure"]["out"]["observability"]["logs"]["adapter"],
             "loki"
         );
         // another set: the first one has a name now

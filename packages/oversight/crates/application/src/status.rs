@@ -1,7 +1,7 @@
 //! What the status use cases answer (docs/OVERSIGHT.md §5.2, §6.7).
 use std::collections::{BTreeMap, BTreeSet};
 
-use oversight_domain::{About, Endpoint, PortNote, State, Text, VolumeUse};
+use oversight_domain::{About, Aspect, Aspects, Endpoint, PortNote, State, Text, VolumeUse};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -17,12 +17,12 @@ pub struct Caller {
     pub seen: Option<Seen>,
 }
 
-/// What the roles of a credential see (§6.8): in each of their views, which services and nodes, by id.
+/// What the roles of a credential see (§6.8): in each of their views, which services and nodes, by id, and what of each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
     /// `view.role`.
     pub roles: Vec<String>,
-    pub views: BTreeMap<String, BTreeSet<String>>,
+    pub views: BTreeMap<String, BTreeMap<String, Aspects>>,
 }
 
 impl Caller {
@@ -55,16 +55,50 @@ impl Caller {
         self
     }
 
-    /// Whether it may know of a machine: one that is a node it sees, by its name.
-    pub fn sees_host(&self, catalog: &oversight_domain::Catalog, host: &str) -> bool {
+    /// Whether it may know of a machine: one that is a node it sees, by its name. With an aspect, if it sees that of it.
+    pub fn sees_host(
+        &self,
+        catalog: &oversight_domain::Catalog,
+        host: &str,
+        aspect: Option<Aspect>,
+    ) -> bool {
+        let sees = |id: &str| aspect.map_or_else(|| self.sees(id), |a| self.sees_its(id, a));
         let mut nodes = catalog.nodes.keys();
-        self.seen.is_none() || nodes.any(|n| n.name == host && self.sees(&n.to_string()))
+        self.seen.is_none() || nodes.any(|n| n.name == host && sees(&n.to_string()))
     }
 
     /// Whether it may know of a service or node, by its id.
     pub fn sees(&self, id: &str) -> bool {
         let seen = self.seen.as_ref();
-        seen.is_none_or(|s| s.views.values().any(|ids| ids.contains(id)))
+        seen.is_none_or(|s| s.views.values().any(|ids| ids.contains_key(id)))
+    }
+
+    /// What it may see of a service or node: what any of its roles sees.
+    pub fn aspects(&self, id: &str) -> Aspects {
+        match &self.seen {
+            None => Aspect::all(),
+            Some(seen) => {
+                let of = seen.views.values().filter_map(|ids| ids.get(id));
+                of.flatten().copied().collect()
+            }
+        }
+    }
+
+    pub fn sees_its(&self, id: &str, aspect: Aspect) -> bool {
+        self.aspects(id).contains(&aspect)
+    }
+
+    /// Of a service it knows of: that its roles don't let it see something of it is said.
+    pub fn check(&self, id: &str, aspect: Aspect) -> crate::error::AppResult<()> {
+        if self.sees_its(id, aspect) {
+            Ok(())
+        } else {
+            let why = format!(
+                "{} {id}: no role of this credential sees them",
+                aspect.name()
+            );
+            Err(crate::error::AppError::Forbidden(why))
+        }
     }
 
     pub fn may(&self, permission: &str) -> bool {
@@ -123,6 +157,8 @@ pub struct ServiceStatus {
     pub dependencies: Vec<Dependency>,
     /// Stopped on purpose (desired state).
     pub stopped_on_purpose: bool,
+    /// What this caller may see of it (§6.8): its logs, its metrics…
+    pub sees: Aspects,
     /// What this caller can do with this node.
     pub capabilities: Vec<String>,
     /// Why not the rest.

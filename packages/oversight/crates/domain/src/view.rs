@@ -1,6 +1,6 @@
 //! The views (§6.8): which services and nodes one shows, in which layers, and which of them each of its roles sees. Also how a
 //! network says which services it has.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -8,6 +8,53 @@ use serde_json::Value;
 use crate::catalog::{Catalog, Node, Service};
 use crate::id::NodeId;
 use crate::text::Text;
+
+/// What may be seen of a service besides that it is there and how it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Aspect {
+    Logs,
+    Metrics,
+    Traces,
+    Alerts,
+    /// What it uses now: its processor, its memory…
+    Resources,
+}
+
+pub type Aspects = BTreeSet<Aspect>;
+
+impl Aspect {
+    pub const ALL: [Self; 5] = [
+        Self::Logs,
+        Self::Metrics,
+        Self::Traces,
+        Self::Alerts,
+        Self::Resources,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Logs => "logs",
+            Self::Metrics => "metrics",
+            Self::Traces => "traces",
+            Self::Alerts => "alerts",
+            Self::Resources => "resources",
+        }
+    }
+
+    pub fn all() -> Aspects {
+        Self::ALL.into()
+    }
+
+    /// `see: [logs, metrics]`. An empty one is an answer: only its state.
+    pub fn list(v: &Value) -> Result<Aspects, String> {
+        let known = Self::ALL.map(Self::name).join(", ");
+        let wrong = || format!("see: a list of {known}");
+        let find = |v: &Value| Self::ALL.into_iter().find(|a| v.as_str() == Some(a.name()));
+        let items = v.as_array().ok_or_else(wrong)?;
+        items.iter().map(|v| find(v).ok_or_else(wrong)).collect()
+    }
+}
 
 /// What a node is chosen by: every key given has to match. `*` in a value stands for any text.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -120,10 +167,10 @@ impl std::fmt::Display for Selector {
 
 /// Whether a list chooses a node: some item matches it and none leaves it out. Without items that choose, everything is
 /// chosen.
-pub fn chosen(list: &[Selector], f: &Facts) -> bool {
-    let mut choosing = list.iter().filter(|s| !s.exclude).peekable();
+pub fn chosen<'a>(list: impl IntoIterator<Item = &'a Selector> + Clone, f: &Facts) -> bool {
+    let mut choosing = list.clone().into_iter().filter(|s| !s.exclude).peekable();
     let is_in = choosing.peek().is_none() || choosing.any(|s| s.matches(f));
-    is_in && !list.iter().any(|s| s.exclude && s.matches(f))
+    is_in && !list.into_iter().any(|s| s.exclude && s.matches(f))
 }
 
 /// A text with `*` for any text, against another.
@@ -156,14 +203,58 @@ pub struct ViewLayer {
     pub services: Vec<Selector>,
 }
 
+/// Some of the services of a role, and what it sees of them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RoleItem {
+    #[serde(flatten)]
+    pub chosen: Selector,
+    /// None: what the role says.
+    pub see: Option<Aspects>,
+}
+
+impl RoleItem {
+    /// As the items of a selector, that may have `see`.
+    pub fn list(v: &Value) -> Result<Vec<Self>, String> {
+        let items = v.as_array().ok_or("a list")?;
+        items.iter().map(Self::parse).collect()
+    }
+
+    fn parse(v: &Value) -> Result<Self, String> {
+        let mut v = v.clone();
+        let see = v.as_object_mut().and_then(|m| m.remove("see"));
+        let see = see.map(|see| Aspect::list(&see)).transpose()?;
+        let chosen = Selector::parse(&v)?;
+        if chosen.exclude && see.is_some() {
+            return Err(format!("{chosen}: `see` of what is left out"));
+        }
+        Ok(Self { chosen, see })
+    }
+}
+
 /// Who looks at a view: which of what it shows is seen.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ViewRole {
     pub name: String,
     pub title: Text,
     pub description: Text,
+    /// What it sees of its services, unless one of them says something else. None: everything.
+    pub see: Option<Aspects>,
     /// Of what the view shows. Empty: all of it.
-    pub services: Vec<Selector>,
+    pub services: Vec<RoleItem>,
+}
+
+impl ViewRole {
+    fn has(&self, f: &Facts) -> bool {
+        chosen(self.services.iter().map(|i| &i.chosen), f)
+    }
+
+    /// What it sees of one: what the last item that chooses it says, or else the role.
+    fn sees(&self, f: &Facts) -> Aspects {
+        let mut items = self.services.iter().rev();
+        let said = items.find_map(|i| i.see.as_ref().filter(|_| i.chosen.matches(f)));
+        let said = said.or(self.see.as_ref());
+        said.cloned().unwrap_or_else(Aspect::all)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -183,12 +274,12 @@ impl View {
         self.roles.iter().find(|r| r.name == name)
     }
 
-    /// What a role sees: only of what the view shows.
-    pub fn seen_by(&self, role: &ViewRole, catalog: &Catalog) -> BTreeSet<NodeId> {
+    /// What a role sees, and what of each: only of what the view shows.
+    pub fn seen_by(&self, role: &ViewRole, catalog: &Catalog) -> BTreeMap<NodeId, Aspects> {
         let facts = catalog.facts();
         facts
-            .filter(|(_, f)| chosen(&self.services, f) && chosen(&role.services, f))
-            .map(|(id, _)| id.clone())
+            .filter(|(_, f)| chosen(&self.services, f) && role.has(f))
+            .map(|(id, f)| (id.clone(), role.sees(&f)))
             .collect()
     }
 

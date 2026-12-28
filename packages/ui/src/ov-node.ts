@@ -6,13 +6,13 @@
 // attributes). Metrics, traces and the backends' logs need an `oversight ops` in opsApi. Given a height, only what is under
 // the tabs scrolls.
 // Properties: api, opsApi (attribute ops-api), getToken, lang, serviceId (attribute service-id), pollInterval (ms, the
-// service and its stats; 0 = never), closable, entries (service → the ways the page can open it; shown in Summary).
+// service and its stats; 0 = never), look (`view/role`: only what that role sees of it), closable, entries (service → the ways the page can open it; shown in Summary).
 // Events: ov-action (detail: { id, action }) after a control succeeds, ov-select (detail: { id }) a related service was
 // picked, ov-error (detail: { message, status }), ov-close (the close button, shown with the `closable`
 // attribute), ov-open (detail: { id, name }) one of its `entries` was picked.
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit'
 import { createClient, createOpsClient, type Action, type OversightError, type TokenSource } from './client.ts'
-import { missingDependencies, textOf } from './text.ts'
+import { missingDependencies, seesOf, textOf } from './text.ts'
 import { presetTitle, t, type TextKey } from './texts.ts'
 import './ov-alerts.ts'
 import './ov-traces.ts'
@@ -22,11 +22,13 @@ import { icon } from './icons.ts'
 import { allToolLinks, toolLinks } from './tool-links.ts'
 import './ov-chart.ts'
 import { formatBytes, formatValue, totalOf } from './format.ts'
-import type { InstanceStats, LogLine, Series, ServiceStatus, State, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, TopologyRelation } from './types.ts'
+import type { Aspect, InstanceStats, LogLine, Series, ServiceStatus, State, Status, TelemetryLog, TelemetrySources, ToolLink, Topology, TopologyRelation } from './types.ts'
 
 const ACTIONS: Action[] = ['start', 'restart', 'stop']
 type View = 'overview' | 'metrics' | 'logs' | 'traces' | 'alerts' | 'relations' | 'details'
 const VIEWS: View[] = ['overview', 'metrics', 'logs', 'traces', 'alerts', 'relations', 'details']
+/** What a role has to see of the service for a tab to be there */
+const NEEDS: Partial<Record<View, Aspect>> = { metrics: 'metrics', logs: 'logs', traces: 'traces', alerts: 'alerts' }
 /** The order of the charts; the rest, by name */
 const FIRST = ['containerCpu', 'containerMemory', 'containerNetwork', 'containerDiskIo', 'httpRate', 'httpErrors', 'httpP95']
 const rank = (p: string) => { const i = FIRST.indexOf(p); return i < 0 ? FIRST.length : i }
@@ -56,6 +58,7 @@ export class OvNode extends LitElement {
 		lang: { type: String },
 		serviceId: { type: String, attribute: 'service-id' },
 		pollInterval: { type: Number, attribute: 'poll-interval' },
+		look: { type: String },
 		closable: { type: Boolean },
 		getToken: { attribute: false },
 		entries: { attribute: false },
@@ -91,6 +94,8 @@ export class OvNode extends LitElement {
 	lang = 'en'
 	serviceId = ''
 	pollInterval = 5000
+	/** The view, or the view as one of its roles, it is looked at from */
+	look?: string
 	closable = false
 	getToken?: TokenSource
 	/** The ways the page that has it can open the service */
@@ -223,7 +228,7 @@ export class OvNode extends LitElement {
 	}
 
 	override updated (changed: Map<string, unknown>) {
-		if ((changed.has('serviceId') && changed.get('serviceId') !== undefined) || (changed.has('api') && changed.get('api') !== undefined)) {
+		if ((changed.has('serviceId') && changed.get('serviceId') !== undefined) || (changed.has('api') && changed.get('api') !== undefined) || (changed.has('look') && this.service)) {
 			this.service = undefined
 			this.logs = undefined
 			this.tlogs = undefined
@@ -250,7 +255,7 @@ export class OvNode extends LitElement {
 		if (!this.api || !this.serviceId) return
 		this.abort = new AbortController()
 		try {
-			this.service = await this.client().service(this.serviceId, this.abort.signal)
+			this.service = await this.client().service(this.serviceId, this.abort.signal, this.look)
 			this.error = undefined
 		} catch (e) {
 			if ((e as Error).name === 'AbortError') return
@@ -267,9 +272,21 @@ export class OvNode extends LitElement {
 		}
 		this.loadLinks(this.range)
 		if (this.logSource === undefined) this.logSource = this.sources?.defaultLogs ?? PLATFORM
-		if (this.service?.supervised) this.loadStats()
-		if (this.service) this.enter()
+		if (this.service?.supervised && this.sees('resources')) this.loadStats()
+		if (this.service) {
+			// the tab that was open may be of what isn't seen of this one
+			if (!this.views().includes(this.view)) this.view = 'overview'
+			this.enter()
+		}
 		if (this.pollInterval > 0) this.timer = setTimeout(() => this.load(), this.pollInterval)
+	}
+
+	private sees (aspect: Aspect) { return !!this.service && seesOf(this.service, aspect) }
+
+	/** The tabs there are: the ones of what is seen of it, that some source tells */
+	private views (): View[] {
+		const told: Partial<Record<View, boolean>> = { traces: !!this.sources?.traces?.length, alerts: !!this.sources?.alerts?.length, metrics: !!this.opsApi }
+		return VIEWS.filter(v => (told[v] ?? true) && (!NEEDS[v] || this.sees(NEEDS[v])))
 	}
 
 	/** Once by range: they don't change. An older oversight-ops has none */
@@ -491,7 +508,7 @@ export class OvNode extends LitElement {
 		const { ready, current } = s.workload.replicas
 		return html`
 			${needs.length ? html`<div class="error">${t(lang, 'needs')}: ${needs.join(', ')}</div>` : nothing}
-			<section><h3>${t(lang, 'resources')}</h3>${this.uses(s)}</section>
+			${this.sees('resources') ? html`<section><h3>${t(lang, 'resources')}</h3>${this.uses(s)}</section>` : nothing}
 			<section><h3>${t(lang, 'instances')} <span class="muted">${ready} ${t(lang, 'of')} ${current} ${t(lang, 'ready')}</span></h3>
 				${s.instances?.length ? s.instances.map(i => html`<div class="item">
 					<div class="line">${this.dot(i.state === 'running' ? 'running' : i.state === 'exited' ? 'stopped' : 'starting')}<span class="mono" title=${i.name}>${i.name}</span></div>
@@ -598,7 +615,7 @@ export class OvNode extends LitElement {
 			case 'traces': return html`<ov-traces .opsApi=${this.opsApi} .lang=${this.lang} .getToken=${this.getToken} .serviceId=${this.serviceId}></ov-traces>`
 			case 'relations': return this.relationsView(s)
 			case 'details': return this.detailsView(s)
-			default: return html`${this.overview(s)}${this.access(s)}${allToolLinks(this.links[this.range], this.lang)}`
+			default: return html`${this.overview(s)}${this.access(s)}${allToolLinks(this.links[this.range]?.filter(l => this.sees(l.signal)), this.lang)}`
 		}
 	}
 
@@ -622,7 +639,7 @@ export class OvNode extends LitElement {
 		}
 		const state = s.workload.state
 		const c = `var(--ov-${state}, ${COLORS[state as State] ?? COLORS.unknown})`
-		const views = VIEWS.filter(v => (v !== 'traces' || !!this.sources?.traces?.length) && (v !== 'alerts' || !!this.sources?.alerts?.length) && (v !== 'metrics' || !!this.opsApi))
+		const views = this.views()
 		const marks = [s.protected && 'protected', s.stoppedOnPurpose && 'stoppedOnPurpose', s.inStage === false ? 'notInStage' : !s.supervised && 'notSupervised'].filter(Boolean) as TextKey[]
 		return html`
 			<header>

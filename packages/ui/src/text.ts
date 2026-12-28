@@ -1,5 +1,5 @@
 // Pure helpers of the elements (no DOM): texts by language, the summary of a status. Tested with node --test.
-import type { ServiceStatus, State, Status, Text } from './types.ts'
+import type { Aspect, ServiceStatus, State, Status, Text } from './types.ts'
 
 /** A configuration text in the language asked for, else English, else the first one; plain text as it is */
 export const textOf = (text: Text | null | undefined, lang = 'en'): string => {
@@ -20,6 +20,9 @@ export const countByState = (status: Status): Partial<Record<State, number>> => 
 /** The required dependencies that are not running: why a service can't work */
 export const missingDependencies = (service: ServiceStatus): string[] =>
 	service.dependencies.filter(d => d.required && d.state !== 'running').map(d => d.id)
+
+/** Whether who asks sees that of the service: an oversight that doesn't tell it shows everything */
+export const seesOf = (service: Pick<ServiceStatus, 'sees'>, aspect: Aspect): boolean => service.sees?.includes(aspect) ?? true
 
 /** Services grouped by layer, in the order they come (the daemon's order), the ones without a layer last */
 export const byLayer = (services: ServiceStatus[]): [string, ServiceStatus[]][] => {
