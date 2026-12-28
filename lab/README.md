@@ -360,11 +360,14 @@ Para probarlo, pedile:
 - Después de `./run 14 16`: "¿Qué errores tuvo data-gateway en la última hora y dónde empiezan?"
 - "Reiniciá data-gateway con cuidado", o el prompt `restart_safely`.
 
-El Data Gateway tiene el suyo, para consultar los datos y también hacer backups (`backup_*`, `stage_backup_*`):
+El Data Gateway tiene el suyo, para consultar los datos, guardar una consulta en un storage (`export_query`) y hacer backups (`backup_*`,
+`stage_backup_*`):
 
 ```bash
 claude mcp add --transport http tpch http://localhost:28102/tpch/mcp --header "X-Api-Key: administrator"
 ```
+
+Por ejemplo: "Guardá los pedidos en el path `queries` del storage, 50.000 por archivo".
 
 Con esa clave un agente puede cambiar los datos y restaurar un backup. Para que haga menos, usá la de [otro rol](#vistas-y-roles).
 
