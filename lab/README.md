@@ -105,7 +105,7 @@ reemplaza.
 | Kibana y Elasticsearch (`elk`) | http://localhost:28096/app/dashboards#/view/lab y http://localhost:28090, sin usuario |
 | InfluxDB (`tig`) | http://localhost:28090: solo su API |
 | GlitchTip (`sentry`) | http://localhost:28097, con `administrator@example.com` |
-| Data Gateway | REST `http://localhost:28091/tpch`, administración `:28092`, WebSocket `ws://localhost:28093/tpch` |
+| Data Gateway | REST `http://localhost:28091/tpch`, administración `:28092`, WebSocket `ws://localhost:28093/tpch`, MCP `http://localhost:28102/tpch/mcp` |
 | PostgreSQL | `localhost:28054`, base `tpch` |
 | oversight, para agentes | MCP `http://localhost:28100/mcp` (servicios) y `http://localhost:28101/mcp` (telemetría). [Más abajo](#con-un-agente-de-ia) |
 
@@ -126,7 +126,7 @@ token de oversight. Son públicos: por eso todo se publica solo en 127.0.0.1. No
 | `./stop --clean` | Baja todo **y borra los datos de todos los laboratorios**: TPC-H, métricas, logs, trazas y lo hecho en Grafana, Kibana y GlitchTip |
 
 ¿Un puerto ocupado? Ponelo en `lab/.env`, por ejemplo `GRAFANA_PORT=3000`, y volvé a lanzar `./start`. Las variables:
-`GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `OVERSIGHT_PORT`, `OVERSIGHT_OPS_PORT`, `GRAFANA_PORT`,
+`GATEWAY_PORT`, `MANAGEMENT_PORT`, `WEBSOCKET_PORT`, `GATEWAY_MCP_PORT`, `GATEWAY_IDE_PORT`, `OVERSIGHT_IDE_PORT`, `OVERSIGHT_PORT`, `OVERSIGHT_OPS_PORT`, `GRAFANA_PORT`,
 `PROMETHEUS_PORT`, `VICTORIAMETRICS_PORT`, `VICTORIALOGS_PORT`, `VICTORIATRACES_PORT`,
 `ELASTICSEARCH_PORT`, `KIBANA_PORT`, `INFLUXDB_PORT`, `GLITCHTIP_PORT` y `POSTGRES_PORT`.
 
@@ -294,6 +294,21 @@ mirar; *Config* es su texto, que podés cambiar, y *Results* guarda sus reportes
 Mientras corre uno, oversight muestra la CPU y la memoria de cada servicio, y sus trazas. Los que piden mucho llenan también el almacén de
 trazas: `./traces 10%` lo evita.
 
+## Los backups
+
+En el IDE del Data Gateway, la pestaña **Backups** del source `tpch` o del stage `default` (en `infrastructure`, `out`).
+Quedan en `lab/gateway/backups`, que git ignora: `./stop --clean` no los borra.
+
+El botón **Destination…** los manda a otro lado: otra carpeta, un FTP o un S3.
+
+También están en la pestaña **Actions**: **backup** hace uno y **restore…** muestra los que hay, para elegir cuál restaurar. Reemplazar las
+tablas que ya tiene borra lo que haya en ellas.
+
+```bash
+curl -X POST -H 'X-Api-Key: administrator' http://localhost:28091/tpch/stages/default/backups   # lo inicia
+curl -H 'X-Api-Key: administrator' http://localhost:28091/tpch/stages/default/backups           # cómo va
+```
+
 ## Con un agente de IA
 
 oversight se maneja también por MCP: lo que hace su IDE lo puede hacer un agente. Son dos servidores, uno para los servicios y
@@ -310,6 +325,14 @@ Para probarlo, pedile:
 - "¿Quién se entera si paro postgres?"
 - Después de `./run 14 16`: "¿Qué errores tuvo data-gateway en la última hora y dónde empiezan?"
 - "Reiniciá data-gateway con cuidado", o el prompt `restart_safely`.
+
+El Data Gateway tiene el suyo, para consultar los datos y también hacer backups (`backup_*`, `stage_backup_*`):
+
+```bash
+claude mcp add --transport http tpch http://localhost:28102/tpch/mcp --header "X-Api-Key: administrator"
+```
+
+Con esa clave un agente puede cambiar los datos y restaurar un backup. Para que haga menos, usá la de [otro rol](#vistas-y-roles).
 
 El token `administrator` deja **parar y reiniciar los contenedores del laboratorio**, y cambiar su herramienta de despliegue. Para que un agente solo mire, agregá
 `OVERSIGHT_MCP: read` a `oversight` en `compose.yaml`.

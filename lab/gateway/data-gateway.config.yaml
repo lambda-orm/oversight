@@ -47,7 +47,10 @@ observability:
   logs: { adapters: [{ type: opentelemetry }] }
   # where the IDE links to: the address of Grafana in the browser
   explore: { grafana: $GRAFANA_URL, tempo: tempo, prometheus: prometheus, loki: loki }
+# an agent can also do the work of an administrator (the backups, the commands), with the actions of its role
+mcp: { workWrites: true }
 transports:
   http: { port: 9291 }
   management: { port: 9292 }
   webSocket: { port: 9293 }
+  mcpHttp: { port: 9294 }
