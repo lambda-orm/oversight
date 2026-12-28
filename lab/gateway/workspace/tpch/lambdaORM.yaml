@@ -438,7 +438,7 @@ infrastructure:
             - { name: shipMode, mapping: l_shipmode }
             - { name: remark, mapping: l_comment }
   sources:
-    - { name: tpch, dialect: PostgreSQL, mapping: tpch, connection: "${CNN_TPCH}" }
+    - { name: tpch, dialect: PostgreSQL, mapping: tpch, connection: "${CNN_TPCH}", backup: { storage: disk, path: daily } }
   stages:
     - name: default
       sources:

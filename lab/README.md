@@ -230,7 +230,7 @@ dgw execute 'Nations.include(p => p.region)'
 
 El modelo (`gateway/workspace/tpch/lambdaORM.yaml`) tiene tres vistas además de `default`, que es todo. Cada una dice qué
 entidades existen, y sus roles, qué filas y columnas lee y escribe cada quien. Hay un usuario por rol, y **su contraseña y su
-API key son su nombre**:
+API key son su nombre** (están en `gateway/secrets`):
 
 | Usuario | Vista y rol | Qué puede |
 | --- | --- | --- |
@@ -297,9 +297,10 @@ trazas: `./traces 10%` lo evita.
 ## Los backups
 
 En el IDE del Data Gateway, la pestaña **Backups** del source `tpch` o del stage `default` (en `infrastructure`, `out`).
-Quedan en `lab/gateway/backups`, que git ignora: `./stop --clean` no los borra.
+Quedan en `lab/gateway/backups/daily`, que git ignora: `./stop --clean` no los borra.
 
-El botón **Destination…** los manda a otro lado: otra carpeta, un FTP o un S3.
+Esa carpeta es el storage `disk` del gateway. En **Administration → Storages** se agregan otros (una carpeta, un FTP o un S3), y el botón
+**Destination…** elige uno, con su path.
 
 También están en la pestaña **Actions**: **backup** hace uno y **restore…** muestra los que hay, para elegir cuál restaurar. Reemplazar las
 tablas que ya tiene borra lo que haya en ellas.
@@ -308,6 +309,21 @@ tablas que ya tiene borra lo que haya en ellas.
 curl -X POST -H 'X-Api-Key: administrator' http://localhost:28091/tpch/stages/default/backups   # lo inicia
 curl -H 'X-Api-Key: administrator' http://localhost:28091/tpch/stages/default/backups           # cómo va
 ```
+
+## La configuración y las contraseñas del gateway
+
+**Administration → Settings** muestra la configuración del gateway y la cambia: `gateway/data-gateway.config.yaml` y, por cada
+esquema, su carpeta. Desde **Actions** se baja o se sube en un `.zip`, o se lleva a un repositorio de git (*pull* y *push*). Para usar uno:
+
+1. Indicá el tuyo en la pestaña **Repository**.
+2. Poné su token en `lab/.env`, que git ignora y `./start` conserva: `LAB_GIT_TOKEN=…`
+3. `docker compose up -d data-gateway`
+
+Los archivos no tienen contraseñas, solo variables. Sus valores están en `gateway/secrets`, un archivo por variable, que es lo que
+dejaría un script de despliegue o un agente de OpenBao. **Security → Variables** dice de dónde sale cada una.
+
+Para ver una rotación, cambiá `gateway/secrets/CNN_TPCH` (otro usuario de PostgreSQL, o solo `max`): en unos segundos el esquema se carga con
+el valor nuevo, sin reiniciar. `docker compose logs data-gateway` lo cuenta. Las claves de los usuarios sí esperan un reinicio.
 
 ## Con un agente de IA
 
@@ -407,12 +423,12 @@ oversight solo las lee: se cambian y se silencian en Grafana. Nadie recibe un av
 | `stacks/<laboratorio>/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, y su tablero o sus datasources |
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
-| `gateway/` | La configuración y los usuarios del gateway; en `workspace/tpch`, el modelo con sus vistas y el workbench |
+| `gateway/` | La configuración y los usuarios del gateway; en `secrets`, el valor de sus variables; en `workspace/tpch`, el modelo con sus vistas y el workbench |
 | `oversight/` | Lo que supervisa oversight. En `common.yaml`, lo que comparten los laboratorios: los servicios, su criticidad y cómo se relacionan (`domain`), y, en `infrastructure`, quién mira (`in`: las vistas y sus roles) y a qué llega (`out`); en `<laboratorio>.yaml`, de dónde sale su telemetría. En `sources/`, dónde corren (docker, un host o kubernetes), un archivo por *source*. Todo se puede cambiar desde el IDE de oversight. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*), cómo se dibujan y qué ve cada rol de cada servicio: logs, métricas, trazas, alertas, uso (`gateway.yaml` tiene tres) |
 | `observability/` | El Collector, y el tablero y las reglas de alertas de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
 
-Lo que guardes desde el IDE del gateway se escribe en `gateway/workspace`, y lo que agregues, cambies o quites desde el de oversight
+Lo que guardes desde el IDE del gateway se escribe en `gateway/`, y lo que agregues, cambies o quites desde el de oversight
 (servicios, *sources*, vistas, redes…), en `oversight/`: aparecen como un cambio en git.
 
 ## Si algo falla

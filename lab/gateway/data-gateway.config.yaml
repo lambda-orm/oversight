@@ -1,5 +1,5 @@
-# The Data Gateway of the lab: the schema tpch and a user for each role. The password and the API key of
-# each one is its name: they are public, the lab is published only on 127.0.0.1
+# The Data Gateway of the lab: the schema tpch and a user for each role. The password and the API key of each one are in a
+# file of gateway/secrets, with its name: they are public, the lab is published only on 127.0.0.1
 orm:
   # each folder with a lambdaORM.yaml is a schema: tpch. Its .data-gateway keeps the state (the sessions of management)
   workspacePath: /workspace
@@ -27,16 +27,16 @@ authorization:
     administrator:
       roles: [admin, tpch.default, tpch.sales.manager, tpch.sales.seller, tpch.sales.clerk, tpch.sales.customer, tpch.purchasing.manager, tpch.purchasing.supplier, tpch.reporting.analyst]
       context: { nationKey: 7, clerk: "Clerk#000000951", custKey: 7, suppKey: 7 }
-      password: administrator
-      keys: [{ name: administrator, value: administrator }]
+      password: "${LAB_ADMINISTRATOR}"
+      keys: [{ name: administrator, value: "${LAB_ADMINISTRATOR}" }]
     # the context says whose rows: the seller of Germany (7), a clerk, the customer 7 and the supplier 7
-    sales-manager: { roles: [tpch.sales.manager], password: sales-manager, keys: [{ name: sales-manager, value: sales-manager }] }
-    seller: { roles: [tpch.sales.seller], context: { nationKey: 7 }, password: seller, keys: [{ name: seller, value: seller }] }
-    clerk: { roles: [tpch.sales.clerk], context: { clerk: "Clerk#000000951" }, password: clerk, keys: [{ name: clerk, value: clerk }] }
-    customer: { roles: [tpch.sales.customer], context: { custKey: 7 }, password: customer, keys: [{ name: customer, value: customer }] }
-    purchasing-manager: { roles: [tpch.purchasing.manager], password: purchasing-manager, keys: [{ name: purchasing-manager, value: purchasing-manager }] }
-    supplier: { roles: [tpch.purchasing.supplier], context: { suppKey: 7 }, password: supplier, keys: [{ name: supplier, value: supplier }] }
-    analyst: { roles: [tpch.reporting.analyst], password: analyst, keys: [{ name: analyst, value: analyst }] }
+    sales-manager: { roles: [tpch.sales.manager], password: "${LAB_SALES_MANAGER}", keys: [{ name: sales-manager, value: "${LAB_SALES_MANAGER}" }] }
+    seller: { roles: [tpch.sales.seller], context: { nationKey: 7 }, password: "${LAB_SELLER}", keys: [{ name: seller, value: "${LAB_SELLER}" }] }
+    clerk: { roles: [tpch.sales.clerk], context: { clerk: "Clerk#000000951" }, password: "${LAB_CLERK}", keys: [{ name: clerk, value: "${LAB_CLERK}" }] }
+    customer: { roles: [tpch.sales.customer], context: { custKey: 7 }, password: "${LAB_CUSTOMER}", keys: [{ name: customer, value: "${LAB_CUSTOMER}" }] }
+    purchasing-manager: { roles: [tpch.purchasing.manager], password: "${LAB_PURCHASING_MANAGER}", keys: [{ name: purchasing-manager, value: "${LAB_PURCHASING_MANAGER}" }] }
+    supplier: { roles: [tpch.purchasing.supplier], context: { suppKey: 7 }, password: "${LAB_SUPPLIER}", keys: [{ name: supplier, value: "${LAB_SUPPLIER}" }] }
+    analyst: { roles: [tpch.reporting.analyst], password: "${LAB_ANALYST}", keys: [{ name: analyst, value: "${LAB_ANALYST}" }] }
 # its traces, metrics and logs, by OTLP to the Collector
 observability:
   serviceName: data-gateway
@@ -54,3 +54,12 @@ transports:
   management: { port: 9292 }
   webSocket: { port: 9293 }
   mcpHttp: { port: 9294 }
+# where the backups go: a source chooses a storage and one of its paths
+storages:
+  - { name: disk, description: The folder gateway/backups of the lab, type: file, path: /backups, paths: [{ name: daily, path: daily }, { name: monthly, path: monthly }] }
+# the configuration in git: Pull and Push, in Settings of the IDE. The token is of the person, in .env
+repository:
+  url: https://github.com/lambda-orm/data-gateway-lab-tpch-config
+  branch: main
+  username: x-access-token
+  password: $LAB_GIT_TOKEN
