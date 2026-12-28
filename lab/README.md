@@ -302,6 +302,18 @@ Quedan en `lab/gateway/backups/daily`, que git ignora: `./stop --clean` no los b
 Esa carpeta es el storage `disk` del gateway. En **Administration → Storages** se agregan otros (una carpeta, un FTP o un S3), y el botón
 **Destination…** elige uno, con su path.
 
+El storage dice cómo se guarda, y cada path puede decir otra cosa:
+
+| Path | Compresión | Cifrado |
+| --- | --- | --- |
+| `daily`, donde van los backups de `tpch` | zstd | no |
+| `monthly` | zstd | siempre, y firmado |
+| `queries`, para las consultas | gzip | no |
+
+Para probar uno cifrado, elegí `monthly` en **Destination…** y hacé un backup: la lista lo marca con un candado y dice qué claves lo abren. Para
+restaurarlo pide una clave privada, que el gateway no tiene: la de `gateway/keys/operation.key`. La otra, `recovery.key`, es la de
+reserva. Son públicas, como las contraseñas del laboratorio: **no las uses para nada más**. `lambdaorm backup-keys` hace unas propias.
+
 También están en la pestaña **Actions**: **backup** hace uno y **restore…** muestra los que hay, para elegir cuál restaurar. Reemplazar las
 tablas que ya tiene borra lo que haya en ellas.
 
@@ -309,6 +321,12 @@ tablas que ya tiene borra lo que haya en ellas.
 curl -X POST -H 'X-Api-Key: administrator' http://localhost:28091/tpch/stages/default/backups   # lo inicia
 curl -H 'X-Api-Key: administrator' http://localhost:28091/tpch/stages/default/backups           # cómo va
 ```
+
+## Las consultas a archivos
+
+En las opciones de una consulta, **Save to file** la guarda en las descargas del navegador o en un storage del gateway: elegí
+**in a storage of the gateway**, `disk` y el path `queries`, y dividila en varios archivos si querés. Los escribe el gateway, así que no tiene límite de filas. Quedan en
+`lab/gateway/backups/queries/tpch/exports`. Hace falta la acción `export`, que acá tiene `administrator`.
 
 ## La configuración y las contraseñas del gateway
 
@@ -423,7 +441,7 @@ oversight solo las lee: se cambian y se silencian en Grafana. Nadie recibe un av
 | `stacks/<laboratorio>/` | Lo de cada uno: sus almacenes (`compose.yaml`), adónde manda el Collector, y su tablero o sus datasources |
 | `stacks/grafana.yaml`, `stacks/no-explore.yaml` | Grafana, para los que lo tienen; y el gateway sin enlaces a Grafana, para `elk`, `tig` y `sentry` |
 | `cases/` | Los casos |
-| `gateway/` | La configuración y los usuarios del gateway; en `secrets`, el valor de sus variables; en `workspace/tpch`, el modelo con sus vistas y el workbench |
+| `gateway/` | La configuración y los usuarios del gateway; en `secrets`, el valor de sus variables; en `keys`, las claves que abren los backups cifrados; en `workspace/tpch`, el modelo con sus vistas y el workbench |
 | `oversight/` | Lo que supervisa oversight. En `common.yaml`, lo que comparten los laboratorios: los servicios, su criticidad y cómo se relacionan (`domain`), y, en `infrastructure`, quién mira (`in`: las vistas y sus roles) y a qué llega (`out`); en `<laboratorio>.yaml`, de dónde sale su telemetría. En `sources/`, dónde corren (docker, un host o kubernetes), un archivo por *source*. Todo se puede cambiar desde el IDE de oversight. En `views/`, cada vista: qué servicios muestra, en qué capas (*layers*), cómo se dibujan y qué ve cada rol de cada servicio: logs, métricas, trazas, alertas, uso (`gateway.yaml` tiene tres) |
 | `observability/` | El Collector, y el tablero y las reglas de alertas de Grafana de `lgtm` y `victoria` |
 | `tools/` | Las imágenes propias: el cargador de TPC-H, `dgw` y los IDE con su conexión |
