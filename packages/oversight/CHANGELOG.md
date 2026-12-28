@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.11.0 (2026-12-28)
 
 - **The definition by `domain`, `application` and `infrastructure`**, and the infrastructure by its two sides: **`in`**, who looks (`views`, with their roles),
   and **`out`**, what oversight reaches (`sources`, `stages`, `observability`, `mappings`, `networks`, `volumeMappings`, `placement`). Nothing goes in

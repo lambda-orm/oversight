@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 0.10.0 (2026-12-28)
 
 - **What a role sees of each service** (oversight 0.11.0): `<ov-node>` has only the tabs of what is seen of it (metrics, logs, traces, alerts) and what it uses
   only if it is seen too; `<ov-history>`, `<ov-traces>` and `<ov-alerts>` ask only for the services whose metrics, traces or alerts are seen. `ServiceStatus.sees`,

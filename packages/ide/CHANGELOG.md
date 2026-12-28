@@ -1,6 +1,8 @@
 # Changelog
 
-### Unreleased
+### 0.8.0 (2026-12-28)
+
+- oversight-ui 0.10.0.
 
 - **The tree by domain, application and infrastructure**, and the infrastructure by its two sides: **in**, who looks (the views, each one with its roles under it),
   and **out**, what oversight reaches (sources, stages, observability, networks, mappings, hosts). There is nothing in the application yet.
