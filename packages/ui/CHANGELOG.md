@@ -1,5 +1,9 @@
 # Changelog
 
+### 0.10.1 (2026-12-30)
+
+- The package has its `LICENSE` and `THIRD_PARTY_NOTICES.txt`, the licence of the Lucide icons it includes.
+
 ### 0.10.0 (2026-12-28)
 
 - **What a role sees of each service** (oversight 0.11.0): `<ov-node>` has only the tabs of what is seen of it (metrics, logs, traces, alerts) and what it uses

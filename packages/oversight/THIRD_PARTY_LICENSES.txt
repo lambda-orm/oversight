@@ -284,7 +284,7 @@ sync_wrapper 1.0.3 | Apache-2.0 | https://github.com/Actyx/sync_wrapper
 synstructure 0.14.0 | MIT | https://github.com/mystor/synstructure
 thiserror 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror
 thiserror-impl 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror
-tiny_http 0.12.0 | MIT OR Apache-2.0 | https://github.com/tiny-http/tiny-http
+tiny_http 0.12.2 | MIT OR Apache-2.0 | https://github.com/tiny-http/tiny-http
 tinystr 0.8.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x
 tinyvec 1.13.3 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/tinyvec
 tokio 1.55.0 | MIT | https://github.com/tokio-rs/tokio
@@ -851,7 +851,7 @@ simd_cesu8 1.2.1 (LICENSE-APACHE)
 smallvec 1.16.7 (LICENSE-APACHE)
 socket2 0.6.7 (LICENSE-APACHE)
 stable_deref_trait 1.2.1 (LICENSE-APACHE)
-tiny_http 0.12.0 (LICENSE-APACHE)
+tiny_http 0.12.2 (LICENSE-APACHE)
 unicode-width 0.2.3 (LICENSE-APACHE)
 url 2.5.9 (LICENSE-APACHE)
 uuid 1.30.0 (LICENSE-APACHE)
@@ -10702,7 +10702,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-tiny_http 0.12.0 (LICENSE-MIT)
+tiny_http 0.12.2 (LICENSE-MIT)
 ====================================================================================================
 
 Copyright (c) 2014-2019 The tiny-http contributors

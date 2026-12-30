@@ -6,7 +6,7 @@ members = ["crates/domain", "crates/config", "crates/application", "crates/http"
     "crates/oversight"]
 
 [workspace.package]
-version = "0.11.0"
+version = "0.11.1"
 edition = "2024"
 rust-version = "1.99"
 license = "Elastic-2.0"
@@ -33,7 +33,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde-saphyr = "2.2.0"
 # the parser of serde-saphyr: where each thing is in the text
 granit-parser = "2.2.0"
-tiny_http = "0.12"
+tiny_http = "0.12.2"
 lambdaorm = { version = "0.3.3", default-features = false }
 h3lp = "0.3.1"
 jiff = "0.2"
