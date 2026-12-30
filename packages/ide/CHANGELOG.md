@@ -1,5 +1,10 @@
 # Changelog
 
+### 0.8.1 (2026-12-30)
+
+- oversight-ui 0.10.1.
+- The image and the desktop app have the licence of the IDE, `LICENSE.txt`, next to `THIRD_PARTY_NOTICES.txt`.
+
 ### 0.8.0 (2026-12-28)
 
 - oversight-ui 0.10.0.

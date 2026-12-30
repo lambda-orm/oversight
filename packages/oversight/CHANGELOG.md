@@ -1,5 +1,14 @@
 # Changelog
 
+### 0.11.1 (2026-12-30)
+
+- **Third-party licences**: the image has them in `/usr/share/doc/oversight` and the release next to its binaries: `LICENSE`, `THIRD_PARTY_LICENSES.txt` (the
+  crates) and `THIRD_PARTY_NOTICES.md` (the origin of each logo).
+- **Known services**: a neutral icon instead of the logo where it can't be distributed with oversight or its licence couldn't be confirmed: AdGuard Home, EMQX,
+  Forgejo, Garage, GLPI, Jenkins, Kibana, Loki, n8n, OpenBao, SonarQube, Tempo, Zabbix and Zammad. The logos of Nexus and VictoriaMetrics are others.
+- **Security**: tiny_http 0.12.2, which fixes the injection of headers ([RUSTSEC-2026-0729](https://rustsec.org/advisories/RUSTSEC-2026-0729)) and the
+  smuggling of requests ([RUSTSEC-2026-0730](https://rustsec.org/advisories/RUSTSEC-2026-0730)).
+
 ### 0.11.0 (2026-12-28)
 
 - **The definition by `domain`, `application` and `infrastructure`**, and the infrastructure by its two sides: **`in`**, who looks (`views`, with their roles),
