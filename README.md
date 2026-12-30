@@ -60,4 +60,6 @@ Releases: [DEPLOY.md](DEPLOY.md). Icons: `python3 scripts/icons/make-icons.py`.
 production, but you may not provide it to third parties as a hosted or managed service. To offer it as a managed
 service, contact the author (flaviolrita@proton.me). Everything it includes or links is under permissive licences, except
 JointJS (`@joint/core`, MPL-2.0: copyleft per file, used unmodified), which draws the UI's graph. What the IDE bundles:
-[THIRD_PARTY_NOTICES.txt](packages/ide/public/THIRD_PARTY_NOTICES.txt).
+[THIRD_PARTY_NOTICES.txt](packages/ide/public/THIRD_PARTY_NOTICES.txt). What the daemon does: its
+[crates](packages/oversight/THIRD_PARTY_LICENSES.txt) and [logos](packages/oversight/THIRD_PARTY_NOTICES.md); after changing its dependencies,
+`python3 scripts/licenses.py`.

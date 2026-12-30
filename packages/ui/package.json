@@ -24,7 +24,8 @@
 		}
 	},
 	"files": [
-		"dist"
+		"dist",
+		"THIRD_PARTY_NOTICES.txt"
 	],
 	"sideEffects": [
 		"./dist/oversight-ui.js",

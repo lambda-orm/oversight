@@ -25,6 +25,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - name: Third-party licences
+        run: python3 ../../scripts/licenses.py check
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: packages/oversight/Cargo.toml
