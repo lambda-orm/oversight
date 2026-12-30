@@ -14,7 +14,7 @@
 		"typecheck": "pnpm -r --if-present run typecheck",
 		"test": "pnpm -r --if-present run test",
 		"dist": "pnpm --filter @lambdaorm/oversight-ui run dist && pnpm --filter @lambdaorm/oversight-ide run dist",
-		"rust:check": "cd packages/oversight && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check"
+		"rust:check": "cd packages/oversight && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check && python3 ../../scripts/licenses.py check"
 	},
 	"devDependencies": {
 		"@types/node": "^22.15.26",

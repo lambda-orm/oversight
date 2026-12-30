@@ -36,6 +36,7 @@ COPY --from=build /usr/local/bin/oversight /usr/local/bin/oversight-ops /usr/loc
 COPY fragments/ /etc/oversight/fragments/
 COPY fragments/ /usr/share/oversight/fragments/
 COPY examples/ /usr/share/oversight/examples/
+COPY LICENSE THIRD_PARTY_LICENSES.txt THIRD_PARTY_NOTICES.md /usr/share/doc/oversight/
 ENV OVERSIGHT_CONFIG=/etc/oversight/config.yaml OVERSIGHT_LISTEN=0.0.0.0:9480
 EXPOSE 9480
 HEALTHCHECK --interval=30s --timeout=3s CMD ["/usr/local/bin/oversight", "health"]

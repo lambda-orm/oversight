@@ -118,7 +118,8 @@ jobs:
             docker rm "$id" > /dev/null
           done
           (cd dist && sha256sum oversight-* > SHA256SUMS)
-          cp packages/oversight/deploy/systemd/oversight.service dist/
+          cp packages/oversight/deploy/systemd/oversight.service packages/oversight/LICENSE dist/
+          cp packages/oversight/THIRD_PARTY_LICENSES.txt packages/oversight/THIRD_PARTY_NOTICES.md dist/
           gh release view "oversight-v$V" > /dev/null 2>&1 && { echo "release oversight-v$V exists"; exit 0; }
           notes=$(awk -v v="$V" '$0 ~ "^### " v "( |$)" {on=1; next} on && /^### / {exit} on {print}' packages/oversight/CHANGELOG.md)
           gh release create "oversight-v$V" dist/* --title "oversight $V" --notes "${notes:-oversight $V}" --latest=false \
